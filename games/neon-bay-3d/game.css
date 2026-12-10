@@ -1,0 +1,52 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0614; color: #fff; user-select: none;
+  font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; }
+html.popup, html.popup body { width: 800px; height: 600px; }
+[hidden] { display: none !important; }
+body { display: grid; place-items: center; background: radial-gradient(circle at 50% 20%, #2a0f45, #0b0614 70%); }
+#stage { position: relative; width: min(100vw, 133.33vh); aspect-ratio: 4 / 3; }
+html.popup #stage { width: 800px; }
+#view, #hud { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+#hud { pointer-events: none; }
+
+.panel { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+  text-align: center; overflow: hidden;
+  background: linear-gradient(180deg, rgba(20, 4, 48, 0.92) 0%, rgba(90, 20, 110, 0.88) 55%, rgba(255, 110, 90, 0.75) 100%); }
+.sun { position: absolute; bottom: -120px; width: 420px; height: 420px; border-radius: 50%;
+  background: repeating-linear-gradient(180deg, #ffd84f 0 22px, transparent 22px 30px), linear-gradient(#ffd84f, #ff4f9a);
+  -webkit-mask: linear-gradient(#000 0 0); opacity: 0.55; filter: blur(0.3px); }
+.sun { background: linear-gradient(#ffe36e, #ff4f9a); mask: repeating-linear-gradient(180deg, #000 0 24px, transparent 24px 32px); }
+h1 { position: relative; margin: 0; line-height: 0.9; }
+h1 span { display: block; font-size: 76px; font-weight: 900; font-style: italic; letter-spacing: 4px; color: #fff;
+  text-shadow: 0 0 20px #ff4fd8, 0 0 40px #ff4fd8, 4px 4px 0 #3ff7ff; }
+h1 em { display: block; white-space: nowrap; font-family: "Brush Script MT", "Segoe Script", cursive; font-size: 58px; color: #3ff7ff; margin-top: -6px;
+  text-shadow: 0 0 16px #3ff7ff, 0 0 30px #3ff7ff; transform: rotate(-6deg); }
+.tag { position: relative; margin: 0; font-size: 17px; color: #ffe1f6; }
+button { position: relative; font: inherit; cursor: pointer; padding: 14px 60px; font-size: 26px; font-weight: 900; letter-spacing: 4px;
+  color: #fff; background: linear-gradient(#ff4fd8, #b0219c); border: 3px solid #3ff7ff; border-radius: 40px;
+  box-shadow: 0 0 24px rgba(255, 79, 216, 0.7); transition: transform 0.08s, box-shadow 0.12s; }
+button:hover, button:focus-visible { box-shadow: 0 0 36px rgba(255, 79, 216, 1); outline: none; }
+button:active { transform: scale(0.96); }
+.howto { position: relative; max-width: 620px; padding: 12px 20px; border-radius: 14px; background: rgba(10, 2, 30, 0.55);
+  border: 1px solid rgba(63, 247, 255, 0.35); }
+.howto p { margin: 5px 0; font-size: 14px; color: #f3e8ff; }
+.howto b { color: #ffd84f; }
+.g { color: #4fff9d; font-weight: 900; } .c { color: #3ff7ff; } .p { color: #ff4fd8; font-weight: 800; }
+.small { position: relative; margin: 0; font-size: 13px; opacity: 0.85; }
+a { color: #3ff7ff; }
+.popup-only { display: none; }
+html.popup .popup-only { display: block; }
+button.ghost { padding: 8px 26px; font-size: 15px; letter-spacing: 1px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.5); box-shadow: none; }
+
+.shopmenu { --accent: #ff5a3a; background: linear-gradient(180deg, rgba(14, 6, 30, 0.95), rgba(40, 10, 60, 0.95)); justify-content: flex-start; padding: 28px 20px; gap: 12px; }
+.mhead { display: flex; align-items: center; gap: 18px; }
+.shopmenu h2 { margin: 0; font-size: 40px; font-style: italic; font-weight: 900; color: var(--accent); text-shadow: 0 0 18px var(--accent); }
+.money { font-size: 24px; font-weight: 900; color: #6dffb0; text-shadow: 0 0 10px #4fff9d; }
+#menuList { display: flex; flex-direction: column; gap: 6px; width: min(560px, 92%); max-height: 70%; overflow: auto; }
+.mrow { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.12); text-align: left; }
+.mrow > div { flex: 1; display: flex; flex-direction: column; }
+.mrow b { font-size: 16px; display: flex; align-items: center; gap: 6px; }
+.mrow small { font-size: 12px; opacity: 0.75; }
+.mrow button { padding: 7px 12px; font-size: 13px; letter-spacing: 0; border-radius: 10px; border: 1px solid var(--accent); background: rgba(255, 255, 255, 0.08); box-shadow: none; white-space: nowrap; }
+.mrow button:disabled { opacity: 0.4; cursor: default; }
+.sw { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; }

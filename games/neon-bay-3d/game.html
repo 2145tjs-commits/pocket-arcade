@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Neon Bay Nights 3D</title>
+  <link rel="stylesheet" href="game.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <canvas id="hud"></canvas>
+
+    <div id="title" class="panel">
+      <div class="sun"></div>
+      <h1><span>NEON BAY</span><em>Nights 3D</em></h1>
+      <p class="tag">An island city in a neon bay. Seven story missions, stores to rob, an armory, your own garage, and cops on your tail.</p>
+      <button id="start">START</button>
+      <div class="howto">
+        <p><b>On foot:</b> W/S walk, A/D turn, Shift run, <b>Space</b> jump, <b>click</b> or <b>J</b> to attack, <b>Q</b> or <b>1-8</b> weapons, <b>E</b> get in a car or use a shop</p>
+        <p><b>Driving:</b> WASD, Space to drift, hit the yellow ramps for stunt jumps, <b>E</b> get out, <b>R</b> radio, <b>H</b> horn</p>
+        <p><b>M</b> map · <b>C</b> camera · <b>G</b> glow on/off · <b>N</b> sound · rob stores with a gun out · buy gear at the <span class="p">Armory</span> · keep cars in <span class="p">Your Garage</span> · hop on bikes and motorbikes on the beaches and in the parks (crash too hard and you will fly off)</p>
+      </div>
+      <p class="small popup-only"><a href="game.html" target="_blank">Open in a full tab</a> for a bigger screen. The little window closes if you click away.</p>
+    </div>
+
+    <div id="menu" class="panel shopmenu" hidden>
+      <div class="mhead"><h2 id="menuTitle">SHOP</h2><span id="menuMoney" class="money">$0</span></div>
+      <div id="menuList"></div>
+      <button id="menuClose" class="ghost">Close (E)</button>
+    </div>
+
+    <div id="pause" class="panel" hidden>
+      <h1><span>PAUSED</span></h1>
+      <button id="resume">RESUME</button>
+      <button id="reset" class="ghost">Restart story</button>
+      <p class="small">P to pause · N to mute · G glow on/off</p>
+    </div>
+  </div>
+  <script type="module" src="game.js"></script>
+<a href="../../index.html" style="position:fixed;left:10px;bottom:10px;z-index:99999;font:700 13px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 10px;text-decoration:none">&#9664; Arcade</a>
+</body>
+</html>

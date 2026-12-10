@@ -1,0 +1,90 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, "Segoe UI", sans-serif; color: #fff; background: #0b0b1a; }
+button { font: inherit; color: inherit; }
+
+/* ---- the cabinet ---- */
+.cabinet { position: relative; padding: 12px 12px 10px; background: linear-gradient(180deg, #2b1655, #160b30 60%, #0e0822); border: 3px solid #ff4fd8; border-radius: 20px 20px 10px 10px;
+  box-shadow: 0 0 0 3px #2a0f4a, 0 0 24px rgba(255, 79, 216, .45), inset 0 0 30px rgba(0, 0, 0, .6); }
+.marquee { position: relative; text-align: center; padding: 8px 0 9px; margin-bottom: 10px; border-radius: 12px; overflow: hidden;
+  background: repeating-linear-gradient(90deg, #1d0b3a 0 14px, #240e47 14px 28px); border: 2px solid #ffd84f; box-shadow: 0 0 16px rgba(255, 216, 79, .4) inset; }
+.marquee h1 { margin: 0; font: 900 italic 27px system-ui; letter-spacing: 3px; color: #ffd84f; text-shadow: 0 0 8px #ff9f1a, 0 3px 0 #7a1fd6; }
+.marquee .bulbs { position: absolute; inset: 3px 6px auto; height: 5px; display: flex; justify-content: space-between; }
+.marquee .bulbs i { width: 5px; height: 5px; border-radius: 50%; background: #fff6b0; box-shadow: 0 0 6px #ffd84f; animation: bulb 1.2s infinite; }
+.marquee .bulbs i:nth-child(even) { animation-delay: .6s; }
+@keyframes bulb { 50% { opacity: .25; } }
+.screen { position: relative; border-radius: 12px; padding: 10px; background: radial-gradient(ellipse at center, #10183a, #070b1d 80%); border: 3px solid #050510;
+  box-shadow: inset 0 0 22px rgba(0, 200, 255, .2); overflow: hidden; }
+.screen::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .035) 0 1px, transparent 1px 3px); }
+.screenTop { display: flex; justify-content: space-between; align-items: center; margin: 0 2px 8px; font: 800 11px ui-monospace, Consolas, monospace; letter-spacing: 1px; color: #7fe7ff; }
+.screenTop .blink { animation: blink 1s steps(1) infinite; color: #ffd84f; }
+@keyframes blink { 50% { opacity: 0; } }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* ---- game cards ---- */
+.card { position: relative; display: flex; align-items: center; gap: 8px; padding: 7px; text-align: left; cursor: pointer; border-radius: 10px; border: 2px solid rgba(255, 255, 255, .1);
+  background: linear-gradient(135deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .02)); transition: transform .12s, border-color .12s, box-shadow .12s; }
+.card .art { flex: none; width: 48px; height: 48px; border-radius: 9px; display: grid; place-items: center; background: radial-gradient(circle, color-mix(in srgb, var(--c) 45%, transparent), transparent 70%); }
+.card .art img { width: 44px; height: 44px; image-rendering: auto; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .5)); }
+.card .info { min-width: 0; flex: 1; }
+.card .name { font-weight: 900; font-size: 13px; line-height: 1.15; }
+.card .tag { font-size: 10.5px; color: #b9c3e6; margin-top: 1px; }
+.badges { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+.badges span { font: 800 8.5px ui-monospace, Consolas, monospace; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--c) 30%, transparent); color: #fff; letter-spacing: .5px; }
+.badges span.last { background: #ffd84f; color: #2a1600; }
+.card .go { position: absolute; right: 6px; bottom: 5px; font-size: 10px; color: var(--c); opacity: 0; transition: opacity .12s; }
+.card.sel { border-color: var(--c); transform: translateY(-2px) scale(1.02); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 60%, transparent), inset 0 0 12px color-mix(in srgb, var(--c) 25%, transparent); }
+.card.sel .go { opacity: 1; }
+
+/* ---- controls under the screen ---- */
+.deck { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: #1a0d33; border: 2px solid #3a1f6e; }
+.stick { display: flex; align-items: center; gap: 10px; font-size: 10.5px; color: #b9b3d9; }
+.stick .ball { width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ff8de8, #c21f9a); box-shadow: 0 3px 0 #5a0c48; }
+.coins { display: flex; align-items: center; gap: 6px; font: 800 10.5px ui-monospace, Consolas, monospace; color: #ffd84f; }
+.coins b { padding: 2px 6px; border-radius: 4px; background: #050510; color: #ff4fd8; letter-spacing: 2px; }
+.fullBtn { margin-top: 8px; width: 100%; padding: 8px; border: 0; border-radius: 9px; cursor: pointer; font-weight: 900; font-size: 12px; letter-spacing: 1px;
+  color: #04152a; background: linear-gradient(180deg, #5ec8ff, #2a7bd6); }
+.fullBtn:hover { filter: brightness(1.1); }
+
+/* ---- popup sizing ---- */
+body.popup { width: 420px; padding: 8px; }
+
+/* ---- full-tab arcade ---- */
+body.big { min-height: 100vh; padding: 30px 20px; background: radial-gradient(ellipse at top, #3a1670, #0b0b1a 65%); }
+body.big .cabinet { max-width: 1040px; margin: 0 auto; padding: 18px; }
+body.big .marquee h1 { font-size: 46px; }
+body.big .grid { grid-template-columns: repeat(3, 1fr); gap: 14px; }
+body.big .card { flex-direction: column; align-items: stretch; text-align: center; padding: 16px 14px 14px; }
+body.big .card .art { width: 100%; height: 120px; }
+body.big .card .art img { width: 104px; height: 104px; }
+body.big .card .name { font-size: 20px; margin-top: 6px; }
+body.big .card .tag { font-size: 13px; }
+body.big .blurb { margin: 8px 0 6px; font-size: 13px; line-height: 1.45; color: #d6dcf2; min-height: 56px; }
+body.big .badges { justify-content: center; }
+body.big .badges span { font-size: 10px; padding: 2px 6px; }
+body.big .plays { margin-top: 8px; font-size: 11px; color: #9aa3c9; }
+body.big .card .go { font-size: 14px; right: 12px; bottom: 10px; }
+.credits { max-width: 1040px; margin: 18px auto 0; font-size: 12px; color: #9d97c2; line-height: 1.6; text-align: center; }
+.credits a { color: #7fe7ff; }
+/* seven games: tighter cards so the toolbar popup stays under 600px tall */
+body.popup .card { padding: 5px 7px; }
+body.popup .card .art { width: 40px; height: 40px; }
+body.popup .card .art img { width: 36px; height: 36px; }
+body.popup .marquee { padding: 5px 0 6px; margin-bottom: 8px; }
+body.popup .marquee h1 { font-size: 24px; }
+body.popup .deck { margin-top: 8px; padding: 6px 10px; }
+body.popup .fullBtn { margin-top: 6px; padding: 7px; }
+
+/* ---- playing inside the popup ---- */
+#player { display: none; }
+body.popup.playing { width: 800px; height: 600px; padding: 0; overflow: hidden; }
+body.popup.playing .cabinet { display: none; }
+body.popup.playing #player { display: flex; flex-direction: column; width: 800px; height: 600px; background: #000; }
+.playerBar { flex: none; height: 30px; display: flex; align-items: center; gap: 10px; padding: 0 6px; background: linear-gradient(#1b1440, #110c2a); border-bottom: 2px solid #ff4fd8; font: 800 12px system-ui, sans-serif; color: #fff; }
+.playerBar button { font: 800 11px system-ui, sans-serif; letter-spacing: .04em; color: #fff; background: #2b2160; border: 1px solid rgba(255,255,255,.2); border-radius: 6px; padding: 4px 9px; cursor: pointer; }
+.playerBar button:hover { background: #ff4fd8; color: #110c2a; }
+#playerTitle { font-size: 14px; font-weight: 900; letter-spacing: .03em; }
+.playerHint { flex: 1; font-size: 10.5px; font-weight: 600; color: #9aa3cf; text-align: right; }
+#playerFrame { flex: 1; width: 800px; border: 0; display: block; background: #000; }
+
+.arcadeVer { font-size: .45em; vertical-align: middle; letter-spacing: .05em; padding: 2px 6px; border-radius: 6px; background: rgba(255,255,255,.12); -webkit-text-fill-color: #fff; color: #fff; text-shadow: none; }
+.card .ver { font-size: 10px; font-weight: 700; color: var(--c); opacity: .85; }

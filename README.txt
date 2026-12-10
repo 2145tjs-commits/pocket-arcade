@@ -1,0 +1,65 @@
+POCKET ARCADE
+
+Install
+1. Unzip this folder.
+2. Open chrome://extensions (or edge://extensions) and turn on Developer mode.
+3. If you installed any of these games as separate extensions before, you can remove them.
+4. Click "Load unpacked" and pick the pocket-arcade folder.
+5. Click the arcade icon in your toolbar, pick a game, and it opens in its own tab.
+
+Saves
+Each game keeps its own saves. Saves from the old separate extensions don't carry over,
+because Chrome keeps every extension's storage apart.
+
+What's new
+
+v5.5 (2026-12-09)
+- Lost Levels Level 3: back to the original ripples from v4.7 (without the splash particles)
+
+v5.4 (2026-12-09)
+- Lost Levels Level 3: more natural ripples - the water stays clear instead of going milky, and the rings are thinner and softer
+
+v5.3 (2026-12-09)
+- Lost Levels Level 3: better ripples - a finer wave grid, rings that travel farther and catch the light, and bigger events ring out in sets
+- Lost Levels Level 3: removed the MLS-MPM splash particles
+
+v5.2 (2026-12-09)
+- Lost Levels: exits are much closer to where you start - about 60-80 m away instead of 110-220 m
+- Lost Levels Level 3: the Bloop's body is back - you see the whole monster under the water along with its glowing lamp
+
+v5.1 (2026-12-09)
+- Lost Levels Level 3: much darker and moodier - lower exposure, softer glow, dimmer lights and darker fog, so the hall is no longer washed out white
+
+v5.0 (2026-12-09)
+- Lost Levels Level 3: the Bloop's body is now unseen - only its swaying lure and lamp move through the water
+- Lost Levels Level 3: the lamp stays warm yellow (no red); it pulses faster when it hunts you
+
+v4.9 (2026-12-09)
+- Lost Levels Level 3: the Bloop has a glowing lure - a swaying stalk from its head with a lamp that sticks up out of the water, lights the hall and turns red when it hunts you
+- Lost Levels Level 3: more Bloop animation - slow jaw chomps, a wide gape when it hunts, a snap when it bites, and rolling into its turns
+
+v4.8 (2026-12-09)
+- Lost Levels Level 3: the lamprey is replaced by Emery's Bloop model - a huge dark whale-like monster, used as it came
+- Lost Levels Level 3: the Bloop swims with its own skeleton (tail beat, bending into turns, rowing fins), stays just under the surface, and its catch range matches its jaw
+
+v4.7 (2026-12-09)
+- Lost Levels Level 3: rippling water - rings spread from your steps, the lamprey's wake, drips from the ceiling and landing spray, and bounce off walls and columns
+- Lost Levels Level 3: real splashes from an MLS-MPM fluid simulation - wading, dropping into the water and the lamprey breaking the surface throw up water that flies, clumps and falls back
+
+v4.6 (2026-12-09)
+- Lost Levels Level 3: a new monster - a giant lamprey with a round mouth of red teeth, darting white eyes, fins down its back and long feelers
+- Lost Levels Level 3: the water is clearer and the lamprey swims near the surface, so you can see it below the walkways
+- Lost Levels Level 3: the exit now stands in the deep water, a few steps off a walkway - wade out to it before the lamprey reaches you
+- Lost Levels dev mode: P on Level 3 calls the lamprey up beside you
+
+v4.5 (2026-12-09)
+- Nitro Pitch: new Online mode - host a match, friends join with one 5-letter code (up to 3v3), bots fill empty seats
+- Nitro Pitch online: pick your team in the lobby, rematch from the end screen, and a bot takes over if someone leaves
+
+v4.4 (2026-12-09)
+- Lost Levels: online play now uses one 5-letter game code (long codes kept as a backup), with relay servers for strict routers
+- Lost Levels: Level 0 monster is the new black model, fully animated (walks, hunts, looks, sits)
+- Lost Levels: every room can now be reached - no more sealed-off areas
+- Lost Levels: sketched red arrows on walls and floors, only where the way out really heads toward the exit
+- Lost Levels dev mode: P spawns the level's monster, and you can't die
+

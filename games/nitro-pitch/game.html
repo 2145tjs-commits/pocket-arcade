@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nitro Pitch</title>
+  <link rel="stylesheet" href="game.css">
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <canvas id="hud"></canvas>
+
+  <div id="menu" class="overlay">
+    <div class="card">
+      <h1>NITRO <em>PITCH</em></h1>
+      <p class="tag">Rocket-fast car soccer. Drive the walls, fly with boost, flip into the ball.</p>
+      <div class="modes">
+        <button data-mode="1v1" class="mode"><b>1v1</b><span>vs a bot</span></button>
+        <button data-mode="2v2" class="mode"><b>2v2</b><span>with a bot teammate</span></button>
+        <button data-mode="3v3" class="mode"><b>3v3</b><span>full teams</span></button>
+        <button data-mode="split" class="mode"><b>Split screen</b><span>2 players, 1v1</span></button>
+        <button data-mode="free" class="mode free"><b>Free play</b><span>practise aerials</span></button>
+        <button id="onlineBtn" class="mode online"><b>Online</b><span>friends, one code</span></button>
+      </div>
+      <div class="row"><span>Bots</span><div class="seg"><button data-diff data-v="0">Easy</button><button data-diff data-v="1">Normal</button><button data-diff data-v="2">Hard</button><button data-diff data-v="3">Expert</button></div></div>
+      <div class="row"><span>Match</span><div class="seg"><button data-min data-v="3">3 minutes</button><button data-min data-v="5">5 minutes</button></div></div>
+      <div class="row"><span class="blue">Your car</span><div class="seg"><button data-car0 data-v="0">Coupe</button><button data-car0 data-v="1">Pickup</button><button data-car0 data-v="2">Sedan</button><button data-car0 data-v="3">Fastback</button></div></div>
+      <div class="row"><span class="orange">Player 2</span><div class="seg"><button data-car1 data-v="0">Coupe</button><button data-car1 data-v="1">Pickup</button><button data-car1 data-v="2">Sedan</button><button data-car1 data-v="3">Fastback</button></div></div>
+      <details>
+        <summary>Camera</summary>
+        <div class="row"><span>Field of view</span><input id="fov" type="range" min="80" max="115" step="1"><b id="fovV" class="val"></b></div>
+        <div class="row"><span>Distance</span><input id="dist" type="range" min="0.7" max="1.6" step="0.05"><b id="distV" class="val"></b></div>
+        <div class="row"><span>Options</span><label><input id="ballcam" type="checkbox"> Start in ball cam</label><label><input id="shake" type="checkbox"> Camera shake</label></div>
+      </details>
+      <details>
+        <summary>Controls</summary>
+        <table>
+          <tr><th></th><th>Keyboard + mouse</th><th>Controller</th><th>Player 2 keys</th></tr>
+          <tr><td>Drive / steer</td><td>W A S D</td><td>RT / LT, left stick</td><td>Arrow keys</td></tr>
+          <tr><td>Jump (twice to flip)</td><td>Space or right click</td><td>A</td><td>Enter</td></tr>
+          <tr><td>Boost</td><td>Left Shift or left click</td><td>B</td><td>Right Shift</td></tr>
+          <tr><td>Powerslide / air roll</td><td>Left Ctrl or X</td><td>X</td><td>/</td></tr>
+          <tr><td>Air roll left / right</td><td>Q / E</td><td>LB / RB</td><td>, / .</td></tr>
+          <tr><td>Ball cam</td><td>C</td><td>Y</td><td>' (quote)</td></tr>
+          <tr><td>Pause / mute</td><td>Esc / M</td><td>Start</td><td></td></tr>
+        </table>
+        <p class="note">Flip: jump, then jump again while holding a direction. Aerial: jump, tilt back with S, then boost. Drive straight up a wall from the floor curve.</p>
+      </details>
+      <p class="note">Car models: "low-poly Cars" by MaX3Dd, CC BY 4.0 (modified).</p>
+    </div>
+  </div>
+
+  <div id="online" class="overlay" hidden>
+    <div class="card">
+      <h2>Play online</h2>
+      <div class="row"><span>Your name</span><input id="netName" class="txt" maxlength="14" placeholder="Player" autocomplete="off" spellcheck="false"></div>
+      <div class="seg tabs"><button id="tabHost" class="on">Host a game</button><button id="tabJoin">Join a game</button></div>
+      <div id="hostBox">
+        <p class="note">Your game code - send it to your friends:</p>
+        <div class="roomrow"><span id="roomCode" class="roomcode">.....</span><button id="roomCopy">Copy</button></div>
+        <p id="roomStatus" class="note">Making a game code...</p>
+        <div class="row"><span>Teams</span><div class="seg"><button data-size data-v="1">1v1</button><button data-size data-v="2">2v2</button><button data-size data-v="3">3v3</button></div></div>
+        <p class="note">Empty seats get bots (bot level and match length come from the main menu).</p>
+      </div>
+      <div id="joinBox" hidden>
+        <p class="note">Type the host's game code:</p>
+        <div class="roomrow"><input id="joinCode" class="roomcode" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false"><button id="joinBtn" class="go">Join</button></div>
+        <p id="joinStatus" class="note"></p>
+      </div>
+      <div id="lobby" hidden>
+        <div class="lobbyteams"><div><b class="blue">Blue</b><ul id="lobbyT0"></ul></div><div><b class="orange">Orange</b><ul id="lobbyT1"></ul></div></div>
+        <button id="switchTeam">Switch team</button>
+      </div>
+      <button id="netStart" class="big" hidden>Start match</button>
+      <p id="netWait" class="note" hidden>Waiting for the host to start...</p>
+      <button id="netBack">Back</button>
+    </div>
+  </div>
+
+  <div id="pause" class="overlay" hidden>
+    <div class="card small">
+      <h2>Paused</h2>
+      <button id="resume" class="big">Resume</button>
+      <button id="restart">Restart match</button>
+      <button id="quit">Quit to menu</button>
+    </div>
+  </div>
+
+  <div id="end" class="overlay" hidden>
+    <div class="card">
+      <h1 id="endTitle"></h1>
+      <div id="endScore" class="endscore"></div>
+      <table id="endTable" class="stats"></table>
+      <button id="again" class="big">Play again</button>
+      <button id="toMenu">Main menu</button>
+    </div>
+  </div>
+
+  <script type="module" src="game.js"></script>
+<a href="../../index.html" style="position:fixed;left:10px;bottom:10px;z-index:99999;font:700 13px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 10px;text-decoration:none">&#9664; Arcade</a>
+</body>
+</html>

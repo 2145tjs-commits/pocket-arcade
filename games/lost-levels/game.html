@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lost Levels</title>
+<link rel="icon" href="icons/icon32.png">
+<link rel="stylesheet" href="game.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<canvas id="hud"></canvas>
+<div id="loading" class="overlay"><p class="mono">generating the rooms…</p></div>
+
+<div id="menu" class="overlay">
+  <div class="panel">
+    <h1>LOST LEVELS</h1>
+    <p class="tag">You clipped out of reality. The rooms go on forever. Find the way out.</p>
+    <button id="continue" class="big" hidden>CONTINUE</button>
+    <button id="newGame" class="big">NEW GAME</button>
+    <button id="onlineBtn" class="big">PLAY ONLINE</button>
+    <p id="best" class="dim"></p>
+    <details><summary>Settings</summary><div class="optbox"></div></details>
+    <details><summary>How to play</summary>
+      <table>
+        <tr><td>Move / look</td><td>W A S D + mouse</td></tr>
+        <tr><td>Sprint / crouch</td><td>Shift / Ctrl or C</td></tr>
+        <tr><td>Pick up / read</td><td>E</td></tr>
+        <tr><td>Flashlight</td><td>F &nbsp; (R swaps in spare batteries)</td></tr>
+        <tr><td>Drink sealed water</td><td>Q &nbsp; (restores your mind)</td></tr>
+        <tr><td>Journal</td><td>Tab</td></tr>
+        <tr><td>Camcorder filter</td><td>V</td></tr>
+        <tr><td>Pause</td><td>Esc</td></tr>
+      </table>
+      <p class="dim"><b>Play online:</b> one player is the tall one and hunts; everyone else has to reach the exit. The monster is taller, faster, has no flashlight and never loses its mind. Get caught and you drift along as a ghost until the round ends.</p>
+      <p class="dim">Follow the red arrows someone painted before you. Your mind wears down over time, faster in the dark. Something tall walks where the lights flicker: if it sees you, break its line of sight. Headphones recommended.</p>
+    </details>
+  </div>
+</div>
+
+<div id="online" class="overlay" hidden>
+  <div class="panel">
+    <h2>PLAY ONLINE</h2>
+    <p class="tag">One of you is <b>the tall one</b>. Everyone else has to find the way out before it finds them.</p>
+    <p class="dim">The host gets a 5-letter game code. Friends type it in to join.</p>
+    <div class="tabs"><button id="tabHost">HOST A GAME</button><button id="tabJoin">JOIN A GAME</button></div>
+
+    <div id="hostBox" class="hidden">
+      <p class="dim">Your game code - send it to your friends:</p>
+      <div class="roomrow"><span id="roomCode" class="roomcode">.....</span><button id="roomCopy">COPY</button></div>
+      <p id="roomStatus" class="mono dim">Making a game code...</p>
+      <details><summary>Code not working? Use long codes instead</summary>
+      <p class="dim">1. Your friend makes a join code and sends it to you. Paste it here:</p>
+      <textarea id="hostIn" rows="2" placeholder="paste your friend's join code"></textarea>
+      <button id="hostAccept">MAKE A REPLY CODE</button>
+      <p class="dim">2. Send this reply code back to them:</p>
+      <textarea id="hostOut" rows="2" readonly placeholder="your reply code appears here"></textarea>
+      <button id="hostCopy">COPY REPLY CODE</button>
+      <p id="hostStatus" class="mono dim"></p>
+      <p class="dim">Repeat for each friend (up to 7).</p>
+      </details>
+      <hr>
+      <label class="row"><span>Who is the monster</span>
+        <select id="monPick"><option value="rand">Random each round</option><option value="me">Always me</option></select>
+      </label>
+      <p id="lobbyList" class="mono dim">In the lobby: you (host)</p>
+      <button id="hostStart" class="big">START THE ROUND</button>
+    </div>
+
+    <div id="joinBox" class="hidden">
+      <p class="dim">Type the host's game code:</p>
+      <div class="roomrow"><input id="joinCode" class="roomcode" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false"><button id="joinRoom" class="big">JOIN</button></div>
+      <p id="joinRoomStatus" class="mono dim"></p>
+      <details><summary>Code not working? Use long codes instead</summary>
+      <p class="dim">1. Make a join code and send it to the host:</p>
+      <textarea id="joinOut" rows="2" readonly placeholder="press the button below"></textarea>
+      <button id="joinMake">MAKE A JOIN CODE</button>
+      <button id="joinCopy">COPY JOIN CODE</button>
+      <p class="dim">2. Paste the reply code they send back:</p>
+      <textarea id="joinIn" rows="2" placeholder="paste the host's reply code"></textarea>
+      <button id="joinGo">CONNECT</button>
+      <p id="joinStatus" class="mono dim"></p>
+      </details>
+    </div>
+    <button id="onlineClose">Back</button>
+  </div>
+</div>
+
+<div id="roundEnd" class="overlay dark" hidden><div class="panel small"><h1 id="reTitle"></h1><p id="reSub" class="dim"></p><p id="reList" class="mono dim"></p><button id="reAgain" class="big">NEXT ROUND</button><button id="reQuit">Leave the game</button></div></div>
+
+<div id="devPad" class="overlay" hidden><div class="panel small"><p class="dim">DEVELOPER ACCESS</p><div id="devDigits"><span></span><span></span><span></span><span></span></div><p id="devMsg" class="dim"></p></div></div>
+
+<div id="pause" class="overlay" hidden><div class="panel small"><h2>PAUSED</h2><button id="resume" class="big">RESUME</button><details open><summary>Settings</summary><div class="optbox"></div></details><button id="quit">Quit to title (progress is saved)</button></div></div>
+<div id="note" class="overlay" hidden><div class="paper"><p id="noteNum" class="mono dim"></p><p id="noteText"></p><button id="noteClose">Put it away [E]</button></div></div>
+<div id="journal" class="overlay" hidden><div class="panel"><h2>JOURNAL</h2><p id="journalInv" class="mono dim"></p><div id="journalList"></div><button id="journalClose">Close [Tab]</button></div></div>
+<div id="death" class="overlay dark" hidden><div class="panel small"><h1 id="deathTitle"></h1><p id="deathSub" class="dim"></p><button id="retry" class="big">TRY THIS LEVEL AGAIN</button><button id="deathMenu">Title screen</button></div></div>
+<div id="end" class="overlay light" hidden><div class="panel small"><h1>YOU WOKE UP</h1><p>The light faded into an ordinary morning. The hum is gone. Mostly.</p><p class="mono">Time lost: <b id="endTime"></b><br>Notes found: <b id="endNotes"></b></p><button id="endMenu" class="big">TITLE SCREEN</button></div></div>
+<script type="module" src="game.js"></script>
+<a href="../../index.html" style="position:fixed;left:10px;bottom:10px;z-index:99999;font:700 13px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 10px;text-decoration:none">&#9664; Arcade</a>
+</body>
+</html>

@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Nitro Pitch Mini</title>
+  <link rel="stylesheet" href="game.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="view" width="480" height="600"></canvas>
+
+    <div id="overlay" class="panel">
+      <h1>NITRO PITCH <em>MINI</em></h1>
+      <p id="netBadge" class="badge" hidden><span id="netBadgeText"></span> <button id="leaveNet">Leave</button></p>
+      <p id="result" hidden></p>
+      <div class="host-only">
+        <div class="levels small">
+          <button data-game="classic" class="on">Classic</button>
+          <button data-game="hoops">Hoops</button>
+          <button data-game="ice">Ice Hockey</button>
+          <button data-game="homing">Homing Ball</button>
+          <button data-game="powers">Power-Ups</button>
+        </div>
+        <p id="modeDesc" class="keys"></p>
+        <div class="levels">
+          <button data-size="1" class="on">1v1</button>
+          <button data-size="2">2v2</button>
+          <button data-size="3">3v3</button>
+        </div>
+        <div class="levels" id="levelRow">
+          <button data-level="0">Easy</button>
+          <button data-level="1" class="on">Normal</button>
+          <button data-level="2">Hard</button>
+        </div>
+      </div>
+      <button id="play" class="host-only">PLAY NOW!</button>
+      <p id="guestWait" class="wait-msg" hidden>Connected! Waiting for the host to pick a mode and start…</p>
+      <div class="row">
+        <button id="openOnline" class="ghost host-only">Play online</button>
+        <button id="openGarage" class="ghost">Garage</button>
+        <button id="openControls" class="ghost">Controls</button>
+      </div>
+      <p class="keys" id="keyhint"></p>
+      <p class="keys popup-only"><a href="game.html" target="_blank">Open in a full tab</a> for a bigger pitch.</p>
+    </div>
+
+    <div id="controls" class="panel" hidden>
+      <h2>Controls</h2>
+      <div class="levels modes">
+        <button data-mode="pointer">Drive to pointer</button>
+        <button data-mode="keys">Steer with keys</button>
+      </div>
+      <div id="bindList"></div>
+      <p class="keys">Click a control, then press any key or mouse button. Esc cancels.</p>
+      <div class="levels modes">
+        <button id="resetControls">Reset</button>
+        <button id="closeControls" class="on">Done</button>
+      </div>
+    </div>
+
+    <div id="garage" class="panel" hidden>
+      <h2>Garage</h2>
+      <canvas id="garageView" title="Click to switch team colors"></canvas>
+      <p id="garageName" class="carname"></p>
+      <div class="gsec"><span>Body</span><div class="chips" id="gBody"></div></div>
+      <div class="gsec"><span>Decal</span><div class="chips" id="gDecal"></div></div>
+      <div class="gsec"><span>Decal color</span><div class="chips" id="gAccent"></div></div>
+      <div class="gsec"><span>Wheels</span><div class="chips" id="gWheels"></div></div>
+      <div class="gsec"><span>Boost trail</span><div class="chips" id="gTrail"></div></div>
+      <p class="keys">Paint follows your team color (click the car to preview orange). Looks only: every car drives the same.</p>
+      <div class="levels modes"><button id="gRandom">Randomize</button><button id="closeGarage" class="on">Done</button></div>
+    </div>
+
+    <div id="online" class="panel" hidden>
+      <h2>Play online</h2>
+      <div id="onlinePopupNote" hidden>
+        <p class="keys">Online play needs a full tab, because this little window closes whenever you click away to send a code.</p>
+        <button id="openTabOnline" class="wide">Open in a full tab</button>
+      </div>
+      <div id="onlineMain">
+        <p class="keys">Play a friend over the internet. No account: you swap two codes (text, Discord, anything) and connect directly.</p>
+        <div class="levels modes">
+          <button id="hostBtn">Host a game</button>
+          <button id="joinBtn">Join a game</button>
+        </div>
+        <div id="hostBox" hidden>
+          <p class="step">1. Send this code to your friend</p>
+          <div class="codeRow"><textarea id="hostCode" readonly placeholder="Making code…"></textarea><button data-copy="hostCode">Copy</button></div>
+          <p class="step">2. Paste the reply code they send back</p>
+          <textarea id="hostReply" placeholder="Paste reply code here"></textarea>
+          <button id="hostConnect" class="wide">Connect</button>
+        </div>
+        <div id="joinBox" hidden>
+          <p class="step">1. Paste the host's code</p>
+          <textarea id="joinCode" placeholder="Paste host code here"></textarea>
+          <button id="joinMake" class="wide">Make reply code</button>
+          <p class="step">2. Send this reply code back to the host</p>
+          <div class="codeRow"><textarea id="joinReply" readonly></textarea><button data-copy="joinReply">Copy</button></div>
+        </div>
+        <p id="netStatus" class="keys"></p>
+      </div>
+      <button id="closeOnline" class="ghost">Back</button>
+    </div>
+  </div>
+  <script src="game.js"></script>
+<a href="../../index.html" style="position:fixed;left:10px;bottom:10px;z-index:99999;font:700 13px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 10px;text-decoration:none">&#9664; Arcade</a>
+</body>
+</html>

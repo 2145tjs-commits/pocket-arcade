@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Pocket Rumble</title>
+  <link rel="stylesheet" href="game.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="view"></canvas>
+
+    <div id="home" class="panel">
+      <div class="topbar"><span>🏆 <b id="trophies">0</b></span><span>🪙 <b id="coins">0</b></span></div>
+      <h1>POCKET <em>RUMBLE</em></h1>
+      <div class="homeHero">
+        <div id="homeHero"></div>
+        <div><p id="homeName" class="heroName"></p><p id="homeRole" class="heroRole"></p><button id="openHeroes" class="ghost">Change hero</button></div>
+      </div>
+      <div class="modes">
+        <div class="modeCol"><button id="playCrystal" class="play"><b>CRYSTAL RUSH</b><small>3 vs 3 · collect 10 crystals and hold them</small></button><select id="mapCrystal" aria-label="Crystal Rush map"></select></div>
+        <div class="modeCol"><button id="playShowdown" class="play alt"><b>LAST STAND</b><small>Free-for-all · 6 players · gas closes in</small></button><select id="mapShowdown" aria-label="Last Stand map"></select></div>
+      </div>
+      <div class="diff">
+        <span class="diffLabel">Bot difficulty</span>
+        <div class="meter"><div id="diffFill"></div></div>
+        <div class="diffBtns"><button data-diff="0">Easy</button><button data-diff="1">Normal</button><button data-diff="2">Hard</button><button data-diff="3">Expert</button></div>
+        <small id="diffNote"></small>
+      </div>
+      <p class="hint">WASD move · mouse to aim · click to attack · right click or E for your super · hide in bushes!</p>
+      <p class="hint popup-only"><a href="game.html" target="_blank">Open in a full tab</a> for a bigger screen.</p>
+    </div>
+
+    <div id="heroes" class="panel" hidden>
+      <div class="topbar"><span>🪙 <b id="heroCoins">0</b></span></div>
+      <h2>HEROES</h2>
+      <div id="heroGrid"></div>
+      <button id="closeHeroes" class="ghost">Back</button>
+    </div>
+
+    <div id="result" class="panel" hidden>
+      <h2>VICTORY!</h2>
+      <div id="rewards"></div>
+      <div class="row"><button id="again" class="play small">PLAY AGAIN</button><button id="toHome" class="ghost">Home</button></div>
+    </div>
+
+    <div id="pause" class="panel" hidden>
+      <h2>PAUSED</h2>
+      <div class="row"><button id="resume" class="play small">RESUME</button><button id="quit" class="ghost">Quit match</button></div>
+      <p class="hint">M to mute</p>
+    </div>
+  </div>
+  <script src="game.js"></script>
+<a href="../../index.html" style="position:fixed;left:10px;bottom:10px;z-index:99999;font:700 13px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 10px;text-decoration:none">&#9664; Arcade</a>
+</body>
+</html>

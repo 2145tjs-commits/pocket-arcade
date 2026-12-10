@@ -1,0 +1,890 @@
+// Nitro Pitch: rendering, cameras, input (keyboard, mouse, controllers), sound, HUD and menus.
+import * as THREE from './vendor/three.module.js';
+import { F, CAR, createGame, step, arenaSD, BOT_NAMES } from './sim.js';
+import { Peer, Signal, makeCode, cleanCode, roomId } from './net.js';
+import { buildCar, loadCars, CAR_STYLES } from './cars.js';
+
+const $ = (id) => document.getElementById(id);
+const TEAM = [0x2f8cff, 0xff8a1f], TEAM_CSS = ['#4aa3ff', '#ff9a3d'], TEAM_NAME = ['Blue', 'Orange'];
+const TINT = [0x6fb6ff, 0xffa64d], FLAME = [0x8fe3ff, 0xffd27a];
+try { if (chrome.extension.getViews({ type: 'popup' }).includes(window)) document.documentElement.classList.add('popup'); } catch { /* not an extension page */ }
+
+const SAVE_KEY = 'nitro-pitch-3';
+const settings = { styles: [0, 2], fov: 105, dist: 1, ballCam: true, shake: true, mode: '1v1', diff: 1, minutes: 5, netName: '', netSize: 2 };
+try { Object.assign(settings, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
+const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(settings)); } catch { /* blocked */ } };
+
+/* ================= renderer and scene ================= */
+const canvas = $('view'), hud = $('hud'), hctx = hud.getContext('2d');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
+renderer.setScissorTest(true);
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x0a0f24, 140, 420);
+scene.add(new THREE.HemisphereLight(0xc8dcff, 0x1a2a20, 1.35));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(40, 90, 30); scene.add(sun);
+
+function canvasTex(w, h, draw, repeat) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
+  return t;
+}
+
+/* ---------- sky ---------- */
+{
+  const tex = canvasTex(64, 512, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#05061a'); gr.addColorStop(0.45, '#1b1450'); gr.addColorStop(0.62, '#5a2a7a'); gr.addColorStop(0.72, '#ff7a59'); gr.addColorStop(1, '#0a0f24');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 120; k++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.8})`; g.fillRect(Math.random() * w, Math.random() * h * 0.45, 1, 1); }
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false }));
+  scene.add(sky);
+}
+
+/* ---------- arena ---------- */
+const { W, L, H, RC, RE, GW, GH, GD, R } = F;
+function perimeter() {
+  // points around the rounded rectangle at the wall, with outward normals; extra points at the goal posts
+  const pts = [], add = (x, z, gx, gz, end) => pts.push({ x, z, gx, gz, end });
+  const straight = (x0, z0, x1, z1, gx, gz, end, extra = []) => {
+    const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(2, Math.ceil(len / 4));
+    const ts = new Set(); for (let i = 0; i < n; i++) ts.add(i / n);
+    for (const e of extra) { const t = Math.abs(x1 - x0) > 0.01 ? (e - x0) / (x1 - x0) : 0; if (t > 0 && t < 1) ts.add(t); }
+    [...ts].sort((a, b) => a - b).forEach((t) => add(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, gx, gz, end));
+  };
+  const arc = (cx, cz, a0) => { for (let i = 0; i < 14; i++) { const a = a0 + (i / 14) * (Math.PI / 2); add(cx + Math.cos(a) * RC, cz + Math.sin(a) * RC, Math.cos(a), Math.sin(a), false); } };
+  straight(W, -(L - RC), W, L - RC, 1, 0, false); arc(W - RC, L - RC, 0);
+  straight(W - RC, L, -(W - RC), L, 0, 1, true, [GW, -GW]); arc(-(W - RC), L - RC, Math.PI / 2);
+  straight(-W, L - RC, -W, -(L - RC), -1, 0, false); arc(-(W - RC), -(L - RC), Math.PI);
+  straight(-(W - RC), -L, W - RC, -L, 0, -1, true, [-GW, GW]); arc(W - RC, -(L - RC), Math.PI * 1.5);
+  return pts;
+}
+function profile() {
+  const p = [];
+  for (let i = 0; i <= 8; i++) { const a = (i / 8) * Math.PI / 2; p.push([RE - RE * Math.sin(a), RE - RE * Math.cos(a)]); }
+  const ys = [GH, 10, 14, H - RE].filter((y) => y > RE + 0.1 && y <= H - RE);
+  for (const y of ys) p.push([0, y]);
+  for (let i = 1; i <= 8; i++) { const a = (i / 8) * Math.PI / 2; p.push([RE - RE * Math.cos(a), H - RE + RE * Math.sin(a)]); }
+  return p;
+}
+const hexTex = canvasTex(256, 222, (g, w, h) => {
+  g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 3;
+  const r = 37, dx = r * 1.5 * 2, dy = r * Math.sqrt(3);
+  const hex = (cx, cy) => { g.beginPath(); for (let k = 0; k < 6; k++) { const a = (Math.PI / 3) * k; g[k ? 'lineTo' : 'moveTo'](cx + r * Math.cos(a), cy + r * Math.sin(a)); } g.closePath(); g.stroke(); };
+  for (let x = -dx; x < w + dx; x += dx) for (let y = -dy; y < h + dy; y += dy) { hex(x, y); hex(x + dx / 2, y + dy / 2); }
+}, true);
+function buildArena() {
+  const per = perimeter(), prof = profile(), M = per.length, K = prof.length;
+  const pos = [], col = [], uv = [], idx = [];
+  let acc = 0; const along = per.map((p, i) => { if (i) acc += Math.hypot(p.x - per[i - 1].x, p.z - per[i - 1].z); return acc; });
+  let pacc = 0; const up = prof.map((q, j) => { if (j) pacc += Math.hypot(q[0] - prof[j - 1][0], q[1] - prof[j - 1][1]); return pacc; });
+  const cB = new THREE.Color(TEAM[0]), cO = new THREE.Color(TEAM[1]), cW = new THREE.Color(0xd8f0ff), tmp = new THREE.Color();
+  for (let i = 0; i < M; i++) for (let j = 0; j < K; j++) {
+    const p = per[i], [u, y] = prof[j];
+    pos.push(p.x - p.gx * u, y, p.z - p.gz * u);
+    const t = p.z / L; tmp.copy(cW).lerp(t < 0 ? cB : cO, Math.min(1, Math.abs(t) * 1.2));
+    col.push(tmp.r, tmp.g, tmp.b); uv.push(along[i] / 6, up[j] / 6);
+  }
+  for (let i = 0; i < M; i++) {
+    const i2 = (i + 1) % M;
+    for (let j = 0; j < K - 1; j++) {
+      const a = per[i], b = per[i2];
+      if (a.end && b.end && Math.abs((a.x + b.x) / 2) < GW && prof[j + 1][1] <= GH + 0.01) continue; // goal mouth
+      const v0 = i * K + j, v1 = i2 * K + j, v2 = i2 * K + j + 1, v3 = i * K + j + 1;
+      idx.push(v0, v1, v2, v0, v2, v3);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  const glass = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: hexTex, transparent: true, opacity: 0.38, roughness: 0.2, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false, emissive: 0x112244, emissiveIntensity: 0.4 }));
+  scene.add(glass);
+  // glowing seams where the floor curve meets the wall and at the ceiling
+  for (const y of [RE, H - RE]) {
+    const pts = per.map((p) => new THREE.Vector3(p.x, y, p.z)); pts.push(pts[0].clone());
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x8fe3ff, transparent: true, opacity: 0.8 }));
+    scene.add(line);
+  }
+  // floor with markings
+  const shape = new THREE.Shape(), hx = W - RE, hz = L - RE, r = RC - RE;
+  shape.moveTo(-hx + r, -hz); shape.lineTo(hx - r, -hz); shape.quadraticCurveTo(hx, -hz, hx, -hz + r); shape.lineTo(hx, hz - r); shape.quadraticCurveTo(hx, hz, hx - r, hz);
+  shape.lineTo(-hx + r, hz); shape.quadraticCurveTo(-hx, hz, -hx, hz - r); shape.lineTo(-hx, -hz + r); shape.quadraticCurveTo(-hx, -hz, -hx + r, -hz);
+  const fgeo = new THREE.ShapeGeometry(shape, 24); fgeo.rotateX(-Math.PI / 2);
+  const fp = fgeo.attributes.position, fuv = fgeo.attributes.uv;
+  for (let i = 0; i < fp.count; i++) fuv.setXY(i, (fp.getX(i) + W) / (2 * W), 1 - (fp.getZ(i) + L) / (2 * L));
+  const floorTex = canvasTex(1024, 1280, (g, w, h) => {
+    const s = w / (2 * W), X = (x) => (x + W) * s, Z = (z) => (L - z) * s;
+    g.fillStyle = '#123a2e'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 64) { g.fillStyle = (y / 64) % 2 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.05)'; g.fillRect(0, y, w, 64); }
+    g.fillStyle = 'rgba(255,138,31,0.10)'; g.fillRect(0, 0, w, h / 2); g.fillStyle = 'rgba(47,140,255,0.10)'; g.fillRect(0, h / 2, w, h / 2);
+    g.strokeStyle = 'rgba(230,250,255,0.85)'; g.lineWidth = 5;
+    g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
+    g.beginPath(); g.arc(w / 2, h / 2, 9.15 * s, 0, 7); g.stroke();
+    g.beginPath(); g.arc(w / 2, h / 2, 1 * s, 0, 7); g.fillStyle = 'rgba(230,250,255,0.85)'; g.fill();
+    for (const sz of [-1, 1]) {
+      const zl = Z(sz * (L - RE)), zb = Z(sz * (L - RE - 14 * 1));
+      g.strokeStyle = sz < 0 ? 'rgba(120,190,255,0.9)' : 'rgba(255,180,110,0.9)';
+      g.strokeRect(X(-GW - 6), Math.min(zl, zb), (2 * GW + 12) * s, Math.abs(zb - zl));
+      g.beginPath(); g.arc(w / 2, zb, 7 * s, sz < 0 ? Math.PI : 0, sz < 0 ? 2 * Math.PI : Math.PI); g.stroke();
+    }
+    g.font = `900 italic ${2.2 * s}px system-ui`; g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillText('NITRO PITCH', w / 2, h / 2 + 0.8 * s);
+  });
+  const floor = new THREE.Mesh(fgeo, new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.85 })); scene.add(floor);
+  // ceiling
+  const cgeo = new THREE.ShapeGeometry(shape, 24); cgeo.rotateX(Math.PI / 2); cgeo.translate(0, H, 0);
+  scene.add(new THREE.Mesh(cgeo, new THREE.MeshBasicMaterial({ color: 0x0b1030, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })));
+  // goals
+  const netTex = canvasTex(128, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 3; for (let k = 0; k <= w; k += 16) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, h); g.stroke(); g.beginPath(); g.moveTo(0, k); g.lineTo(w, k); g.stroke(); } }, true);
+  for (const sz of [-1, 1]) {
+    const team = sz < 0 ? 0 : 1, color = TEAM[team], grp = new THREE.Group();
+    const netMat = (rx, ry) => { const t = netTex.clone(); t.needsUpdate = true; t.repeat.set(rx, ry); return new THREE.MeshBasicMaterial({ map: t, color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }); };
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(2 * GW, GH), netMat(9, 3)); back.position.set(0, GH / 2, sz * (L + GD)); grp.add(back);
+    for (const sx of [-1, 1]) { const side = new THREE.Mesh(new THREE.PlaneGeometry(GD, GH), netMat(4, 3)); side.rotation.y = Math.PI / 2; side.position.set(sx * GW, GH / 2, sz * (L + GD / 2)); grp.add(side); }
+    const roof = new THREE.Mesh(new THREE.PlaneGeometry(2 * GW, GD), netMat(9, 4)); roof.rotation.x = Math.PI / 2; roof.position.set(0, GH, sz * (L + GD / 2)); grp.add(roof);
+    const gfloor = new THREE.Mesh(new THREE.PlaneGeometry(2 * GW, GD + RE), new THREE.MeshStandardMaterial({ color: 0x0f2a26, emissive: color, emissiveIntensity: 0.12 }));
+    gfloor.rotation.x = -Math.PI / 2; gfloor.position.set(0, 0.004, sz * (L + (GD - RE) / 2)); grp.add(gfloor);
+    const postMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.4, roughness: 0.3 });
+    for (const sx of [-1, 1]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, GH, 12), postMat); post.position.set(sx * GW, GH / 2, sz * L); grp.add(post); }
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 2 * GW, 12), postMat); bar.rotation.z = Math.PI / 2; bar.position.set(0, GH, sz * L); grp.add(bar);
+    const glow = new THREE.PointLight(color, 40, 30, 2); glow.position.set(0, GH * 0.6, sz * (L + GD * 0.6)); grp.add(glow);
+    scene.add(grp);
+  }
+  // stands, crowd and light towers outside the glass
+  const standMat = new THREE.MeshStandardMaterial({ color: 0x151a33, roughness: 0.9 });
+  const crowdGeo = new THREE.BoxGeometry(0.7, 0.9, 0.7), crowdCount = 2600;
+  const crowd = new THREE.InstancedMesh(crowdGeo, new THREE.MeshStandardMaterial({ roughness: 0.8 }), crowdCount);
+  const m4 = new THREE.Matrix4(), cc = new THREE.Color();
+  let ci = 0;
+  for (let tier = 0; tier < 6; tier++) {
+    const off = 6 + tier * 3.2, y = 2 + tier * 2.6;
+    for (const p of per) {
+      const step = Math.hypot(p.gx, p.gz);
+      if (ci >= crowdCount || !step) continue;
+      for (let k = 0; k < 1 && ci < crowdCount; k++) {
+        if (Math.random() < 0.15) continue;
+        m4.makeTranslation(p.x + p.gx * off + (Math.random() - 0.5) * 2, y + 0.45, p.z + p.gz * off + (Math.random() - 0.5) * 2);
+        crowd.setMatrixAt(ci, m4); cc.setHSL(Math.random() < 0.5 ? (p.z < 0 ? 0.6 : 0.08) : Math.random(), 0.6, 0.45 + Math.random() * 0.2); crowd.setColorAt(ci, cc); ci++;
+      }
+    }
+  }
+  for (const p of per) for (let s = 0; s < 3 && ci < crowdCount; s++) { const off = 8 + Math.random() * 16, y = 2 + (off - 6) * 0.8; m4.makeTranslation(p.x + p.gx * off, y + 0.45, p.z + p.gz * off); crowd.setMatrixAt(ci, m4); cc.setHSL(p.z < 0 ? 0.6 : 0.07, 0.65, 0.5 + Math.random() * 0.2); crowd.setColorAt(ci, cc); ci++; }
+  crowd.count = ci; scene.add(crowd);
+  const stand = new THREE.Mesh(new THREE.CylinderGeometry(105, 80, 22, 48, 1, true), standMat); stand.scale.set(0.82, 1, 1); stand.position.y = 9; scene.add(stand);
+  for (const [x, z] of [[-60, -72], [60, -72], [-60, 72], [60, 72]]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.9, 46, 8), standMat); pole.position.set(x, 23, z); scene.add(pole);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(9, 5, 1), new THREE.MeshBasicMaterial({ color: 0xfff6d8 })); panel.position.set(x, 47, z); panel.lookAt(0, 0, 0); scene.add(panel);
+  }
+}
+buildArena();
+
+/* ---------- ball ---------- */
+const ballTex = canvasTex(1024, 512, (g, w, h) => {
+  g.fillStyle = '#e9eef3'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#1fd1b8'; g.lineWidth = 10;
+  for (let k = 0; k < 3; k++) { g.beginPath(); for (let x = 0; x <= w; x += 8) { const y = h / 2 + Math.sin((x / w) * Math.PI * 2 * 2 + k * 2.1) * h * 0.28; g[x ? 'lineTo' : 'moveTo'](x, y); } g.stroke(); }
+  g.fillStyle = '#2a3340';
+  for (let k = 0; k < 18; k++) { const x = (k % 6) * (w / 6) + (k > 5 ? w / 12 : 0), y = h * (k < 6 ? 0.18 : k < 12 ? 0.5 : 0.82); g.beginPath(); for (let a = 0; a < 6; a++) { const t = (a / 6) * Math.PI * 2; g[a ? 'lineTo' : 'moveTo'](x + Math.cos(t) * 26, y + Math.sin(t) * 26 * 1.6); } g.closePath(); g.fill(); }
+});
+const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 24), new THREE.MeshStandardMaterial({ map: ballTex, roughness: 0.35, metalness: 0.1, emissive: 0x16303a, emissiveIntensity: 0.6 }));
+scene.add(ballMesh);
+const ballLight = new THREE.PointLight(0x9ff6ff, 6, 9, 2); scene.add(ballLight);
+function blob(r, op = 0.5) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: op, depthWrite: false })); m.rotation.x = -Math.PI / 2; return m; }
+const ballShadow = blob(R * 1.05, 0.55); scene.add(ballShadow);
+
+/* ---------- particles (one draw call) ---------- */
+const PMAX = 4000, pPos = new Float32Array(PMAX * 3), pCol = new Float32Array(PMAX * 3), pSize = new Float32Array(PMAX), pAlpha = new Float32Array(PMAX);
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3)); pGeo.setAttribute('size', new THREE.BufferAttribute(pSize, 1)); pGeo.setAttribute('alpha', new THREE.BufferAttribute(pAlpha, 1));
+const pMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: 'attribute float size; attribute float alpha; attribute vec3 color; varying vec3 vC; varying float vA; void main(){ vC=color; vA=alpha; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=size*(320.0/-mv.z); gl_Position=projectionMatrix*mv; }',
+  fragmentShader: 'varying vec3 vC; varying float vA; void main(){ float d=length(gl_PointCoord-0.5); if(d>0.5) discard; gl_FragColor=vec4(vC, vA*(1.0-d*2.0)); }',
+});
+const points = new THREE.Points(pGeo, pMat); points.frustumCulled = false; scene.add(points);
+const parts = [];
+const _pc = new THREE.Color();
+function emit(x, y, z, vx, vy, vz, color, size, life, grav = 0, drag = 1.5) {
+  if (parts.length >= PMAX) parts.shift();
+  _pc.set(color); parts.push({ x, y, z, vx, vy, vz, r: _pc.r, g: _pc.g, b: _pc.b, size, life, max: life, grav, drag });
+}
+function burst(p, color, n, speed, size, life, grav = 4) {
+  for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, s = Math.sqrt(1 - u * u), v = speed * (0.4 + Math.random() * 0.6); emit(p.x, p.y, p.z, Math.cos(a) * s * v, u * v, Math.sin(a) * s * v, color, size * (0.6 + Math.random() * 0.8), life * (0.6 + Math.random() * 0.6), grav); }
+}
+function updateParticles(dt) {
+  let n = 0;
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i]; p.life -= dt;
+    if (p.life <= 0) { parts.splice(i, 1); continue; }
+    const k = Math.exp(-p.drag * dt); p.vx *= k; p.vy = p.vy * k - p.grav * dt; p.vz *= k;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+  }
+  for (const p of parts) { const f = p.life / p.max; pPos[n * 3] = p.x; pPos[n * 3 + 1] = p.y; pPos[n * 3 + 2] = p.z; pCol[n * 3] = p.r; pCol[n * 3 + 1] = p.g; pCol[n * 3 + 2] = p.b; pSize[n] = p.size * (0.5 + f * 0.5); pAlpha[n] = Math.min(1, f * 1.5); n++; }
+  pGeo.setDrawRange(0, n);
+  for (const k of ['position', 'color', 'size', 'alpha']) pGeo.attributes[k].needsUpdate = true;
+}
+const shockwaves = [];
+
+/* ---------- cars ---------- */
+await loadCars();
+let carViews = [];
+function makeCarView(car) {
+  const outer = new THREE.Group();
+  const model = buildCar(TINT[car.team], FLAME[car.team], car.style);
+  const box = new THREE.Box3().setFromObject(model), len = box.max.z - box.min.z, k = 1.82 / len;
+  model.scale.setScalar(k); model.position.y = -CAR.rest + 0.02; model.position.z = -((box.max.z + box.min.z) / 2) * k;
+  outer.add(model);
+  const shadow = blob(0.5, 0.4); shadow.scale.set(0.95, 1.5, 1); scene.add(shadow);
+  // name tag
+  const tc = document.createElement('canvas'); tc.width = 256; tc.height = 64; const g = tc.getContext('2d');
+  g.font = '800 30px system-ui'; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.7)'; g.strokeText(car.name, 128, 42); g.fillStyle = TEAM_CSS[car.team]; g.fillText(car.name, 128, 42);
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(tc), depthTest: false, transparent: true })); tag.scale.set(2.4, 0.6, 1); tag.renderOrder = 10; scene.add(tag);
+  scene.add(outer);
+  return { car, outer, model, shadow, tag, flame: model.userData.flame };
+}
+function rebuildCars() { for (const v of carViews) { scene.remove(v.outer, v.shadow, v.tag); } carViews = game.cars.map(makeCarView); }
+
+/* ---------- boost pads ---------- */
+let padViews = [];
+function buildPads() {
+  for (const p of padViews) scene.remove(p.g);
+  padViews = game.pads.map((p) => {
+    const g = new THREE.Group(); g.position.set(p.x, 0, p.z);
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x333a48, emissive: 0xffb733, emissiveIntensity: 0.9 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(p.big ? 1.6 : 0.9, p.big ? 1.8 : 1.0, 0.12, 6), baseMat); base.position.y = 0.06; g.add(base);
+    let orb = null;
+    if (p.big) { orb = new THREE.Mesh(new THREE.SphereGeometry(0.75, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffc94a, transparent: true, opacity: 0.9 })); orb.position.y = 1.3; g.add(orb); }
+    else { orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), new THREE.MeshBasicMaterial({ color: 0xffe28a })); orb.position.y = 0.5; g.add(orb); }
+    scene.add(g);
+    return { p, g, orb, baseMat };
+  });
+}
+
+/* ================= cameras ================= */
+const views = [0, 1].map(() => ({ cam: new THREE.PerspectiveCamera(80, 1, 0.05, 1200), ballCam: settings.ballCam, pos: new THREE.Vector3(), look: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), ready: false, shake: 0, car: null, rect: [0, 0, 1, 1] }));
+const _cv = new THREE.Vector3(), _cd = new THREE.Vector3(), _cl = new THREE.Vector3(), _cf = new THREE.Vector3(), _cn = new THREE.Vector3();
+const _cu = new THREE.Vector3(), _ct = new THREE.Vector3();
+const _kv = new THREE.Vector3(), _kn = new THREE.Vector3();
+function keepCarVisible(p, target) {
+  // walk from the car towards the camera; stop just before anything solid
+  const len = p.distanceTo(target); if (len < 1e-3) return;
+  let safe = 0;
+  for (let k = 1; k <= 16; k++) {
+    const t = k / 16; _kv.lerpVectors(target, p, t);
+    if (arenaSD(_kv, _kn) < 0.3) break; safe = t;
+  }
+  if (safe < 1) p.lerpVectors(target, p, Math.max(safe, 0.15));
+  const d = arenaSD(p, _kn); if (d < 0.3) p.addScaledVector(_kn, 0.3 - d);
+}
+function updateCamera(view, dt) {
+  const car = view.car, b = game.ball, cam = view.cam;
+  const dist = 3.0 * settings.dist, height = 1.2 * settings.dist;
+  _cf.set(0, 0, 1).applyQuaternion(car.q);
+  if (car.demoT > 0) { cam.position.lerp(_cv.set(car.pos.x, 6, car.pos.z - 8), 1 - Math.exp(-3 * dt)); cam.lookAt(b.pos); return; }
+  // the camera rides on whatever surface the car is driving on (floor, wall or ceiling)
+  const upTarget = car.onGround && car.normal.y > -0.3 ? car.normal : _cu.set(0, 1, 0);
+  view.up.lerp(upTarget, 1 - Math.exp(-6 * dt)).normalize();
+  const up = view.up;
+  const flat = (v) => v.addScaledVector(up, -v.dot(up));
+  if (view.ballCam && !b.exploded) {
+    flat(_cd.subVectors(b.pos, car.pos)); const hd = _cd.length();
+    if (hd < 0.5) flat(_cd.copy(_cf)); _cd.normalize();
+    const dy = _ct.subVectors(b.pos, car.pos).dot(up), pitch = Math.max(-0.35, Math.min(0.9, Math.atan2(dy, Math.max(hd, 2))));
+    _cv.copy(car.pos).addScaledVector(_cd, -dist).addScaledVector(up, height);
+    _cl.copy(car.pos).addScaledVector(_cd, 4).addScaledVector(up, 0.75 + Math.tan(pitch) * 4);
+  } else {
+    flat(_cd.copy(_cf)); if (_cd.lengthSq() < 0.05) flat(_cd.copy(car.vel)); if (_cd.lengthSq() < 0.05) _cd.set(0, 0, 1); _cd.normalize();
+    _cv.copy(car.pos).addScaledVector(_cd, -dist).addScaledVector(up, height);
+    _cl.copy(car.pos).addScaledVector(_cd, 4).addScaledVector(up, 0.75);
+  }
+  // keep the camera inside the arena
+  const d = arenaSD(_cv, _cn); if (d < 0.6) _cv.addScaledVector(_cn, 0.6 - d);
+  if (!view.ready) { view.pos.copy(_cv); view.look.copy(_cl); view.ready = true; }
+  view.pos.lerp(_cv, 1 - Math.exp(-14 * dt)); view.look.lerp(_cl, 1 - Math.exp(-16 * dt));
+  cam.position.copy(view.pos);
+  if (view.shake > 0 && settings.shake) { const s = view.shake * 0.25; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; view.shake = Math.max(0, view.shake - dt * 2.5); }
+  keepCarVisible(cam.position, car.pos);
+  cam.up.copy(view.up); cam.lookAt(view.look);
+  const aspect = view.rect[2] / view.rect[3], hf = THREE.MathUtils.degToRad(settings.fov + (car.supersonic ? 4 : 0));
+  cam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hf / 2) / aspect)); cam.aspect = aspect; cam.updateProjectionMatrix();
+}
+
+/* ================= input ================= */
+const keys = new Set(); let mouseL = false, mouseR = false;
+const GAME_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'ShiftLeft', 'ControlLeft', 'Enter', 'Slash']);
+addEventListener('keydown', (e) => {
+  if (running && GAME_KEYS.has(e.code)) e.preventDefault();
+  if (e.repeat) return; keys.add(e.code); ensureAudio();
+  if (!running) return;
+  if (e.code === 'Escape') togglePause();
+  else if (e.code === 'KeyM') muted = !muted;
+  else if (e.code === 'KeyC') toggleBallCam(0);
+  else if (e.code === 'Quote' || e.code === 'Backslash') toggleBallCam(1);
+  else if (e.code === 'KeyR' && game.freeplay) freeplayReset();
+  else if (e.code === 'KeyT' && game.freeplay) freeplayToss();
+  else if (e.code === 'KeyB' && game.freeplay) { game.unlimited = !game.unlimited; flash(game.unlimited ? 'Unlimited boost ON' : 'Unlimited boost OFF'); }
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => { keys.clear(); mouseL = mouseR = false; });
+canvas.addEventListener('mousedown', (e) => { ensureAudio(); if (e.button === 0) mouseL = true; if (e.button === 2) mouseR = true; });
+addEventListener('mouseup', (e) => { if (e.button === 0) mouseL = false; if (e.button === 2) mouseR = false; });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+const k = (c) => (keys.has(c) ? 1 : 0);
+const dz = (v) => (Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85);
+const padPrev = [{}, {}];
+function padInput(i) {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const gp = pads && [...pads].filter(Boolean)[i];
+  if (!gp) return null;
+  const b = (n) => (gp.buttons[n] ? gp.buttons[n].value || (gp.buttons[n].pressed ? 1 : 0) : 0);
+  const edge = (n) => { const on = b(n) > 0.5, was = padPrev[i][n]; padPrev[i][n] = on; return on && !was; };
+  if (edge(3)) toggleBallCam(i);
+  if (edge(9)) togglePause();
+  if (edge(8) && game.freeplay) freeplayReset();
+  const sx = dz(gp.axes[0] || 0), sy = dz(gp.axes[1] || 0);
+  return { throttle: b(7) - b(6), steer: sx, pitch: -sy, yaw: sx, roll: b(5) - b(4), jump: b(0) > 0.5, boost: b(1) > 0.5, slide: b(2) > 0.5 };
+}
+function merge(a, b) {
+  if (!b) return a; if (!a) return b;
+  const pick = (x, y) => (Math.abs(y) > Math.abs(x) ? y : x);
+  return { throttle: pick(a.throttle, b.throttle), steer: pick(a.steer, b.steer), pitch: pick(a.pitch, b.pitch), yaw: pick(a.yaw, b.yaw), roll: pick(a.roll, b.roll), jump: a.jump || b.jump, boost: a.boost || b.boost, slide: a.slide || b.slide };
+}
+function readInputs() {
+  const split = humans.length === 2;
+  const fwd = k('KeyW') || (!split && k('ArrowUp')), back = k('KeyS') || (!split && k('ArrowDown'));
+  const left = k('KeyA') || (!split && k('ArrowLeft')), right = k('KeyD') || (!split && k('ArrowRight'));
+  const kb1 = { throttle: fwd - back, steer: right - left, pitch: fwd - back, yaw: right - left, roll: k('KeyE') - k('KeyQ'), jump: !!(k('Space') || mouseR), boost: !!(k('ShiftLeft') || mouseL), slide: !!(k('ControlLeft') || k('KeyX')) };
+  const kb2 = { throttle: k('ArrowUp') - k('ArrowDown'), steer: k('ArrowRight') - k('ArrowLeft'), pitch: k('ArrowUp') - k('ArrowDown'), yaw: k('ArrowRight') - k('ArrowLeft'), roll: k('Period') - k('Comma'), jump: !!(k('Enter') || k('Numpad0')), boost: !!k('ShiftRight'), slide: !!(k('Slash') || k('ControlRight')) };
+  const out = {};
+  if (humans[0]) out[humans[0].id] = merge(kb1, padInput(0));
+  if (humans[1]) out[humans[1].id] = merge(kb2, padInput(1));
+  return out;
+}
+function toggleBallCam(i) { const v = views[i]; if (!v) return; v.ballCam = !v.ballCam; if (i === 0) { settings.ballCam = v.ballCam; persist(); } }
+
+/* ================= sound ================= */
+let audio = null, muted = false, noiseBuf = null, master = null;
+const engines = [];
+function ensureAudio() {
+  if (audio) { if (audio.state === 'suspended') audio.resume(); return; }
+  try { audio = new AudioContext(); } catch { return; }
+  master = audio.createGain(); master.gain.value = 0.8; master.connect(audio.destination);
+  noiseBuf = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  for (let i = 0; i < 2; i++) {
+    const o = audio.createOscillator(); o.type = 'sawtooth'; const f = audio.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500; const gn = audio.createGain(); gn.gain.value = 0;
+    o.connect(f).connect(gn).connect(master); o.start();
+    const n = audio.createBufferSource(); n.buffer = noiseBuf; n.loop = true; const nf = audio.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 1400; nf.Q.value = 0.7; const ng = audio.createGain(); ng.gain.value = 0;
+    n.connect(nf).connect(ng).connect(master); n.start();
+    engines.push({ o, f, gn, ng });
+  }
+  const crowd = audio.createBufferSource(); crowd.buffer = noiseBuf; crowd.loop = true; const cf = audio.createBiquadFilter(); cf.type = 'bandpass'; cf.frequency.value = 600; cf.Q.value = 0.4; const cg = audio.createGain(); cg.gain.value = 0.025;
+  crowd.connect(cf).connect(cg).connect(master); crowd.start(); engines.crowd = cg;
+}
+function tone(freq, dur, type = 'sine', vol = 0.15, to = 0) {
+  if (!audio || muted) return;
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime; o.type = type; o.frequency.setValueAtTime(freq, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.05);
+}
+function noise(dur, freq, vol, type = 'lowpass', q = 0.8) {
+  if (!audio || muted) return;
+  const s = audio.createBufferSource(); s.buffer = noiseBuf; const f = audio.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const g = audio.createGain(), t = audio.currentTime;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); s.connect(f).connect(g).connect(master); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+}
+function cheer(v = 0.3, dur = 2.5) { if (!audio || muted) return; const g = engines.crowd; const t = audio.currentTime; g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(v, t + 0.2); g.gain.linearRampToValueAtTime(0.025, t + dur); }
+function updateEngines() {
+  if (!audio) return;
+  humans.forEach((c, i) => {
+    const e = engines[i]; if (!e) return; const sp = c.demoT > 0 ? 0 : c.vel.length(), t = audio.currentTime;
+    e.o.frequency.setTargetAtTime(45 + sp * 6, t, 0.05); e.f.frequency.setTargetAtTime(300 + sp * 60, t, 0.05);
+    e.gn.gain.setTargetAtTime(muted || !running ? 0 : 0.035 + sp * 0.002, t, 0.08);
+    e.ng.gain.setTargetAtTime(muted || !running || !c.boosting ? 0 : 0.09, t, 0.04);
+  });
+}
+
+/* ================= game flow ================= */
+let game = null, running = false, paused = false, humans = [], feed = [], banner = null, flashMsg = null;
+function flash(t, dur = 1.6) { flashMsg = { t, until: performance.now() + dur * 1000 }; }
+function start(mode) {
+  const freeplay = mode === 'free', split = mode === 'split';
+  settings.mode = mode; persist();
+  game = createGame({ mode: split ? '1v1' : mode, difficulty: settings.diff, minutes: settings.minutes, humans: split ? 2 : 1, styles: settings.styles, freeplay });
+  humans = game.cars.filter((c) => c.human);
+  views.forEach((v, i) => { v.car = humans[i] || null; v.ready = false; v.ballCam = i === 0 ? settings.ballCam : v.ballCam; });
+  rebuildCars(); buildPads();
+  feed = []; banner = null; parts.length = 0;
+  $('menu').hidden = true; $('end').hidden = true; $('pause').hidden = true;
+  running = true; paused = false; ensureAudio();
+  if (freeplay) flash('Free play: R resets, T tosses the ball up, B toggles unlimited boost', 5);
+}
+function togglePause() { if (!running || !game || game.state === 'ended') return; paused = !paused; $('pause').hidden = !paused; $('restart').hidden = NET.role !== 'off'; }
+function freeplayReset() { const c = game.cars[0]; c.pos.set(0, CAR.rest, -30); c.vel.set(0, 0, 0); c.ang.set(0, 0, 0); c.q.identity(); c.onGround = true; c.normal.set(0, 1, 0); c.boost = 100; const b = game.ball; b.pos.set(0, R, 0); b.vel.set(0, 0, 0); b.ang.set(0, 0, 0); }
+function freeplayToss() { const c = game.cars[0], b = game.ball; b.pos.set(c.pos.x + (Math.random() - 0.5) * 10, 3, c.pos.z + 18); b.vel.set((c.pos.x - b.pos.x) * 0.3, 14, -6); }
+function handleEvents(evs) {
+  for (const e of evs) {
+    const near = (p) => { let m = 1e9; for (const v of views) if (v.car) m = Math.min(m, v.cam.position.distanceTo(p)); return Math.max(0.15, 1 - m / 90); };
+    if (e.type === 'hit') { const v = near(e.pos); tone(110 + e.power * 140, 0.16, 'triangle', (0.1 + e.power * 0.35) * v, 55); noise(0.08, 900 + e.power * 1500, (0.08 + e.power * 0.2) * v); burst(e.pos, 0xffffff, 6 + Math.round(e.power * 18), 6 + e.power * 10, 0.25, 0.4, 2); views.forEach((w) => { if (w.car === e.car) w.shake = Math.max(w.shake, e.power * 0.6); }); }
+    else if (e.type === 'bounce') noise(0.06, 500, 0.05 + e.power * 0.12);
+    else if (e.type === 'jump' && mine(e.car)) noise(0.12, 1400, 0.06, 'bandpass', 1);
+    else if (e.type === 'dodge') { if (mine(e.car)) { noise(0.18, 2200, 0.08, 'bandpass', 1); } burst(e.car.pos, 0xbfefff, 8, 3, 0.3, 0.35, 0); }
+    else if (e.type === 'land' && mine(e.car)) noise(0.06, 300, 0.07);
+    else if (e.type === 'pad') { if (mine(e.car)) { tone(e.big ? 520 : 880, e.big ? 0.25 : 0.08, 'square', 0.05, e.big ? 1300 : 1500); } burst(e.car.pos, 0xffc94a, e.big ? 18 : 5, 3, 0.35, 0.5, -1); }
+    else if (e.type === 'tick') tone(520, 0.14, 'square', 0.07);
+    else if (e.type === 'go') { tone(1040, 0.35, 'square', 0.08); cheer(0.12, 1.2); }
+    else if (e.type === 'countdown') { rebuildPadState(); }
+    else if (e.type === 'bump') noise(0.1, 400, 0.12 * e.power + 0.04);
+    else if (e.type === 'demo') {
+      burst(e.pos, 0xffb04a, 70, 14, 0.7, 1.0, 3); burst(e.pos, 0x555555, 40, 6, 1.1, 1.6, -1); noise(0.8, 300, 0.4); tone(70, 0.6, 'sine', 0.3, 30);
+      pushFeed(`${e.by.name} demolished ${e.car.name}`, e.by.team);
+      views.forEach((w) => { if (w.car === e.car || w.car === e.by) w.shake = 0.8; });
+    }
+    else if (e.type === 'save') pushFeed(`Save by ${e.car.name}!`, e.car.team);
+    else if (e.type === 'goal') {
+      const col = TEAM[e.team];
+      burst(e.pos, col, 260, 26, 0.9, 1.6, 2); burst(e.pos, 0xffffff, 80, 18, 0.5, 1.0, 2);
+      shockwaves.push({ p: e.pos.clone(), t: 0, col });
+      noise(1.2, 250, 0.5); tone(60, 0.8, 'sine', 0.35, 30); [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.5, 'sawtooth', 0.05), 300 + i * 90));
+      cheer(0.45, 3.5);
+      const kmh = Math.round(e.speed * 3.6);
+      banner = { title: 'GOAL!', sub: e.scorer ? `${e.scorer.name}${e.assist ? ' · assist ' + e.assist.name : ''}` : 'Own goal', extra: `${kmh} km/h`, team: e.team, until: performance.now() + 2800 };
+      views.forEach((w) => (w.shake = 0.9));
+    }
+    else if (e.type === 'overtime') { banner = { title: 'OVERTIME', sub: 'Next goal wins', team: -1, until: performance.now() + 2500 }; tone(220, 0.8, 'sawtooth', 0.08, 440); }
+    else if (e.type === 'end') setTimeout(showEnd, 1200);
+  }
+}
+function pushFeed(text, team) { feed.push({ text, team, until: performance.now() + 4500 }); if (feed.length > 4) feed.shift(); }
+function rebuildPadState() { /* pads refill at every kickoff; visuals read pad timers each frame */ }
+function showEnd() {
+  running = false; document.exitPointerLock?.();
+  const g = game, you = humans[0];
+  const title = g.winner === -1 ? 'DRAW' : humans.length === 2 ? `${TEAM_NAME[g.winner].toUpperCase()} WINS` : g.winner === you.team ? 'VICTORY' : 'DEFEAT';
+  $('endTitle').textContent = title; $('endTitle').style.color = g.winner === -1 ? '#fff' : TEAM_CSS[g.winner];
+  $('endScore').innerHTML = `<span style="color:${TEAM_CSS[0]}">${g.score[0]}</span> – <span style="color:${TEAM_CSS[1]}">${g.score[1]}</span>`;
+  const rows = [0, 1].map((t) => g.cars.filter((c) => c.team === t).sort((a, b) => b.stats.score - a.stats.score).map((c) => `<tr class="t${t}"><td>${c === g.mvp ? '★ ' : ''}${c.name}</td><td>${c.stats.score}</td><td>${c.stats.goals}</td><td>${c.stats.assists}</td><td>${c.stats.saves}</td><td>${c.stats.shots}</td><td>${c.stats.demos}</td></tr>`).join('')).join('');
+  $('endTable').innerHTML = `<tr><th>Player</th><th>Score</th><th>Goals</th><th>Assists</th><th>Saves</th><th>Shots</th><th>Demos</th></tr>${rows}`;
+  $('end').hidden = false;
+}
+
+/* ================= HUD ================= */
+const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+function text(g, s, x, y, size, color = '#fff', align = 'center', weight = 900) {
+  g.font = `${weight} ${size}px system-ui, Segoe UI, sans-serif`; g.textAlign = align; g.textBaseline = 'middle';
+  g.lineWidth = Math.max(3, size / 7); g.strokeStyle = 'rgba(0,0,0,.55)'; g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y);
+}
+function drawHUD() {
+  const g = hctx, Wc = hud.width, Hc = hud.height, dpr = hud.width / hud.clientWidth;
+  g.clearRect(0, 0, Wc, Hc);
+  if (!game) return;
+  g.save(); g.scale(dpr, dpr);
+  const w = hud.clientWidth, h = hud.clientHeight;
+  // per-view boost gauge
+  views.forEach((v) => {
+    if (!v.car) return;
+    const [x0, y0, vw, vh] = v.rect, c = v.car, cx = x0 + vw - 74, cy = y0 + vh - 74, rr = 52;
+    g.lineWidth = 12; g.strokeStyle = 'rgba(10,14,30,.6)'; g.beginPath(); g.arc(cx, cy, rr, Math.PI * 0.75, Math.PI * 2.25); g.stroke();
+    const frac = game.unlimited ? 1 : c.boost / 100;
+    g.strokeStyle = c.supersonic ? '#ffffff' : TEAM_CSS[c.team]; g.shadowColor = TEAM_CSS[c.team]; g.shadowBlur = c.boosting ? 18 : 6;
+    g.beginPath(); g.arc(cx, cy, rr, Math.PI * 0.75, Math.PI * 0.75 + Math.PI * 1.5 * frac); g.stroke(); g.shadowBlur = 0;
+    text(g, game.unlimited ? '∞' : String(Math.floor(c.boost)), cx, cy - 4, 32, '#fff');
+    text(g, 'BOOST', cx, cy + 22, 11, '#cfd8ee', 'center', 800);
+    text(g, `${Math.round(c.vel.length() * 3.6)} km/h`, cx, cy + rr + 8, 11, c.supersonic ? '#fff4a8' : '#9fb0d0', 'center', 800);
+    if (v.ballCam !== undefined) text(g, v.ballCam ? 'BALL CAM' : 'CAR CAM', x0 + 16, y0 + vh - 18, 12, v.ballCam ? '#8fe3ff' : '#9aa3c0', 'left', 800);
+    if (c.demoT > 0) text(g, `Respawning in ${Math.ceil(c.demoT)}…`, x0 + vw / 2, y0 + vh * 0.62, 22, '#ffb04a');
+    if (humans.length === 2) text(g, c.name, x0 + 16, y0 + 18, 14, TEAM_CSS[c.team], 'left');
+  });
+  if (humans.length === 2) { g.fillStyle = '#000'; g.fillRect(0, h / 2 - 2, w, 4); }
+  // scoreboard
+  if (!game.freeplay) {
+    const cx = w / 2, y = 30;
+    g.fillStyle = 'rgba(10,14,30,.7)'; g.beginPath(); g.roundRect(cx - 150, y - 22, 300, 44, 10); g.fill();
+    g.fillStyle = TEAM_CSS[0]; g.beginPath(); g.roundRect(cx - 150, y - 22, 78, 44, [10, 0, 0, 10]); g.fill();
+    g.fillStyle = TEAM_CSS[1]; g.beginPath(); g.roundRect(cx + 72, y - 22, 78, 44, [0, 10, 10, 0]); g.fill();
+    text(g, String(game.score[0]), cx - 111, y + 1, 28); text(g, String(game.score[1]), cx + 111, y + 1, 28);
+    text(g, game.overtime ? '+' + fmt(game.clock) : fmt(game.clock), cx, y + 1, 26, game.overtime ? '#ffd84f' : game.clock < 30 && game.clock > 0 ? '#ff7a7a' : '#fff');
+    if (game.overtime) text(g, 'OVERTIME', cx, y + 34, 11, '#ffd84f', 'center', 800);
+    else if (game.clock === 0 && game.state === 'play') text(g, 'BALL MUST HIT THE FLOOR', cx, y + 34, 11, '#ffd84f', 'center', 800);
+  } else text(g, 'FREE PLAY', w / 2, 26, 18, '#8fe3ff');
+  // feed
+  const now = performance.now();
+  feed = feed.filter((f) => f.until > now);
+  feed.forEach((f, i) => text(g, f.text, w - 20, 80 + i * 24, 15, TEAM_CSS[f.team], 'right', 800));
+  // countdown, banners and messages
+  if (game.state === 'countdown') { const n = Math.ceil(game.stateT); text(g, String(n), w / 2, h * 0.38, 110, '#fff'); }
+  else if (game.state === 'play' && game.time < 0.9 && !game.freeplay && game.ball.vel.lengthSq() === 0) text(g, 'GO!', w / 2, h * 0.38, 96, '#ffd84f');
+  if (banner && banner.until > now) {
+    const k = Math.min(1, (2800 - (banner.until - now)) / 250);
+    text(g, banner.title, w / 2, h * 0.3, 90 * (0.7 + 0.3 * k), banner.team >= 0 ? TEAM_CSS[banner.team] : '#ffd84f');
+    if (banner.sub) text(g, banner.sub, w / 2, h * 0.3 + 64, 24, '#fff');
+    if (banner.extra) text(g, banner.extra, w / 2, h * 0.3 + 96, 18, '#cfd8ee', 'center', 800);
+  }
+  if (flashMsg && flashMsg.until > now) text(g, flashMsg.t, w / 2, h - 34, 16, '#fff', 'center', 800);
+  if (game.freeplay) text(g, 'R reset · T toss · B unlimited boost · C ball cam · Esc menu', w / 2, 52, 12, '#9fb0d0', 'center', 700);
+  g.restore();
+}
+
+/* ================= frame loop ================= */
+const _m = new THREE.Vector3();
+function syncScene(dt) {
+  const b = game.ball, t = performance.now() / 1000;
+  ballMesh.visible = !b.exploded; ballShadow.visible = !b.exploded && b.pos.y < H;
+  ballMesh.position.copy(b.pos); ballLight.position.copy(b.pos);
+  const w = b.ang.length(); if (w > 1e-4) ballMesh.rotateOnWorldAxis(_m.copy(b.ang).divideScalar(w), w * dt);
+  ballShadow.position.set(b.pos.x, 0.02, b.pos.z); const sh = Math.max(0.35, 1 - b.pos.y / 18); ballShadow.scale.setScalar(sh); ballShadow.material.opacity = 0.55 * sh;
+  for (const v of carViews) {
+    const c = v.car, alive = c.demoT <= 0;
+    v.outer.visible = alive; v.shadow.visible = alive; v.tag.visible = alive && !(humans.length === 1 && c === humans[0]);
+    if (!alive) continue;
+    v.outer.position.copy(c.pos); v.outer.quaternion.copy(c.q);
+    v.shadow.position.set(c.pos.x, 0.02, c.pos.z); const s2 = Math.max(0.3, 1 - c.pos.y / 12); v.shadow.material.opacity = 0.4 * s2; v.shadow.visible = c.pos.y < 8 && c.normal.y > 0.7;
+    _m.set(0, 0, 1).applyQuaternion(c.q); v.shadow.rotation.z = Math.atan2(_m.x, _m.z);
+    v.tag.position.set(c.pos.x, c.pos.y + 1.7, c.pos.z);
+    if (v.flame) { v.flame.visible = c.boosting; v.flame.scale.setScalar(0.8 + Math.random() * 0.4); }
+    if (c.boosting) {
+      _m.set(0, 0, -0.75).applyQuaternion(c.q).add(c.pos);
+      const back = new THREE.Vector3(0, 0, -1).applyQuaternion(c.q);
+      for (let i = 0; i < 3; i++) emit(_m.x + (Math.random() - 0.5) * 0.2, _m.y + (Math.random() - 0.5) * 0.15, _m.z + (Math.random() - 0.5) * 0.2, back.x * 8 + c.vel.x * 0.6, back.y * 8 + c.vel.y * 0.6, back.z * 8 + c.vel.z * 0.6, c.team ? 0xffa64d : 0x7fd0ff, 0.45, 0.35, 0, 3);
+    }
+    if (c.supersonic) for (const side of [-0.32, 0.32]) { _m.set(side, -0.15, -0.6).applyQuaternion(c.q).add(c.pos); emit(_m.x, _m.y, _m.z, 0, 0, 0, 0xffffff, 0.22, 0.25, 0, 0); }
+  }
+  for (const pv of padViews) {
+    const on = pv.p.t <= 0;
+    pv.orb.visible = on; pv.baseMat.emissiveIntensity = on ? 0.9 + Math.sin(t * 4 + pv.p.x) * 0.25 : 0.08;
+    if (on) { pv.orb.position.y = (pv.p.big ? 1.3 : 0.5) + Math.sin(t * 2 + pv.p.z) * 0.12; pv.orb.rotation.y += dt * 1.5; }
+  }
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const s = shockwaves[i]; s.t += dt;
+    if (!s.mesh) { s.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.MeshBasicMaterial({ color: s.col, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })); s.mesh.position.copy(s.p); scene.add(s.mesh); }
+    s.mesh.scale.setScalar(1 + s.t * 28); s.mesh.material.opacity = Math.max(0, 0.5 - s.t * 0.6);
+    if (s.t > 0.9) { scene.remove(s.mesh); shockwaves.splice(i, 1); }
+  }
+}
+function resize() {
+  const w = innerWidth, h = innerHeight, dpr = renderer.getPixelRatio();
+  renderer.setSize(w, h, false); hud.width = w * dpr; hud.height = h * dpr;
+}
+addEventListener('resize', resize); resize();
+let last = performance.now(), acc = 0;
+const STEP = 1 / 120;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const w = innerWidth, h = innerHeight;
+  if (game && running && (!paused || NET.role !== 'off')) { // online matches don't stop for one player's pause menu
+    if (NET.role === 'guest') guestTick(dt);
+    else {
+      acc += dt; const inputs = readInputs(); const evs = [];
+      if (NET.role === 'host') for (const [id, inp] of NET.inputs) if (!(id in inputs)) inputs[id] = inp;
+      while (acc >= STEP) { step(game, STEP, inputs); evs.push(...game.events); acc -= STEP; }
+      handleEvents(evs);
+      if (NET.role === 'host') hostTick(dt, evs);
+    }
+  }
+  updateParticles(dt);
+  updateEngines();
+  if (!game) { // menu backdrop: slow orbit of the arena
+    const a = now / 9000; const cam = views[0].cam;
+    cam.position.set(Math.sin(a) * 60, 26, Math.cos(a) * 70); cam.lookAt(0, 2, 0); cam.aspect = w / h; cam.fov = 55; cam.updateProjectionMatrix();
+    renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h); renderer.render(scene, cam);
+    hctx.clearRect(0, 0, hud.width, hud.height); return;
+  }
+  syncScene(dt);
+  const split = humans.length === 2;
+  views.forEach((v, i) => {
+    if (!v.car) return;
+    v.rect = split ? [0, i === 0 ? 0 : h / 2, w, h / 2] : [0, 0, w, h];
+    updateCamera(v, dt);
+    const [x, y, vw, vh] = v.rect;
+    renderer.setViewport(x, h - y - vh, vw, vh); renderer.setScissor(x, h - y - vh, vw, vh);
+    renderer.render(scene, v.cam);
+  });
+  drawHUD();
+}
+requestAnimationFrame(frame);
+
+/* ================= menu ================= */
+function setupMenu() {
+  const seg = (sel, get, set) => document.querySelectorAll(sel).forEach((b) => { b.classList.toggle('on', String(get()) === b.dataset.v); b.onclick = () => { set(b.dataset.v); persist(); document.querySelectorAll(sel).forEach((x) => x.classList.toggle('on', x === b)); }; });
+  seg('[data-diff]', () => settings.diff, (v) => (settings.diff = +v));
+  seg('[data-min]', () => settings.minutes, (v) => (settings.minutes = +v));
+  [0, 1].forEach((t) => seg(`[data-car${t}]`, () => settings.styles[t], (v) => (settings.styles[t] = +v)));
+  document.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => start(b.dataset.mode)));
+  const sl = (id, key, f) => { const el = $(id), out = $(id + 'V'); el.value = settings[key]; out.textContent = f(settings[key]); el.oninput = () => { settings[key] = +el.value; out.textContent = f(settings[key]); persist(); }; };
+  sl('fov', 'fov', (v) => v + '°'); sl('dist', 'dist', (v) => v.toFixed(2) + '×');
+  $('shake').checked = settings.shake; $('shake').onchange = () => { settings.shake = $('shake').checked; persist(); };
+  $('ballcam').checked = settings.ballCam; $('ballcam').onchange = () => { settings.ballCam = $('ballcam').checked; persist(); };
+  $('resume').onclick = togglePause;
+  $('restart').onclick = () => { if (NET.role === 'off') start(settings.mode); };
+  $('quit').onclick = () => { if (NET.role !== 'off') { leaveOnline(); return; } running = false; game = null; humans = []; for (const v of carViews) scene.remove(v.outer, v.shadow, v.tag); carViews = []; $('pause').hidden = true; $('menu').hidden = false; };
+  $('again').onclick = () => { if (NET.role === 'host') hostStartMatch(); else if (NET.role === 'off') start(settings.mode); };
+  $('toMenu').onclick = () => $('quit').onclick();
+}
+setupMenu();
+setupOnline();
+window.__np = { get game() { return game; }, get NET() { return NET; }, start, step: (n) => { for (let i = 0; i < n; i++) step(game, STEP, readInputs()); }, views };
+
+/* ================= online =================
+   One player hosts: their screen runs the match and streams it to everyone else 30 times a second.
+   Friends join with a 5-letter code and send their controls to the host. Bots fill any empty seats. */
+const NET = { role: 'off', myId: 0, nextId: 1, peers: [], host: null, sig: null, code: '', players: [], inputs: new Map(), snap: null, snapAt: 0, snapN: -1, sendT: 0, inT: 0, joining: false, answered: new Set() };
+function mine(c) { return humans.includes(c); }
+const netName = () => (settings.netName || '').trim() || 'Player';
+const netMsg = (id, t) => { const el = $(id); if (el) el.textContent = t; };
+function broadcast(m, fast) { for (const e of NET.peers) e.peer.send(m, fast); }
+function leaveOnline() {
+  for (const e of NET.peers) { try { e.peer.pc.close(); } catch { /* gone */ } }
+  try { if (NET.host) NET.host.pc.close(); } catch { /* gone */ }
+  if (NET.sig && NET.sig.close) NET.sig.close();
+  location.reload();
+}
+
+// ----- lobby -----
+function teamCount(t) { return NET.players.filter((p) => p.team === t).length; }
+function lobbySize() { return Math.max(settings.netSize, teamCount(0), teamCount(1), 1); }
+function renderLobby(players, size) {
+  $('lobby').hidden = false;
+  for (const t of [0, 1]) {
+    const onTeam = players.filter((p) => p.team === t), ul = $('lobbyT' + t);
+    ul.innerHTML = '';
+    for (const p of onTeam) { const li = document.createElement('li'); li.textContent = p.name + (p.id === NET.myId ? ' (you)' : p.id === 0 ? ' (host)' : ''); ul.appendChild(li); }
+    for (let k = onTeam.length; k < size; k++) { const li = document.createElement('li'); li.className = 'bot'; li.textContent = 'bot'; ul.appendChild(li); }
+  }
+}
+function hostLobbyChanged() {
+  const size = lobbySize();
+  renderLobby(NET.players, size);
+  broadcast({ t: 'lobby', players: NET.players, size });
+  if (!NET.code) return;
+  const n = NET.peers.length;
+  netMsg('roomStatus', n ? `${n} friend${n > 1 ? 's' : ''} joined. Start when everyone's in.` : 'Waiting for friends to join...');
+}
+function addNetPlayer(id, name, style) {
+  const team = teamCount(0) <= teamCount(1) ? 0 : 1;
+  NET.players.push({ id, name: String(name || '').slice(0, 14) || 'Player', style: Math.max(0, Math.min(3, style | 0)), team });
+}
+function switchTeam(id) {
+  const p = NET.players.find((q) => q.id === id); if (!p) return;
+  const other = 1 - p.team; if (teamCount(other) >= 3) return;
+  p.team = other; hostLobbyChanged();
+}
+
+// ----- host -----
+const clamp1 = (v) => Math.max(-1, Math.min(1, +v || 0));
+const cleanInput = (i) => ({ throttle: clamp1(i.throttle), steer: clamp1(i.steer), pitch: clamp1(i.pitch), yaw: clamp1(i.yaw), roll: clamp1(i.roll), jump: !!i.jump, boost: !!i.boost, slide: !!i.slide });
+function hostPeer() {
+  const peer = new Peer(), entry = { peer, id: NET.nextId++, carId: null };
+  peer.onopen = () => { NET.peers.push(entry); peer.send({ t: 'welcome', id: entry.id }); };
+  peer.onclose = () => {
+    if (!NET.peers.includes(entry)) return;
+    NET.peers = NET.peers.filter((e) => e !== entry); NET.players = NET.players.filter((p) => p.id !== entry.id);
+    if (entry.carId != null) NET.inputs.delete(entry.carId);
+    if (running && game) { const c = game.cars.find((q) => q.pid === entry.id); if (c) { c.human = false; c.pid = null; pushFeed(`${c.name} left - a bot took over`, c.team); } }
+    if (!running) hostLobbyChanged();
+  };
+  peer.onmsg = (m) => {
+    if (m.t === 'hello') { if (NET.players.length >= 6 || running) { peer.send({ t: 'full' }); return; } addNetPlayer(entry.id, m.name, m.style); hostLobbyChanged(); }
+    else if (m.t === 'team') { if (!running) switchTeam(entry.id); }
+    else if (m.t === 'i' && entry.carId != null && m.i) NET.inputs.set(entry.carId, cleanInput(m.i));
+  };
+  return peer;
+}
+async function hostRoom() {
+  NET.role = 'host'; NET.myId = 0;
+  if (!NET.players.length) addNetPlayer(0, netName(), settings.styles[0]);
+  $('netStart').hidden = false; $('netWait').hidden = true;
+  hostLobbyChanged();
+  if (NET.sig) return;
+  NET.sig = 'opening';
+  for (let tries = 0; tries < 4; tries++) {
+    const code = makeCode(), sig = new Signal(roomId(code));
+    try { await sig.open(); } catch (e) { sig.close(); if (e.message === 'taken') continue; break; }
+    if (NET.role !== 'host') { sig.close(); NET.sig = null; return; } // switched away while it was opening
+    NET.sig = sig; NET.code = code; $('roomCode').textContent = code; hostLobbyChanged();
+    sig.onmsg = async (m) => {
+      if (m.type !== 'OFFER' || !m.payload || !m.payload.ll || NET.answered.has(m.src)) return;
+      NET.answered.add(m.src);
+      if (NET.players.length >= 6) { sig.to(m.src, 'ANSWER', { ll: 1, full: 1 }); return; }
+      if (running) { sig.to(m.src, 'ANSWER', { ll: 1, busy: 1 }); return; }
+      netMsg('roomStatus', 'A friend is connecting...');
+      try { const peer = hostPeer(); sig.to(m.src, 'ANSWER', { ll: 1, sdp: await peer.answerRaw(m.payload.sdp) }); } catch { netMsg('roomStatus', 'A join attempt failed. Ask them to try again.'); }
+    };
+    sig.onclose = () => { if (NET.sig === sig) { NET.sig = null; if (!running) netMsg('roomStatus', 'Lost the code server - friends can no longer join. Go back and host again.'); } };
+    return;
+  }
+  NET.sig = null; $('roomCode').textContent = '-----';
+  netMsg('roomStatus', "Couldn't reach the code server. Check your internet and try again.");
+}
+function hostStartMatch() {
+  const size = lobbySize(), names = [...BOT_NAMES].sort(() => Math.random() - 0.5), roster = [];
+  for (const t of [0, 1]) {
+    const ps = NET.players.filter((p) => p.team === t);
+    for (let k = 0; k < size; k++) {
+      const p = ps[k];
+      roster.push(p ? { team: t, name: p.name, human: true, style: p.style, pid: p.id } : { team: t, name: names.pop(), human: false, style: Math.floor(Math.random() * 4), pid: null });
+    }
+  }
+  for (const e of NET.peers) e.carId = roster.findIndex((r) => r.pid === e.id);
+  NET.inputs.clear(); NET.sendT = 0;
+  broadcast({ t: 'start', roster, minutes: settings.minutes, diff: settings.diff });
+  startOnline(roster, settings.minutes, settings.diff);
+}
+const R3 = (v) => Math.round(v * 1000) / 1000, V3 = (v) => [R3(v.x), R3(v.y), R3(v.z)];
+function snapshot() {
+  const g = game, b = g.ball;
+  return { t: 's', n: ++NET.snapN,
+    b: [...V3(b.pos), ...V3(b.vel), ...V3(b.ang), b.exploded ? 1 : 0],
+    c: g.cars.map((c) => [...V3(c.pos), R3(c.q.x), R3(c.q.y), R3(c.q.z), R3(c.q.w), ...V3(c.vel), ...V3(c.ang), Math.round(c.boost), (c.onGround ? 1 : 0) | (c.boosting ? 2 : 0) | (c.supersonic ? 4 : 0), R3(c.demoT), ...V3(c.normal)]),
+    g: [g.score[0], g.score[1], R3(g.clock), g.overtime ? 1 : 0, g.state, R3(g.stateT)],
+    p: g.pads.map((pd) => (pd.t > 0 ? 0 : 1)).join('') };
+}
+const REF = ['car', 'by', 'scorer', 'assist'];
+function serEvent(e) {
+  const o = { type: e.type };
+  for (const [k, v] of Object.entries(e)) {
+    if (k === 'type') continue;
+    if (REF.includes(k)) o[k] = v ? v.id : null;
+    else if (v && v.isVector3) o[k] = V3(v);
+    else if (typeof v !== 'object' || v === null) o[k] = v;
+  }
+  if (e.type === 'end') { o.winner = game.winner; o.mvp = game.mvp ? game.mvp.id : null; o.stats = game.cars.map((c) => c.stats); }
+  return o;
+}
+function hostTick(dt, evs) {
+  if (evs.length) broadcast({ t: 'ev', e: evs.map(serEvent) });
+  NET.sendT -= dt;
+  if (NET.sendT <= 0) { NET.sendT = 1 / 30; broadcast(snapshot(), true); }
+}
+
+// ----- guest -----
+async function joinRoom() {
+  const code = cleanCode($('joinCode').value); $('joinCode').value = code;
+  if (code.length !== 5) { netMsg('joinStatus', 'Codes are 5 letters/numbers.'); return; }
+  if (NET.joining || NET.host) return;
+  NET.joining = true; $('joinBtn').disabled = true;
+  let to = 0, heard = false, resend = 0;
+  const sig = new Signal('nitropitch-v1-g' + Math.random().toString(36).slice(2, 12));
+  const fail = (msg) => {
+    clearTimeout(to); clearTimeout(resend); netMsg('joinStatus', msg); NET.joining = false; $('joinBtn').disabled = false; sig.close();
+    if (NET.host && !NET.host.opened) { try { NET.host.pc.close(); } catch { /* */ } NET.host = null; NET.role = 'off'; }
+  };
+  netMsg('joinStatus', 'Finding the game...');
+  try { await sig.open(); } catch { fail("Couldn't reach the code server. Check your internet and try again."); return; }
+  NET.role = 'guest';
+  const peer = new Peer(); NET.host = peer;
+  peer.onopen = () => {
+    clearTimeout(to); clearTimeout(resend); sig.close(); NET.joining = false;
+    netMsg('joinStatus', 'Connected!'); $('netWait').hidden = false; $('tabHost').disabled = true;
+    peer.send({ t: 'hello', name: netName(), style: settings.styles[0] });
+  };
+  peer.onclose = () => { if (peer.opened) { alert('Lost the connection to the host.'); location.reload(); } else if (NET.joining) fail("Found the game but couldn't connect. Press Join to try again."); };
+  peer.onmsg = guestMsg;
+  sig.onmsg = async (m) => {
+    if (m.type === 'EXPIRE') fail('No game with that code. Check it with the host.');
+    else if (m.type === 'ANSWER' && m.payload && m.payload.ll) {
+      if (m.payload.full) fail('That game is full.');
+      else if (m.payload.busy) fail('That match already started. Join when it ends.');
+      else if (!heard) { heard = true; netMsg('joinStatus', 'Found the game! Connecting...'); try { await peer.acceptAnswerRaw(m.payload.sdp); } catch { fail('Could not connect. Try again.'); } }
+    }
+  };
+  let offer; try { offer = await peer.offerRaw(); } catch { fail('Could not connect. Check your internet.'); return; }
+  sig.to(roomId(code), 'OFFER', { ll: 1, sdp: offer });
+  netMsg('joinStatus', 'Knocking on the game...');
+  resend = setTimeout(() => { if (!heard && NET.joining) sig.to(roomId(code), 'OFFER', { ll: 1, sdp: offer }); }, 6000);
+  to = setTimeout(() => { if (!peer.opened) fail(heard ? "Found the game but couldn't connect. Press Join to try again." : "The host didn't answer. Check the code, and make sure the host still has the Online screen open."); }, 25000);
+}
+function guestMsg(m) {
+  if (m.t === 'welcome') NET.myId = m.id;
+  else if (m.t === 'full') { alert('That game is full.'); location.reload(); }
+  else if (m.t === 'lobby') { NET.players = m.players; renderLobby(m.players, m.size); }
+  else if (m.t === 'start') { NET.snap = null; NET.snapN = -1; startOnline(m.roster, m.minutes, m.diff); }
+  else if (m.t === 's') { if (m.n > NET.snapN) { NET.snapN = m.n; NET.snap = m; NET.snapAt = performance.now(); } }
+  else if (m.t === 'ev' && game) {
+    const byId = (id) => (id == null ? null : game.cars[id] || null);
+    const evs = m.e.map((o) => {
+      const e = { ...o };
+      for (const k of REF) if (k in o) e[k] = byId(o[k]);
+      for (const k of Object.keys(o)) if (Array.isArray(o[k]) && o[k].length === 3 && typeof o[k][0] === 'number') e[k] = new THREE.Vector3(...o[k]);
+      if (o.type === 'end') { game.state = 'ended'; game.winner = o.winner; game.mvp = byId(o.mvp); o.stats.forEach((st, i) => { if (game.cars[i]) game.cars[i].stats = st; }); }
+      return e;
+    }).filter((e) => !('car' in e) || e.car); // drop events about a car we don't have
+    handleEvents(evs);
+  }
+}
+const _gq = new THREE.Quaternion(), _gv = new THREE.Vector3();
+function guestTick(dt) {
+  const S = NET.snap;
+  if (S && game) {
+    // ease everything toward the host's latest picture, nudged forward by how old that picture is
+    const age = Math.min(0.12, (performance.now() - NET.snapAt) / 1000), k = 1 - Math.exp(-20 * dt);
+    const ease = (vec, x, y, z, vx, vy, vz) => { _gv.set(x + vx * age, y + vy * age, z + vz * age); if (vec.distanceToSquared(_gv) > 16) vec.copy(_gv); else vec.lerp(_gv, k); };
+    const b = game.ball, B = S.b;
+    ease(b.pos, B[0], B[1], B[2], B[3], B[4], B[5]); b.vel.set(B[3], B[4], B[5]); b.ang.set(B[6], B[7], B[8]); b.exploded = !!B[9];
+    S.c.forEach((a, i) => {
+      const c = game.cars[i]; if (!c) return;
+      const wasDead = c.demoT > 0;
+      c.vel.set(a[7], a[8], a[9]); c.ang.set(a[10], a[11], a[12]); c.boost = a[13];
+      c.onGround = !!(a[14] & 1); c.boosting = !!(a[14] & 2); c.supersonic = !!(a[14] & 4); c.demoT = a[15]; c.normal.set(a[16], a[17], a[18]);
+      if (wasDead && c.demoT <= 0) c.pos.set(a[0], a[1], a[2]); else ease(c.pos, a[0], a[1], a[2], a[7], a[8], a[9]);
+      _gq.set(a[3], a[4], a[5], a[6]); if (c.q.angleTo(_gq) > 1.2) c.q.copy(_gq); else c.q.slerp(_gq, k);
+    });
+    const G = S.g; game.score[0] = G[0]; game.score[1] = G[1]; game.clock = G[2]; game.overtime = !!G[3]; if (game.state !== 'ended') game.state = G[4]; game.stateT = G[5];
+    for (let i = 0; i < game.pads.length; i++) game.pads[i].t = S.p[i] === '1' ? 0 : 1;
+  }
+  // send my controls to the host about 60 times a second
+  NET.inT -= dt;
+  if (NET.inT <= 0 && NET.host && humans[0]) { NET.inT = 1 / 60; const i = readInputs()[humans[0].id]; if (i) NET.host.send({ t: 'i', i }, true); }
+}
+
+// ----- both: start a match from the roster -----
+function startOnline(roster, minutes, diff) {
+  const size = roster.length / 2;
+  if (carViews.length) for (const v of carViews) scene.remove(v.outer, v.shadow, v.tag);
+  game = createGame({ mode: `${size}v${size}`, difficulty: diff, minutes, roster });
+  if (NET.role === 'guest') for (const c of game.cars) c.human = c.pid === NET.myId; // the host's screen drives every other car
+  humans = game.cars.filter((c) => c.pid === NET.myId);
+  views.forEach((v, i) => { v.car = humans[i] || null; v.ready = false; v.ballCam = i === 0 ? settings.ballCam : v.ballCam; });
+  rebuildCars(); buildPads();
+  feed = []; banner = null; parts.length = 0; acc = 0;
+  $('menu').hidden = true; $('end').hidden = true; $('pause').hidden = true; $('online').hidden = true;
+  $('again').textContent = NET.role === 'host' ? 'Rematch' : 'Waiting for the host...'; $('again').disabled = NET.role !== 'host';
+  $('toMenu').textContent = 'Leave online game';
+  running = true; paused = false; ensureAudio();
+}
+
+// ----- menu wiring -----
+function stopHosting() {
+  if (NET.sig && NET.sig.close) NET.sig.close();
+  NET.sig = null; NET.code = ''; NET.role = 'off'; NET.players = [];
+  $('lobby').hidden = true; $('netStart').hidden = true; $('roomCode').textContent = '.....';
+}
+function setupOnline() {
+  const tab = (host) => {
+    $('tabHost').classList.toggle('on', host); $('tabJoin').classList.toggle('on', !host);
+    $('hostBox').hidden = !host; $('joinBox').hidden = host;
+    if (host) hostRoom();
+    else { if (NET.role === 'host') stopHosting(); setTimeout(() => $('joinCode').focus(), 0); }
+  };
+  $('onlineBtn').onclick = () => { $('menu').hidden = true; $('online').hidden = false; $('netName').value = settings.netName; tab(true); };
+  $('tabHost').onclick = () => { if (NET.role !== 'guest' && !NET.joining) tab(true); };
+  $('tabJoin').onclick = () => { if (NET.role === 'host' && NET.peers.length) { netMsg('roomStatus', 'Friends are in your lobby - go Back to stop hosting first.'); return; } tab(false); };
+  $('netName').oninput = () => {
+    settings.netName = $('netName').value; persist();
+    const me = NET.players.find((p) => p.id === NET.myId);
+    if (me && NET.role === 'host') { me.name = netName(); hostLobbyChanged(); }
+  };
+  $('netName').onkeydown = (e) => e.stopPropagation();
+  $('roomCopy').onclick = () => { if (NET.code) navigator.clipboard.writeText(NET.code); };
+  $('joinBtn').onclick = joinRoom;
+  $('joinCode').oninput = (e) => { e.target.value = cleanCode(e.target.value); };
+  $('joinCode').onkeydown = (e) => { if (e.key === 'Enter') joinRoom(); e.stopPropagation(); };
+  document.querySelectorAll('[data-size]').forEach((b) => {
+    b.classList.toggle('on', String(settings.netSize) === b.dataset.v);
+    b.onclick = () => { settings.netSize = +b.dataset.v; persist(); document.querySelectorAll('[data-size]').forEach((x) => x.classList.toggle('on', x === b)); if (NET.role === 'host') hostLobbyChanged(); };
+  });
+  $('switchTeam').onclick = () => { if (NET.role === 'host') switchTeam(0); else if (NET.host) NET.host.send({ t: 'team' }); };
+  $('netStart').onclick = () => { if (NET.role === 'host') hostStartMatch(); };
+  $('netBack').onclick = () => {
+    if (NET.peers.length || NET.host) { leaveOnline(); return; }
+    stopHosting(); $('online').hidden = true; $('menu').hidden = false;
+  };
+}

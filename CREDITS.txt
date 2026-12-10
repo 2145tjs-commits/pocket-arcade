@@ -1,0 +1,14 @@
+POCKET ARCADE: credits
+
+Games (all made for this collection)
+  Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Lost Levels, Neon Bay Nights.
+  Their code, characters, maps, textures, sounds and icons were created for these games.
+
+Car models used in Nitro Pitch
+  "low-poly Cars" by MaX3Dd
+  https://sketchfab.com/3d-models/low-poly-cars-a6052152abde4da1bb103f09eb1b8b7c
+  Licensed under Creative Commons Attribution 4.0 (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+  Changes: split into separate meshes, re-centred, rescaled, turned to face forward and tinted.
+
+3D engine
+  three.js, MIT License. See shared/three/THREE-LICENSE.txt.

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stormfall</title>
+<link rel="icon" href="icons/icon32.png">
+<link rel="stylesheet" href="game.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<canvas id="hud"></canvas>
+
+<div id="menu" class="overlay">
+  <div class="panel">
+    <h1>STORMFALL</h1>
+    <p class="tag">Drop from the sky. Loot fast. Build higher. Be the last one standing.</p>
+    <div class="row"><span class="lbl">Name</span><input id="name" maxlength="14" spellcheck="false"></div>
+    <div class="row"><span class="lbl">Outfit</span><div id="outfits" class="seg wrap"></div></div>
+    <div class="row"><span class="lbl">Bots</span><div id="diffs" class="seg"></div></div>
+    <div class="row"><span class="lbl">Match</span><div id="counts" class="seg"></div></div>
+    <details class="settings"><summary>⚙ Settings</summary>
+      <div class="row"><span class="lbl">Graphics</span><div id="quality" class="seg"></div></div>
+      <div class="row"><span class="lbl">Mouse</span><input id="sens" type="range" min="0.3" max="3" step="0.1"><span id="sensV" class="val"></span></div>
+      <div class="row"><span class="lbl">View</span><input id="fov" type="range" min="60" max="100" step="1"><span id="fovV" class="val"></span></div>
+      <div class="row"><span class="lbl">FPS</span><label class="chk"><input id="fps" type="checkbox"> Show frames per second</label></div>
+    </details>
+    <div class="btns">
+      <button id="play" class="big">PLAY SOLO</button>
+      <button id="online" class="big alt">PLAY ONLINE</button>
+    </div>
+    <div id="onlinePanel" class="hidden">
+      <div class="tabs"><button id="tabHost">Host a game</button><button id="tabJoin">Join a friend</button></div>
+      <div id="hostBox" class="hidden">
+        <p class="hint">1. Your friend picks <b>Join a friend</b> and sends you their join code.<br>2. Paste it below and press <b>Accept</b>.<br>3. Send them the reply code. Do this once per friend (up to 7). Bots fill the empty spots.</p>
+        <textarea id="hostIn" placeholder="Paste a friend's join code here (starts with SF1.)"></textarea>
+        <button id="hostAccept">Accept</button>
+        <textarea id="hostOut" readonly placeholder="The reply code for your friend appears here"></textarea>
+        <button id="hostCopy">Copy reply code</button>
+        <div id="lobbyList" class="lobby"></div>
+        <button id="hostStart" class="big">START MATCH</button>
+      </div>
+      <div id="joinBox" class="hidden">
+        <p class="hint">1. Press <b>Make my join code</b> and send it to the host.<br>2. Paste the reply code they send back and press <b>Connect</b>.</p>
+        <button id="joinMake">Make my join code</button>
+        <textarea id="joinOut" readonly placeholder="Your join code appears here"></textarea>
+        <button id="joinCopy">Copy join code</button>
+        <textarea id="joinIn" placeholder="Paste the host's reply code here"></textarea>
+        <button id="joinConnect">Connect</button>
+        <div id="joinStatus" class="hint"></div>
+      </div>
+      <p id="netStatus" class="hint"></p>
+    </div>
+    <div id="stats" class="stats"></div>
+    <div class="controls">
+      <b>WASD</b> move · <b>Shift</b> sprint · <b>Space</b> jump / glide / climb ledges · <b>Mouse</b> aim · <b>Left click</b> shoot · <b>Right click</b> aim down sights<br>
+      <b>1</b> pickaxe · <b>2–6</b> items · <b>Wheel</b> switch · <b>R</b> reload · <b>E</b> open chests / pick up<br>
+      <b>Q</b> wall · <b>F</b> floor · <b>C</b> ramp · <b>G</b> switch material · <b>B</b> dance · <b>M</b> map · <b>N</b> sound · <b>Esc</b> pause
+    </div>
+  </div>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <div class="panel small">
+    <h2>Paused</h2>
+    <p>Click anywhere to keep playing.</p>
+    <button id="quit">Leave match</button>
+  </div>
+</div>
+
+<div id="end" class="overlay hidden">
+  <div class="panel small">
+    <h1 id="endTitle"></h1>
+    <p id="endSub"></p>
+    <div id="endStats" class="stats"></div>
+    <p id="endNote" class="hint"></p>
+    <button id="again" class="big">PLAY AGAIN</button>
+    <button id="toMenu">Main menu</button>
+  </div>
+</div>
+
+<script type="module" src="game.js"></script>
+<a href="../../index.html" style="position:fixed;left:10px;bottom:10px;z-index:99999;font:700 13px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 10px;text-decoration:none">&#9664; Arcade</a>
+</body>
+</html>

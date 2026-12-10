@@ -1,0 +1,14 @@
+Nitro Pitch — credits
+
+Car models
+  "low-poly Cars" by MaX3Dd
+  https://sketchfab.com/3d-models/low-poly-cars-a6052152abde4da1bb103f09eb1b8b7c
+  Licensed under Creative Commons Attribution 4.0 (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+  Changes: the four cars were split into separate meshes, re-centred, rescaled,
+  turned to face forward, and tinted blue or orange in the game.
+
+3D engine
+  three.js, MIT License (see vendor/THREE-LICENSE.txt)
+
+Everything else (game code, arena, ball, sounds, icon) was made for this game.
