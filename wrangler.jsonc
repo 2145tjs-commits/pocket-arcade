@@ -1,0 +1,8 @@
+// Cloudflare settings for the Pocket Arcade website: plain static files, no build step, no server code.
+{
+  "name": "pocket-arcade",
+  "compatibility_date": "2026-12-10",
+  "assets": {
+    "directory": "."
+  }
+}
