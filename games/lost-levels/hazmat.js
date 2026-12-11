@@ -6,7 +6,7 @@ import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
 const bk = (n) => n.replace(/[^A-Za-z0-9_]/g, '');
 const B = (n) => 'mixamorig' + n;
 const HOLD_X = 1, CURL = 1, THUMB = 1;
-const JUMP_FROM = 0.6, JUMP_RATE = 1.3; // seconds into the Jumping clip where the feet leave the floor, and how fast to play through the air
+const JUMP_FROM = 0.6, JUMP_RATE = 0.95; // seconds into the Jumping clip where the feet leave the floor, and how fast to play through the air
 const lerp1 = (a, b, t) => a + (b - a) * t;
 export const SUIT_H = 1.08; // the game's scale: eyes at 0.95
 

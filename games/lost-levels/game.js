@@ -299,13 +299,13 @@ const NOTES = [
 ];
 const LEVELS = [
   { name: 'LEVEL 0', sub: 'The Yellow Rooms', cs: 3.6, wh: 2.85, fog: 0xcdbd78, fogD: 0.026, hemi: [0xfff4cf, 0x8a7a45, 1.1], amb: 0.38, light: 0xfff1c8, lightI: 3.6, lightD: 10,
-    bake: { amb: 0.03, I: 1.3, r0: 3.2, R: 11, col: [1, 0.93, 0.74] }, darkT: 0.63, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x6b5330, exitDist: 20, spawn: 55, speed: 3.7, notes: [0, 1, 2], surface: 'carpet', hum: 1, water: 0.012, battery: 0.004, dark: false },
+    bake: { amb: 0.02, I: 2.3, r0: 1.55, R: 10, col: [1, 0.93, 0.74] }, darkT: 0.63, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x6b5330, exitDist: 20, spawn: 55, speed: 3.7, notes: [0, 1, 2], surface: 'carpet', hum: 1, water: 0.012, battery: 0.004, dark: false },
   { name: 'LEVEL 1', sub: 'The Underlot', cs: 5, wh: 4.2, fog: 0x3a414a, fogD: 0.034, hemi: [0xb0c0d0, 0x3a3f46, 0.85], amb: 0.24, light: 0xdfe8ff, lightI: 10, lightD: 22,
-    bake: { amb: 0.012, I: 1.7, r0: 5, R: 17, col: [0.86, 0.93, 1] }, darkT: 0.58, wall: 'concrete', floor: 'floorConcrete', ceil: 'concrete', trim: 0x3a3c40, exitDist: 15, spawn: 40, speed: 4.1, notes: [3, 4], surface: 'concrete', hum: 0.6, water: 0.01, battery: 0.016, dark: false },
+    bake: { amb: 0.008, I: 2.4, r0: 2.6, R: 15, col: [0.86, 0.93, 1] }, darkT: 0.58, wall: 'concrete', floor: 'floorConcrete', ceil: 'concrete', trim: 0x3a3c40, exitDist: 15, spawn: 40, speed: 4.1, notes: [3, 4], surface: 'concrete', hum: 0.6, water: 0.01, battery: 0.016, dark: false },
   // a low crawlspace ceiling with pipes crossing under it (overhead: how far the lowest of them hangs below the ceiling).
   // the lamps hang close over your head, so they are a little weaker than the other levels' to keep the dark
   { name: 'LEVEL 2', sub: 'Pipeworks', cs: 2.5, wh: 1.6, overhead: 0.165, fog: 0x4a3322, fogD: 0.042, hemi: [0xb07a55, 0x4a321e, 1.15], amb: 0.32, light: 0xff9a4a, lightI: 3.1, lightD: 12,
-    bake: { amb: 0.006, I: 1.2, r0: 2.6, R: 10, col: [1, 0.62, 0.32] }, darkT: 0.54, wall: 'metal', floor: 'grate', ceil: 'metal', trim: 0x2a1c12, exitDist: 22, spawn: 28, speed: 4.3, notes: [5, 6], surface: 'metal', hum: 0.25, water: 0.012, battery: 0.02, dark: true },
+    bake: { amb: 0.004, I: 1.8, r0: 1.5, R: 9, col: [1, 0.62, 0.32] }, darkT: 0.54, wall: 'metal', floor: 'grate', ceil: 'metal', trim: 0x2a1c12, exitDist: 22, spawn: 28, speed: 4.3, notes: [5, 6], surface: 'metal', hum: 0.25, water: 0.012, battery: 0.02, dark: true },
   { name: 'LEVEL 3', sub: 'The Poolrooms', cs: 4, wh: 3.4, fog: 0xd8f0f4, fogD: 0.022, hemi: [0xe8fbff, 0xa8dce6, 0.7], amb: 0.18, light: 0xf2fbff, lightI: 1.5, lightD: 10,
     bake: { amb: 0.04, I: 0.42, r0: 3, R: 9, col: [0.9, 1, 1] }, darkT: 0.8, wall: 'tile', floor: 'tile', ceil: 'tile', trim: 0xd0dde0, exitDist: 16, spawn: 1e9, speed: 0, notes: [7], surface: 'tile', hum: 0, water: 0, battery: 0, dark: false },
 ];
@@ -1720,7 +1720,7 @@ function updatePlayer(dt) {
   if (!DEV.on) p.y = lerp(p.y, floorAt(p.x, p.z), 1 - Math.exp(-8 * dt));
   // jumping (Space): a short hop; landing makes a little noise
   if (!DEV.on) {
-    if (keys.has('Space') && !p.jumping && !mon && !p.crouch && !inWater && (p.jumpCd || 0) <= 0) { p.jumping = true; p.jv = 2.3; p.jumpT = 0; p.stamina = Math.max(0, p.stamina - 8); }
+    if (keys.has('Space') && !p.jumping && !mon && !p.crouch && !inWater && (p.jumpCd || 0) <= 0) { p.jumping = true; p.jv = 3.1; p.jumpT = 0; p.stamina = Math.max(0, p.stamina - 8); }
     p.jumpCd = Math.max(0, (p.jumpCd || 0) - dt);
     if (p.jumping) { p.jumpT += dt; p.jv -= 11 * dt; p.jy = (p.jy || 0) + p.jv * dt; if (p.jy <= 0) { p.jy = 0; p.jumping = false; p.jumpCd = 0.25; sfxStep(L.surface, true, false); p.noise = Math.max(p.noise, 12); } }
   } else p.jy = 0;
@@ -1898,7 +1898,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null) {
   bloom.strength = LV === 3 ? 0.22 : LV === 2 ? 0.5 : 0.35;
   setGrade(grade, LV);
   suitAmbient.set(L.hemi[0]).lerp(_sa.set(L.light), 0.5); if (myBody) setSuitAmbient(myBody, suitAmbient, SUIT_AMB[LV]); if (armVM) setSuitAmbient(armVM, suitAmbient, SUIT_AMB[LV]);
-  renderer.toneMappingExposure = LV === 3 ? 0.72 : 1.2; // the Poolrooms' white tile washed everything out
+  renderer.toneMappingExposure = LV === 3 ? 0.72 : LV === 0 ? 1.0 : 1.15; // the Poolrooms' white tile washed everything out
   Object.assign(player, { x: L.cs / 2, z: L.cs / 2, y: 0, vx: 0, vz: 0, yaw: Math.random() * 6.28, pitch: 0, stamina: 100, mind: keepInventory ? Math.max(player.mind, 70) : 100, light: false, dead: false });
   if (LV === 3) player.mind = Math.max(player.mind, 80);
   seatTheSitter = LV === 1 && !online();
@@ -2185,7 +2185,7 @@ function frame(now) {
   const fear = creature.active ? clamp(1 - Math.hypot(creature.x - player.x, creature.z - player.z) / 20, 0, 1) : 0;
   const frayed = clamp((50 - player.mind) / 50, 0, 1);
   film.uniforms.time.value = t;
-  film.uniforms.grain.value = 0.045 + frayed * 0.06 + fear * 0.05 + (save.camcorder ? 0.03 : 0);
+  film.uniforms.grain.value = 0.018 + frayed * 0.05 + fear * 0.04 + (save.camcorder ? 0.03 : 0);
   film.uniforms.ab.value = 0.0015 + frayed * 0.006 + fear * 0.004;
   film.uniforms.warp.value = frayed * 0.8 + (creature.seen ? 0.6 : 0);
   film.uniforms.vhs.value = save.camcorder ? 1 : 0;
