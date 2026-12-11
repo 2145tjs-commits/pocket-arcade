@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v8.6 (2026-12-11)
+- Neon Bay 3D 4.1: a whole new bay. The mainland now has an airport and a downtown tip, a north island, a long east island with a beach down its ocean side, and a bay with a round island in the middle, crossed by four long bridges. The police follow the roads and bridges to reach you.
+
 v8.5 (2026-12-11)
 - Neon Bay 3D 4.0: everyone moves with motion capture, guns are detailed and held with both hands, with magazines, R to reload and reload animations. New car models with curved bodies, glass cabins, clear-coat paint and spoked wheels. Real sun shadows, soft shading and a colour grade; G cycles high, medium and low graphics.
 

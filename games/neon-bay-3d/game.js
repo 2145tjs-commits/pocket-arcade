@@ -6,6 +6,7 @@ import { UnrealBloomPass } from "./vendor/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "./vendor/postprocessing/OutputPass.js";
 import { ShaderPass } from "./vendor/postprocessing/ShaderPass.js";
 import { RoomEnvironment } from "../nitro-pitch/vendor/environments/RoomEnvironment.js";
+import { mergeGeometries } from "../stormfall/vendor/utils/BufferGeometryUtils.js";
 import { GradeShader, AOShader } from "../lost-levels/fx.js";
 import { loadMocap, addClip, newAcc, solve } from "./mocap.js";
 import { buildGun, casingMesh } from "../stormfall/guns.js";
@@ -34,18 +35,41 @@ function rng(seed) {
 }
 
 // ---------- world layout (units are roughly metres) ----------
-// Roads run along x = i*B (i = 0..8) and z = j*B (j = 0..10). East of the city: beach, then ocean.
-const B = 60, R = 16, SW = 2.6, COLS = 8, ROWS = 10;
-const CITY_W = COLS * B, CITY_H = ROWS * B;
-const BEACH_X = CITY_W + R / 2, SHORE_X = 540;
+// A bay city: the mainland to the west (the old downtown, with an airport and a downtown tip to the south),
+// a small island to the north, a long barrier island to the east with a beach down its ocean side, and a bay
+// between them with a few small islands, crossed by four long bridges. Roads still run on a grid
+// (x = i*B, z = j*B); only the blocks on land exist, and the bridges join the islands.
+const B = 60, R = 16, SW = 2.6;
+const COLS = 8, ROWS = 10, CITY_W = COLS * B, CITY_H = ROWS * B; // the old downtown, where the story is set
+const I0 = 0, I1 = 15, J0 = -3, J1 = 14; // the whole grid: blocks i in [I0, I1), j in [J0, J1); road nodes up to I1, J1
+const LANDB = new Map(); // "i,j" -> district
+const addLand = (i0, i1, j0, j1, d) => { for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) LANDB.set(`${i},${j}`, d); };
+addLand(0, 7, 0, 9, "core"); addLand(5, 7, 10, 12, "downtown"); addLand(5, 6, 13, 13, "downtown"); addLand(0, 4, 10, 13, "airport");
+addLand(1, 3, -3, -2, "north"); addLand(12, 14, 0, 11, "east"); addLand(13, 14, -1, -1, "east"); addLand(12, 13, 12, 12, "east");
+addLand(9, 10, 6, 7, "estate"); addLand(9, 10, 2, 2, "isle");
+const landBlock = (i, j) => LANDB.get(`${i},${j}`);
+const roadBlock = (i, j) => { const d = landBlock(i, j); return d && d !== "airport" && d !== "isle"; };
+// bridges across the bay (horizontal segments i -> i+1 along z = j*B) and to the north island (vertical, x = i*B)
+const BRIDGE_H = new Set(), BRIDGE_V = new Set(["2,-1"]);
+for (const j of [1, 4, 10]) for (let i = 8; i <= 11; i++) BRIDGE_H.add(`${i},${j}`);
+BRIDGE_H.add("8,7"); BRIDGE_H.add("11,7");
+const segH = (i, j) => i >= I0 && i < I1 && j >= J0 && j <= J1 && (roadBlock(i, j - 1) || roadBlock(i, j) || BRIDGE_H.has(`${i},${j}`)); // (i,j)-(i+1,j)
+const segV = (i, j) => i >= I0 && i <= I1 && j >= J0 && j < J1 && (roadBlock(i - 1, j) || roadBlock(i, j) || BRIDGE_V.has(`${i},${j}`)); // (i,j)-(i,j+1)
+const roadEdge = (i, j, dx, dz) => (dx === 1 ? segH(i, j) : dx === -1 ? segH(i - 1, j) : dz === 1 ? segV(i, j) : segV(i, j - 1));
+const SEGS = []; // every road piece: { x0, z0, x1, z1, bridge }
+for (let i = I0; i <= I1; i++) for (let j = J0; j <= J1; j++) {
+  if (segH(i, j)) SEGS.push({ x0: i * B, z0: j * B, x1: (i + 1) * B, z1: j * B, bridge: BRIDGE_H.has(`${i},${j}`) });
+  if (segV(i, j)) SEGS.push({ x0: i * B, z0: j * B, x1: i * B, z1: (j + 1) * B, bridge: BRIDGE_V.has(`${i},${j}`) });
+}
+const BEACH_X = 15 * B + R / 2, SHORE_X = BEACH_X + 88; // the east beach
 const MIN_X = -R / 2, MIN_Z = -R / 2, MAX_Z = CITY_H + R / 2;
-// The city is an island: sandy beach on every side, then open bay you can swim in.
-const LAND = { x0: -50, x1: SHORE_X, z0: -50, z1: MAX_Z + 42 };
+const LAND = { x0: -100, x1: 1080, z0: -300, z1: 1000 }; // the area the ground texture covers
 const SEA = { x0: LAND.x0 - 90, x1: LAND.x1 + 90, z0: LAND.z0 - 90, z1: LAND.z1 + 90 };
 const WALL_X = SEA.x1;
-const inWater = (x, z) => x < LAND.x0 || x > LAND.x1 || z < LAND.z0 || z > LAND.z1;
-const onSand = (x, z) => !inWater(x, z) && (x < MIN_X || x > BEACH_X || z < MIN_Z || z > MAX_Z);
+const DOCK = { x: 8 * B + R / 2, z: 6, w: 62, d: 66 }; // a concrete dock on the mainland's bay shore
+const KEYS = [[735, 872, 26], [795, 846, 17], [615, 772, 14], [565, 905, 20]]; // little sandy keys
 const ROOF = ["#8a7aa0", "#6f8aa8", "#a07a88", "#7aa090", "#a09278", "#8889a8", "#6e7a90", "#a87ea6", "#7f98a6", "#c9b8a8"];
+const PASTEL = ["#f3c6d6", "#bfe6e0", "#f6e2b3", "#cfd6f6", "#f7d1b8", "#d9f0c8", "#e9cdf2"];
 const NEON = ["#ff4fd8", "#3ff7ff", "#ffd84f", "#9d6bff", "#4fff9d", "#ff8a4f"];
 const corner = (i, j, sx, sz) => ({ x: i * B + sx * (R / 2 + 1.3), z: j * B + sz * (R / 2 + 1.3) });
 
@@ -54,70 +78,139 @@ const SPECIAL = {
   "1,5": ["shop", "DONUT DEN", "#ff8fc8"], "6,7": ["shop", "PAWN & GOLD", "#ffb02a"], "2,8": ["shop", "ARCADE ZONE", "#3ff7ff"],
   "4,5": ["armory", "ARMORY", "#ff5a3a"], "7,8": ["mygarage", "YOUR GARAGE", "#3ff7ff"],
 };
-const blocks = [];
+const BLK = new Map(), LAND_LIST = [], blocks = [LAND_LIST];
+const blk = (i, j) => BLK.get(`${i},${j}`);
 const beachPalms = [];
 (function buildCity() {
   const r = rng(1985);
-  for (let i = 0; i < COLS; i++) {
-    blocks[i] = [];
-    for (let j = 0; j < ROWS; j++) {
-      const x0 = i * B + R / 2, z0 = j * B + R / 2, S = B - R;
-      const lot = { x: x0 + SW, z: z0 + SW, w: S - 2 * SW, d: S - 2 * SW };
-      let type = r() < 0.13 ? "park" : "city";
-      if (i === 1 && j === 1) type = "police";
-      if (i === 5 && j === 6) type = "spray";
-      if (i === 7 && j === 5) type = "garage";
-      if (i === 3 && j === 2) type = "hospital";
-      const special = SPECIAL[`${i},${j}`];
-      if (special) type = special[0];
-      const b = { i, j, x0, z0, S, lot, type, buildings: [], palms: [] };
-      const centre = 1 - Math.hypot(i - 3.5, j - 4.5) / 6;
-      const add = (x, z, w, d, h, color, trim, label) => b.buildings.push({ x, z, w, d, h, color, trim, label });
-      if (type === "park") {
-        for (let k = 0; k < 6; k++) b.palms.push([lot.x + 3 + r() * (lot.w - 6), lot.z + 3 + r() * (lot.d - 6)]);
-        if (r() < 0.5) b.pond = { x: lot.x + lot.w / 2, z: lot.z + lot.d / 2, rx: 7 + r() * 4, rz: 5 + r() * 3 };
-      } else if (type === "police") {
-        add(lot.x + lot.w * 0.4, lot.z + 2, lot.w * 0.6 - 2, lot.d - 4, 11, "#3c5a96", "#3f8cff", "POLICE");
-      } else if (type === "hospital") {
-        add(lot.x + 2, lot.z + 2, lot.w - 4, lot.d * 0.6, 14, "#d9e6f2", "#4fff9d", "BAY GENERAL");
-      } else if (type === "shop" || type === "armory" || type === "mygarage") {
-        // a storefront facing the street to the north, with a walk-up counter and a big neon sign
-        const [, name, color] = special, cx = lot.x + lot.w / 2, front = lot.z + 9;
-        add(lot.x + 2, front, lot.w - 4, lot.d - 11, type === "shop" ? 7 : 8, type === "armory" ? "#5a4a4a" : type === "mygarage" ? "#3e5a6e" : pick(ROOF, r), color, null);
-        if (type === "shop") b.buildings.push({ x: cx - 2.6, z: front - 1.8, w: 5.2, d: 0.9, h: 1.1, color: "#7a5a3e", noCap: true, plain: true });
-        b.shop = { kind: type, name, color, cx, front, spot: { x: cx, z: front - 4.2 }, cd: 0, cash: 150 + Math.floor(r() * 300) };
-        if (type === "mygarage") b.pad = { x: cx - 5, z: lot.z + 0.5, w: 10, d: 7.5 };
-      } else if (type === "spray") {
-        add(lot.x + lot.w * 0.5, lot.z + 2, lot.w * 0.5 - 2, lot.d - 4, 8, "#7a4f8f", "#ff4fd8", "SPRAY SHACK");
-        b.pad = { x: lot.x + 1.5, z: lot.z + lot.d / 2 - 8, w: lot.w * 0.5 - 4, d: 16 };
-      } else if (type === "garage") {
-        add(lot.x + 1, lot.z + 2, lot.w * 0.45, lot.d - 4, 9, "#c06a3a", "#ffd84f", "SUNBEAM MOTORS");
-        b.pad = { x: lot.x + lot.w * 0.5, z: lot.z + lot.d / 2 - 8, w: lot.w * 0.5 - 1.5, d: 16 };
+  // the old downtown first, in the same order as always (so it looks the same), then the new districts
+  const order = [];
+  for (let i = 0; i < COLS; i++) for (let j = 0; j < ROWS; j++) order.push([i, j]);
+  for (const k of LANDB.keys()) { const [i, j] = k.split(",").map(Number); if (!(i >= 0 && i < COLS && j >= 0 && j < ROWS)) order.push([i, j]); }
+  for (const [i, j] of order) {
+    const district = landBlock(i, j);
+    const x0 = i * B + R / 2, z0 = j * B + R / 2, S = B - R;
+    const lot = { x: x0 + SW, z: z0 + SW, w: S - 2 * SW, d: S - 2 * SW };
+    let type = district === "airport" ? "airport" : district === "isle" ? "park" : district === "estate" ? "estate" : r() < (district === "north" ? 0.3 : 0.13) ? "park" : "city";
+    if (i === 1 && j === 1) type = "police";
+    if (i === 5 && j === 6) type = "spray";
+    if (i === 7 && j === 5) type = "garage";
+    if (i === 3 && j === 2) type = "hospital";
+    const special = SPECIAL[`${i},${j}`];
+    if (special) type = special[0];
+    const b = { i, j, x0, z0, S, lot, type, district, buildings: [], palms: [] };
+    const centre = district === "downtown" ? 1.25 - (j - 10) * 0.12 : district === "core" ? 1 - Math.hypot(i - 3.5, j - 4.5) / 6 : district === "east" ? 0.25 : 0;
+    const add = (x, z, w, d, h, color, trim, label) => b.buildings.push({ x, z, w, d, h, color, trim, label });
+    if (type === "park") {
+      for (let k = 0; k < (district === "isle" ? 14 : 6); k++) b.palms.push([lot.x + 3 + r() * (lot.w - 6), lot.z + 3 + r() * (lot.d - 6)]);
+      if (r() < 0.5) b.pond = { x: lot.x + lot.w / 2, z: lot.z + lot.d / 2, rx: 7 + r() * 4, rz: 5 + r() * 3 };
+    } else if (type === "airport") {
+      // the terminal along the north edge, a control tower, the rest is tarmac and runway
+      if (j === 10 && i >= 1 && i <= 2) add(lot.x - (i === 2 ? 6 : 0), lot.z + 4, lot.w + 6, 26, 12, "#d6dde6", "#3ff7ff", i === 1 ? "BAY INTERNATIONAL" : null);
+      if (j === 10 && i === 4) { add(lot.x + 14, lot.z + 8, 9, 9, 30, "#c8d0da", "#ff4fd8", null); add(lot.x + 8, lot.z + 20, 22, 14, 7, "#b9c2cc", null, null); }
+      if (j === 12 && i === 0) add(lot.x + 4, lot.z + 2, 30, 26, 11, "#8d99a8", "#ffd84f", "HANGAR");
+    } else if (type === "estate") {
+      // a waterfront mansion with a pool and palms
+      add(lot.x + 6, lot.z + 6, lot.w - 12, lot.d * 0.5, 7 + r() * 4, "#f4efe6", r() < 0.5 ? "#3ff7ff" : "#ff4fd8", null);
+      b.pond = { x: lot.x + lot.w / 2, z: lot.z + lot.d * 0.78, rx: 9, rz: 4.5, pool: true };
+      for (let k = 0; k < 5; k++) b.palms.push([lot.x + 2 + r() * (lot.w - 4), lot.z + lot.d * 0.62 + r() * (lot.d * 0.34)]);
+    } else if (type === "police") {
+      add(lot.x + lot.w * 0.4, lot.z + 2, lot.w * 0.6 - 2, lot.d - 4, 11, "#3c5a96", "#3f8cff", "POLICE");
+    } else if (type === "hospital") {
+      add(lot.x + 2, lot.z + 2, lot.w - 4, lot.d * 0.6, 14, "#d9e6f2", "#4fff9d", "BAY GENERAL");
+    } else if (type === "shop" || type === "armory" || type === "mygarage") {
+      // a storefront facing the street to the north, with a walk-up counter and a big neon sign
+      const [, name, color] = special, cx = lot.x + lot.w / 2, front = lot.z + 9;
+      add(lot.x + 2, front, lot.w - 4, lot.d - 11, type === "shop" ? 7 : 8, type === "armory" ? "#5a4a4a" : type === "mygarage" ? "#3e5a6e" : pick(ROOF, r), color, null);
+      if (type === "shop") b.buildings.push({ x: cx - 2.6, z: front - 1.8, w: 5.2, d: 0.9, h: 1.1, color: "#7a5a3e", noCap: true, plain: true });
+      b.shop = { kind: type, name, color, cx, front, spot: { x: cx, z: front - 4.2 }, cd: 0, cash: 150 + Math.floor(r() * 300) };
+      if (type === "mygarage") b.pad = { x: cx - 5, z: lot.z + 0.5, w: 10, d: 7.5 };
+    } else if (type === "spray") {
+      add(lot.x + lot.w * 0.5, lot.z + 2, lot.w * 0.5 - 2, lot.d - 4, 8, "#7a4f8f", "#ff4fd8", "SPRAY SHACK");
+      b.pad = { x: lot.x + 1.5, z: lot.z + lot.d / 2 - 8, w: lot.w * 0.5 - 4, d: 16 };
+    } else if (type === "garage") {
+      add(lot.x + 1, lot.z + 2, lot.w * 0.45, lot.d - 4, 9, "#c06a3a", "#ffd84f", "SUNBEAM MOTORS");
+      b.pad = { x: lot.x + lot.w * 0.5, z: lot.z + lot.d / 2 - 8, w: lot.w * 0.5 - 1.5, d: 16 };
+    } else {
+      const g = 2, s = r(), rects = [];
+      if (s < 0.3) rects.push([lot.x, lot.z, lot.w, lot.d]);
+      else if (s < 0.65) {
+        const k = 0.35 + r() * 0.3;
+        if (r() < 0.5) rects.push([lot.x, lot.z, lot.w * k, lot.d], [lot.x + lot.w * k, lot.z, lot.w * (1 - k), lot.d]);
+        else rects.push([lot.x, lot.z, lot.w, lot.d * k], [lot.x, lot.z + lot.d * k, lot.w, lot.d * (1 - k)]);
       } else {
-        const g = 2, s = r(), rects = [];
-        if (s < 0.3) rects.push([lot.x, lot.z, lot.w, lot.d]);
-        else if (s < 0.65) {
-          const k = 0.35 + r() * 0.3;
-          if (r() < 0.5) rects.push([lot.x, lot.z, lot.w * k, lot.d], [lot.x + lot.w * k, lot.z, lot.w * (1 - k), lot.d]);
-          else rects.push([lot.x, lot.z, lot.w, lot.d * k], [lot.x, lot.z + lot.d * k, lot.w, lot.d * (1 - k)]);
-        } else {
-          const kx = 0.4 + r() * 0.2, kz = 0.4 + r() * 0.2;
-          rects.push([lot.x, lot.z, lot.w * kx, lot.d * kz], [lot.x + lot.w * kx, lot.z, lot.w * (1 - kx), lot.d * kz],
-            [lot.x, lot.z + lot.d * kz, lot.w * kx, lot.d * (1 - kz)], [lot.x + lot.w * kx, lot.z + lot.d * kz, lot.w * (1 - kx), lot.d * (1 - kz)]);
-        }
-        for (const [x, z, w, d] of rects) {
-          const h = 7 + r() * (10 + 34 * Math.max(0, centre));
-          add(x + g / 2, z + g / 2, w - g, d - g, h, pick(ROOF, r), r() < 0.45 ? pick(NEON, r) : null);
-        }
+        const kx = 0.4 + r() * 0.2, kz = 0.4 + r() * 0.2;
+        rects.push([lot.x, lot.z, lot.w * kx, lot.d * kz], [lot.x + lot.w * kx, lot.z, lot.w * (1 - kx), lot.d * kz],
+          [lot.x, lot.z + lot.d * kz, lot.w * kx, lot.d * (1 - kz)], [lot.x + lot.w * kx, lot.z + lot.d * kz, lot.w * (1 - kx), lot.d * (1 - kz)]);
       }
-      blocks[i][j] = b;
+      for (const [x, z, w, d] of rects) {
+        // the east island is pastel art-deco hotels, low on the beach side; the north island is houses; downtown is tall
+        const h = district === "north" ? 6 + r() * 4 : district === "east" ? (i === 14 ? 8 + r() * 10 : 9 + r() * 16) : 7 + r() * (10 + 34 * Math.max(0, centre));
+        const col = district === "east" || district === "north" ? pick(PASTEL, r) : pick(ROOF, r);
+        add(x + g / 2, z + g / 2, w - g, d - g, h, col, r() < (district === "east" ? 0.7 : 0.45) ? pick(NEON, r) : null);
+      }
+    }
+    BLK.set(`${i},${j}`, b); LAND_LIST.push(b);
+  }
+})();
+
+// ---------- land and water: painted once into a 1 m mask (red = land, green = paved) ----------
+// natural shores: sandy and grassy lobes pushed out along every coast, so the islands aren't plain rectangles
+const LOBES = [];
+(function coast() {
+  const r = rng(707);
+  for (const b of LAND_LIST) {
+    if (b.district === "estate" || b.district === "isle") continue;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (landBlock(b.i + dx, b.j + dz)) continue;
+      if (dx === 1 && b.i === 14) continue; // the east side of the barrier island is the long beach
+      for (const t of [0.2, 0.55, 0.85]) {
+        if (r() < 0.25) continue;
+        const along = (t - 0.5) * B, out = B / 2 + R / 2 + 12 + r() * 8, cx = b.i * B + B / 2 + (dx ? dx * out : along), cz = b.j * B + B / 2 + (dz ? dz * out : along);
+        const ra = 14 + r() * 22, ro = 7 + r() * 15;
+        LOBES.push({ x: cx, z: cz, rx: dx ? ro : ra, rz: dz ? ro : ra, rot: (r() - 0.5) * 0.5, grass: r() < (b.district === "core" && dx === -1 ? 0.25 : 0.6) });
+      }
     }
   }
-  for (let z = 15; z < CITY_H; z += 28 + r() * 18) beachPalms.push([BEACH_X + 8 + r() * 40, z]);
-  for (let z = -30; z < MAX_Z + 30; z += 30 + r() * 18) beachPalms.push([LAND.x0 + 6 + r() * 30, z]);
-  for (let x = 0; x < CITY_W; x += 30 + r() * 18) { beachPalms.push([x, LAND.z0 + 6 + r() * 30]); beachPalms.push([x, MAX_Z + 6 + r() * 28]); }
 })();
-const SPRAY = blocks[5][6].pad, GARAGE = blocks[7][5].pad, MYGARAGE = blocks[7][8].pad;
+const ROUND = { estate: [[9 * B - R / 2, 6 * B - R / 2, 2 * B + R, 2 * B + R]], isle: [[9 * B - R / 2, 2 * B - R / 2, 2 * B + R, B + R]] };
+const shapeLand = (g, grow) => { // every island's outline, grown by `grow` metres
+  g.beginPath();
+  for (const b of LAND_LIST) { if (ROUND[b.district]) continue; const sh = 12 + grow, i = b.i, j = b.j; g.roundRect(i * B - R / 2 - sh, j * B - R / 2 - sh, B + R + 2 * sh, B + R + 2 * sh, 14 + Math.max(0, grow)); }
+  for (const list of Object.values(ROUND)) for (const [x, z, w, d] of list) { const rx = w / 2 + 22 + grow, rz = d / 2 + 22 + grow; g.moveTo(x + w / 2 + rx, z + d / 2); g.ellipse(x + w / 2, z + d / 2, rx, rz, 0, 0, Math.PI * 2); }
+  for (const l of LOBES) { const rx = Math.max(1, l.rx + grow), rz = Math.max(1, l.rz + grow); g.moveTo(l.x + rx * Math.cos(l.rot), l.z + rx * Math.sin(l.rot)); g.ellipse(l.x, l.z, rx, rz, l.rot, 0, Math.PI * 2); }
+  g.roundRect(BEACH_X - 12 - grow, -B - R / 2 - 16 - grow, SHORE_X - BEACH_X + 12 + 2 * grow, 13 * B + R + 32 + 2 * grow, Math.max(1, 80 + grow)); // the east beach
+  g.rect(DOCK.x - 4 - grow, DOCK.z - grow, DOCK.w + 4 + 2 * grow, DOCK.d + 2 * grow);
+  for (const [x, z, rad] of KEYS) { g.moveTo(x + rad + grow, z); g.ellipse(x, z, rad + grow, (rad + grow) * 0.7, 0.3, 0, Math.PI * 2); }
+};
+const shapeRoads = (g, w = R) => { g.beginPath(); for (const sg of SEGS) { if (sg.z0 === sg.z1) g.rect(sg.x0 - w / 2, sg.z0 - w / 2, sg.x1 - sg.x0 + w, w); else g.rect(sg.x0 - w / 2, sg.z0 - w / 2, w, sg.z1 - sg.z0 + w); } };
+const MASK = (() => {
+  const W = LAND.x1 - LAND.x0, H = LAND.z1 - LAND.z0, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d"); g.translate(-LAND.x0, -LAND.z0);
+  g.fillStyle = "#ff0000"; shapeLand(g, 0); g.fill(); shapeRoads(g, R + 2); g.fill(); // land (bridges count as land)
+  g.globalCompositeOperation = "lighter"; g.fillStyle = "#00ff00";
+  shapeRoads(g); g.fill();
+  for (const b of LAND_LIST) g.fillRect(b.x0, b.z0, b.S, b.S);
+  g.fillRect(DOCK.x, DOCK.z, DOCK.w, DOCK.d);
+  for (const b of LAND_LIST) if (b.type === "airport") g.fillRect(b.i * B - R / 2, b.j * B - R / 2, B + R, B + R);
+  const d = g.getImageData(0, 0, W, H).data, m = new Uint8Array(W * H);
+  for (let k = 0; k < W * H; k++) m[k] = (d[k * 4] > 127 ? 1 : 0) | (d[k * 4 + 1] > 127 ? 2 : 0);
+  return { W, H, m };
+})();
+const maskAt = (x, z) => { const ix = Math.floor(x - LAND.x0), iz = Math.floor(z - LAND.z0); return ix < 0 || iz < 0 || ix >= MASK.W || iz >= MASK.H ? 0 : MASK.m[iz * MASK.W + ix]; };
+const inWater = (x, z) => !(maskAt(x, z) & 1);
+const onSand = (x, z) => maskAt(x, z) === 1;
+const nearRoad = (x, z, d) => SEGS.some((sg) => x > Math.min(sg.x0, sg.x1) - d && x < Math.max(sg.x0, sg.x1) + d && z > Math.min(sg.z0, sg.z1) - d && z < Math.max(sg.z0, sg.z1) + d);
+(function scatterPalms() {
+  const r = rng(4242);
+  for (let z = -B; z < 12 * B; z += 22 + r() * 16) beachPalms.push([BEACH_X + 14 + r() * 56, z]); // the east beach
+  for (let k = 0, n = 0; k < 4000 && n < 90; k++) {
+    const x = LAND.x0 + r() * (LAND.x1 - LAND.x0), z = LAND.z0 + r() * (LAND.z1 - LAND.z0);
+    if (!onSand(x, z) || x > BEACH_X - 14 || nearRoad(x, z, R / 2 + 4) || beachPalms.some(([px, pz]) => Math.abs(px - x) + Math.abs(pz - z) < 18)) continue;
+    beachPalms.push([x, z]); n++;
+  }
+})();
+const SPRAY = blk(5, 6).pad, GARAGE = blk(7, 5).pad, MYGARAGE = blk(7, 8).pad;
 const STORES = blocks.flat().filter((b) => b.shop).map((b) => b.shop);
 const SHOPS = STORES.filter((s) => s.kind === "shop"), ARMORY_SHOP = STORES.find((s) => s.kind === "armory"), GARAGE_SHOP = STORES.find((s) => s.kind === "mygarage");
 const padCentre = (p) => ({ x: p.x + p.w / 2, z: p.z + p.d / 2 });
@@ -126,7 +219,7 @@ const inPad = (o, p) => o.x > p.x && o.x < p.x + p.w && o.z > p.z && o.z < p.z +
 function solidsNear(x, z) {
   const i = Math.floor(x / B), j = Math.floor(z / B), out = [];
   for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
-    const b = blocks[i + di] && blocks[i + di][j + dj];
+    const b = blk(i + di, j + dj);
     if (b) for (const s of b.buildings) out.push(s);
   }
   return out;
@@ -161,8 +254,8 @@ function collide(o, r, e) {
 
 // Stunt ramps on the beaches and in a couple of parks.
 const RAMPS = [
-  { x: 515, z: 130, a: -Math.PI / 2 }, { x: 515, z: 470, a: Math.PI / 2 }, { x: -28, z: 300, a: Math.PI / 2 }, { x: -28, z: 90, a: -Math.PI / 2 },
-  { x: 240, z: -28, a: 0 }, { x: 120, z: 626, a: Math.PI }, { x: 380, z: 626, a: 0 }, { x: 4 * B, z: 4 * B + 30, a: Math.PI / 2 },
+  { x: BEACH_X + 40, z: 130, a: -Math.PI / 2 }, { x: BEACH_X + 40, z: 470, a: Math.PI / 2 }, { x: -16, z: 300, a: Math.PI / 2 }, { x: -16, z: 90, a: -Math.PI / 2 },
+  { x: 40, z: 760, a: 0 }, { x: 260, z: 760, a: Math.PI }, { x: DOCK.x + 40, z: DOCK.z + 30, a: 0 }, { x: 4 * B, z: 4 * B + 30, a: Math.PI / 2 },
 ].map((rp) => ({ ...rp, l: 9, w: 5, h: 2.4 }));
 
 // ---------- renderer & scene ----------
@@ -216,52 +309,117 @@ function resize() {
 }
 window.addEventListener("resize", resize);
 
-// Ground texture: the whole city map painted once onto a canvas.
-const GW = LAND.x1 - LAND.x0, GH = LAND.z1 - LAND.z0, GK = 2048 / GW;
+// Ground texture: the whole bay painted once onto a canvas; where it's clear, the ocean shows through.
+const GW = LAND.x1 - LAND.x0, GH = LAND.z1 - LAND.z0;
+const GROUND_PX = Math.min(4096, renderer.capabilities.maxTextureSize), GK = GROUND_PX / Math.max(GW, GH);
 const groundCanvas = document.createElement("canvas");
-groundCanvas.width = 2048; groundCanvas.height = Math.round(GH * GK);
+groundCanvas.width = Math.round(GW * GK); groundCanvas.height = Math.round(GH * GK);
 (function paintGround() {
   const g = groundCanvas.getContext("2d");
   g.scale(GK, GK); g.translate(-LAND.x0, -LAND.z0);
-  g.fillStyle = "#f2d59b"; g.fillRect(LAND.x0, LAND.z0, GW, GH);
-  const wet = 6;
-  for (const [x, z, w, d, dir] of [[LAND.x0, LAND.z0, GW, wet, "v"], [LAND.x0, LAND.z1 - wet, GW, wet, "v2"], [LAND.x0, LAND.z0, wet, GH, "h"], [LAND.x1 - wet, LAND.z0, wet, GH, "h2"]]) {
-    const gr = dir[0] === "v" ? g.createLinearGradient(0, dir === "v" ? z : z + d, 0, dir === "v" ? z + d : z) : g.createLinearGradient(dir === "h" ? x : x + w, 0, dir === "h" ? x + w : x, 0);
-    gr.addColorStop(0, "#c9b07a"); gr.addColorStop(1, "rgba(242,213,155,0)"); g.fillStyle = gr; g.fillRect(x, z, w, d);
+  // sand: wet at the water's edge, dry further in
+  g.fillStyle = "#c9b07a"; shapeLand(g, 0); g.fill();
+  g.fillStyle = "#e9cf96"; shapeLand(g, -3); g.fill();
+  g.fillStyle = "#f2d59b"; shapeLand(g, -7); g.fill();
+  g.fillStyle = "#5aa86a"; g.beginPath(); for (const l of LOBES) if (l.grass) { g.moveTo(l.x + (l.rx - 4) * Math.cos(l.rot), l.z + (l.rx - 4) * Math.sin(l.rot)); g.ellipse(l.x, l.z, Math.max(1, l.rx - 4), Math.max(1, l.rz - 4), l.rot, 0, Math.PI * 2); } g.fill();
+  g.fillStyle = "#68b878"; for (const l of LOBES) if (l.grass) for (let k = 0; k < 14; k++) { const a = k * 2.4, rr2 = (k % 5) / 6; g.fillRect(l.x + Math.cos(a) * l.rx * rr2 * 0.8, l.z + Math.sin(a) * l.rz * rr2 * 0.8, 1.2, 1.2); }
+  // surf: a white line round every shore (strokes drawn on their own layer, with the land's inside cut away)
+  const foam = document.createElement("canvas"); foam.width = groundCanvas.width; foam.height = groundCanvas.height;
+  const f = foam.getContext("2d"); f.scale(GK, GK); f.translate(-LAND.x0, -LAND.z0);
+  f.strokeStyle = "rgba(255,255,255,0.85)"; f.lineWidth = 1.6; shapeLand(f, 0.6); f.stroke();
+  f.strokeStyle = "rgba(210,240,250,0.7)"; f.lineWidth = 1; shapeLand(f, 3.2); f.stroke();
+  f.globalCompositeOperation = "destination-out"; shapeLand(f, -0.4); f.fill();
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(foam, 0, 0); g.restore();
+  // the dock: concrete with plank lines and bollards
+  g.fillStyle = "#8d8f94"; g.fillRect(DOCK.x - 4, DOCK.z, DOCK.w + 4, DOCK.d);
+  g.fillStyle = "rgba(0,0,0,0.12)"; for (let x = DOCK.x; x < DOCK.x + DOCK.w; x += 3) g.fillRect(x, DOCK.z, 0.25, DOCK.d);
+  g.fillStyle = "#e8c547"; g.fillRect(DOCK.x + DOCK.w - 1.2, DOCK.z, 1.2, DOCK.d);
+  // roads and bridges
+  g.fillStyle = "#36343e"; shapeRoads(g); g.fill();
+  for (const sg of SEGS) if (sg.bridge) { // concrete curbs along the bridges
+    g.fillStyle = "#b9b3aa";
+    if (sg.z0 === sg.z1) { g.fillRect(sg.x0, sg.z0 - R / 2 - 1.2, sg.x1 - sg.x0, 1.4); g.fillRect(sg.x0, sg.z0 + R / 2 - 0.2, sg.x1 - sg.x0, 1.4); }
+    else { g.fillRect(sg.x0 - R / 2 - 1.2, sg.z0, 1.4, sg.z1 - sg.z0); g.fillRect(sg.x0 + R / 2 - 0.2, sg.z0, 1.4, sg.z1 - sg.z0); }
   }
-  g.fillStyle = "#36343e"; g.fillRect(MIN_X, MIN_Z, BEACH_X - MIN_X, MAX_Z - MIN_Z);
-  g.fillStyle = "#c7b9a6"; g.fillRect(MIN_X - 2, MIN_Z - 2, BEACH_X - MIN_X + 4, 2); g.fillRect(MIN_X - 2, MAX_Z, BEACH_X - MIN_X + 4, 2); g.fillRect(MIN_X - 2, MIN_Z, 2, MAX_Z - MIN_Z);
   g.strokeStyle = "#e8c547"; g.lineWidth = 0.35; g.setLineDash([3, 2.6]);
-  for (let i = 0; i <= COLS; i++) for (let j = 0; j < ROWS; j++) { g.beginPath(); g.moveTo(i * B, j * B + R / 2 + 1); g.lineTo(i * B, (j + 1) * B - R / 2 - 1); g.stroke(); }
-  for (let j = 0; j <= ROWS; j++) for (let i = 0; i < COLS; i++) { g.beginPath(); g.moveTo(i * B + R / 2 + 1, j * B); g.lineTo((i + 1) * B - R / 2 - 1, j * B); g.stroke(); }
+  for (const sg of SEGS) { g.beginPath(); if (sg.z0 === sg.z1) { g.moveTo(sg.x0 + R / 2 + 1, sg.z0); g.lineTo(sg.x1 - R / 2 - 1, sg.z0); } else { g.moveTo(sg.x0, sg.z0 + R / 2 + 1); g.lineTo(sg.x0, sg.z1 - R / 2 - 1); } g.stroke(); }
   g.setLineDash([]);
-  for (const col of blocks) for (const b of col) {
+  // the airport: tarmac, a runway with its markings, a taxiway
+  g.fillStyle = "#4b4953"; for (const b of LAND_LIST) if (b.type === "airport") g.fillRect(b.i * B - R / 2 + 0.5, b.j * B - R / 2 + 0.5, B + R - 1, B + R - 1);
+  { const x0 = 18, x1 = 5 * B - 22, zc = 760, w = 30;
+    g.fillStyle = "#2c2b31"; g.fillRect(x0, zc - w / 2, x1 - x0, w);
+    g.fillStyle = "#f4f4f4"; g.fillRect(x0, zc - w / 2, x1 - x0, 0.7); g.fillRect(x0, zc + w / 2 - 0.7, x1 - x0, 0.7);
+    for (let x = x0 + 30; x < x1 - 30; x += 14) g.fillRect(x, zc - 0.4, 7, 0.8);
+    for (const xe of [x0 + 3, x1 - 15]) for (let k = 0; k < 8; k++) g.fillRect(xe, zc - w / 2 + 2.5 + k * 3.3, 12, 1.6);
+    g.strokeStyle = "#e8c547"; g.lineWidth = 0.5; g.beginPath(); g.moveTo(x0 + 10, 708); g.lineTo(x1 - 10, 708); g.moveTo(x0 + 30, 708); g.lineTo(x0 + 30, zc - w / 2); g.moveTo(x1 - 30, 708); g.lineTo(x1 - 30, zc - w / 2); g.stroke();
+    g.fillStyle = "#e8c547"; g.font = "bold 9px sans-serif"; g.fillText("27", x0 + 18, zc + 3); g.fillText("09", x1 - 26, zc + 3);
+  }
+  // blocks: sidewalks, lots, parks and pools
+  for (const b of LAND_LIST) {
+    if (b.type === "airport") continue;
     g.fillStyle = "#b7a998"; g.beginPath(); g.roundRect(b.x0 - 0.3, b.z0 - 0.3, b.S + 0.6, b.S + 0.6, 2); g.fill();
     g.fillStyle = "#d4c6b4"; g.beginPath(); g.roundRect(b.x0, b.z0, b.S, b.S, 2); g.fill();
     g.fillStyle = "rgba(240,240,240,0.7)";
-    for (let k = 0; k < 5; k++) { g.fillRect(b.x0 + 6 + k * 2.2, b.z0 - 3.4, 1.1, 2.6); g.fillRect(b.x0 - 3.4, b.z0 + 6 + k * 2.2, 2.6, 1.1); }
+    for (let k = 0; k < 5; k++) { if (segH(b.i, b.j)) g.fillRect(b.x0 + 6 + k * 2.2, b.z0 - 3.4, 1.1, 2.6); if (segV(b.i, b.j)) g.fillRect(b.x0 - 3.4, b.z0 + 6 + k * 2.2, 2.6, 1.1); }
     const L = b.lot;
-    g.fillStyle = b.type === "park" ? "#4aa866" : "#55505e"; g.fillRect(L.x, L.z, L.w, L.d);
-    if (b.type === "park") { g.fillStyle = "#5bb874"; for (let k = 0; k < 40; k++) g.fillRect(L.x + ((k * 37) % L.w), L.z + ((k * 53) % L.d), 0.6, 0.6); }
-    if (b.pond) { g.fillStyle = "#3aa7d6"; g.beginPath(); g.ellipse(b.pond.x, b.pond.z, b.pond.rx, b.pond.rz, 0, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = b.type === "park" ? "#4aa866" : b.type === "estate" ? "#5fb67a" : "#55505e"; g.fillRect(L.x, L.z, L.w, L.d);
+    if (b.type === "park" || b.type === "estate") { g.fillStyle = "#5bb874"; for (let k = 0; k < 40; k++) g.fillRect(L.x + ((k * 37) % L.w), L.z + ((k * 53) % L.d), 0.6, 0.6); }
+    if (b.pond) {
+      if (b.pond.pool) { g.fillStyle = "#e9e4da"; g.fillRect(b.pond.x - b.pond.rx - 1.5, b.pond.z - b.pond.rz - 1.5, b.pond.rx * 2 + 3, b.pond.rz * 2 + 3); g.fillStyle = "#38c6e8"; g.fillRect(b.pond.x - b.pond.rx, b.pond.z - b.pond.rz, b.pond.rx * 2, b.pond.rz * 2); }
+      else { g.fillStyle = "#3aa7d6"; g.beginPath(); g.ellipse(b.pond.x, b.pond.z, b.pond.rx, b.pond.rz, 0, 0, Math.PI * 2); g.fill(); }
+    }
     if (b.pad) {
       const c = b.type === "spray" ? "#ff4fd8" : "#ffd84f";
       g.fillStyle = c + "44"; g.fillRect(b.pad.x, b.pad.z, b.pad.w, b.pad.d);
       g.strokeStyle = c; g.lineWidth = 0.5; g.strokeRect(b.pad.x, b.pad.z, b.pad.w, b.pad.d);
     }
   }
-  g.fillStyle = "rgba(255,255,255,0.55)";
-  for (let z = LAND.z0; z < LAND.z1; z += 2) { g.fillRect(LAND.x1 - 1.2 + Math.sin(z / 6) * 0.6, z, 1.2, 2); g.fillRect(LAND.x0 + Math.sin(z / 6) * 0.6, z, 1.2, 2); }
-  for (let x = LAND.x0; x < LAND.x1; x += 2) { g.fillRect(x, LAND.z0 + Math.sin(x / 6) * 0.6, 2, 1.2); g.fillRect(x, LAND.z1 - 1.2 + Math.sin(x / 6) * 0.6, 2, 1.2); }
   for (const st of STORES) { g.fillStyle = st.color + "30"; g.fillRect(st.cx - 7, st.front - 8, 14, 8); g.strokeStyle = st.color; g.lineWidth = 0.35; g.strokeRect(st.cx - 7, st.front - 8, 14, 8); }
   for (const rp of RAMPS) { g.save(); g.translate(rp.x, rp.z); g.rotate(rp.a); g.fillStyle = "rgba(0,0,0,0.25)"; g.fillRect(-rp.l / 2, -rp.w / 2 + 0.6, rp.l, rp.w); g.restore(); }
 })();
+// a smaller copy for the minimap and the big map
+const mapCanvas = document.createElement("canvas");
+{ const k = 1600 / Math.max(GW, GH); mapCanvas.width = Math.round(GW * k); mapCanvas.height = Math.round(GH * k); mapCanvas.getContext("2d").drawImage(groundCanvas, 0, 0, mapCanvas.width, mapCanvas.height); }
 const groundTex = new THREE.CanvasTexture(groundCanvas);
 groundTex.colorSpace = THREE.SRGBColorSpace;
 groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), new THREE.MeshLambertMaterial({ map: groundTex }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), new THREE.MeshLambertMaterial({ map: groundTex, alphaTest: 0.35 }));
 ground.rotation.x = -Math.PI / 2; ground.position.set(LAND.x0 + GW / 2, 0, LAND.z0 + GH / 2);
 scene.add(ground);
+// the bridges: railings with posts, and piers down into the water
+(function buildBridges() {
+  const rail = [], post = [], pier = [];
+  const railG = new THREE.BoxGeometry(1, 0.12, 0.12), postG = new THREE.BoxGeometry(0.16, 1, 0.16), pierG = new THREE.CylinderGeometry(0.9, 1.1, 1, 10);
+  const put = (list, geo, x, y, z, sx, sy, sz, ry = 0) => { const gg = geo.clone(); gg.scale(sx, sy, sz); if (ry) gg.rotateY(ry); gg.translate(x, y, z); list.push(gg); };
+  for (const sg of SEGS) if (sg.bridge) {
+    const hz = sg.z0 === sg.z1, len = hz ? sg.x1 - sg.x0 : sg.z1 - sg.z0, mx = (sg.x0 + sg.x1) / 2, mz = (sg.z0 + sg.z1) / 2;
+    for (const sd of [-1, 1]) {
+      const ox = hz ? 0 : sd * (R / 2 + 0.5), oz = hz ? sd * (R / 2 + 0.5) : 0;
+      for (const y of [0.55, 1.05]) put(rail, railG, mx + ox, y, mz + oz, hz ? len : 1, 1, hz ? 1 : len, 0);
+      for (let t = 0; t <= len; t += 3) { const x = hz ? sg.x0 + t : sg.x0 + ox, z = hz ? sg.z0 + oz : sg.z0 + t; put(post, postG, x, 0.55, z, 1, 1.1, 1); }
+      for (let t = 10; t < len; t += 20) { const x = hz ? sg.x0 + t : sg.x0 + ox * 0.6, z = hz ? sg.z0 + oz * 0.6 : sg.z0 + t; put(pier, pierG, x, -2.5, z, 1, 5, 1); }
+    }
+  }
+  const mk = (list, color, metal) => { if (!list.length) return; const m = new THREE.Mesh(mergeGeometries(list), new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: metal })); m.castShadow = true; m.receiveShadow = true; scene.add(m); };
+  mk(rail, "#d9dde3", 0.6); mk(post, "#c7ccd3", 0.6); mk(pier, "#a8a39a", 0);
+})();
+// two airliners parked at the terminal
+(function planes() {
+  const white = new THREE.MeshStandardMaterial({ color: 0xf2f4f7, roughness: 0.4, metalness: 0.2 }), stripe = new THREE.MeshStandardMaterial({ color: 0xff4fd8, roughness: 0.5 }), dark = new THREE.MeshStandardMaterial({ color: 0x223040, roughness: 0.3, metalness: 0.5 });
+  for (const [x, z, a] of [[95, 700, 0.1], [205, 705, -0.12]]) {
+    const p = new THREE.Group(); p.position.set(x, 0, z); p.rotation.y = a;
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(1.9, 26, 6, 14), white); body.rotation.z = Math.PI / 2; body.position.y = 3.2; p.add(body);
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(1.92, 1.92, 22, 14, 1, true, Math.PI * 0.42, Math.PI * 0.16), stripe); st.rotation.z = Math.PI / 2; st.position.y = 3.2; p.add(st);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(7, 0.35, 32), white); wing.position.set(1, 2.4, 0); p.add(wing);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(4.5, 6, 0.35), stripe); tail.position.set(-13, 6.5, 0); tail.rotation.z = -0.35; p.add(tail);
+    const stab = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.25, 11), white); stab.position.set(-13.5, 3.8, 0); p.add(stab);
+    for (const sz of [-6, 6]) { const eng = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.8, 3.6, 12), dark); eng.rotation.z = Math.PI / 2; eng.position.set(3, 1.6, sz); p.add(eng); }
+    const cock = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.5, 2.2), dark); cock.position.set(14.6, 3.9, 0); p.add(cock);
+    for (const gx of [9, -2]) { const gear = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.5, 10), dark); gear.rotation.x = Math.PI / 2; gear.position.set(gx, 0.45, 0); p.add(gear); }
+    p.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    scene.add(p);
+  }
+})();
 
 // Ocean with a drifting wave texture.
 const waveCanvas = document.createElement("canvas"); waveCanvas.width = waveCanvas.height = 128;
@@ -271,8 +429,8 @@ const waveCanvas = document.createElement("canvas"); waveCanvas.width = waveCanv
   for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(20 + ((k * 47) % 100), 15 + k * 20, 12, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); }
 })();
 const waveTex = new THREE.CanvasTexture(waveCanvas);
-waveTex.wrapS = waveTex.wrapT = THREE.RepeatWrapping; waveTex.repeat.set(60, 60); waveTex.colorSpace = THREE.SRGBColorSpace;
-const ocean = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshLambertMaterial({ map: waveTex }));
+waveTex.wrapS = waveTex.wrapT = THREE.RepeatWrapping; waveTex.repeat.set(120, 120); waveTex.colorSpace = THREE.SRGBColorSpace;
+const ocean = new THREE.Mesh(new THREE.PlaneGeometry(4800, 4800), new THREE.MeshLambertMaterial({ map: waveTex }));
 ocean.rotation.x = -Math.PI / 2; ocean.position.set((LAND.x0 + LAND.x1) / 2, -0.15, (LAND.z0 + LAND.z1) / 2);
 scene.add(ocean);
 
@@ -623,14 +781,16 @@ function setDriverMesh(v, look) {
 }
 function wreckLook(v) { v.mesh.traverse((o) => { if (o.isMesh && o.material !== blobMat && o.material !== glassMat) o.material = wreckMat; }); }
 
-const NMI = COLS, NMJ = ROWS;
-const dirsFrom = (i, j) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => i + dx >= 0 && i + dx <= NMI && j + dz >= 0 && j + dz <= NMJ);
+// the road network: crossings at (i*B, j*B); a direction is open where a road (or bridge) runs that way
+const dirsFrom = (i, j) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => roadEdge(i, j, dx, dz));
+const NODES = []; for (let i = I0; i <= I1; i++) for (let j = J0; j <= J1; j++) if (dirsFrom(i, j).length) NODES.push({ i, j });
+function nearestNode(x, z) { let best = NODES[0], bd = Infinity; for (const n of NODES) { const d = (n.i * B - x) ** 2 + (n.j * B - z) ** 2; if (d < bd) { bd = d; best = n; } } return best; }
 // Lane point where a car heading (dx, dz) reaches intersection (i, j); traffic keeps right.
 const lanePoint = (n) => ({ x: n.i * B - n.dz * (R / 4), z: n.j * B + n.dx * (R / 4) });
 
 function spawnTraffic(near, minD, maxD, driver = "ai", kind) {
   for (let tries = 0; tries < 24; tries++) {
-    const i = Math.floor(Math.random() * (NMI + 1)), j = Math.floor(Math.random() * (NMJ + 1));
+    const nd = NODES[Math.floor(Math.random() * NODES.length)], i = nd.i, j = nd.j;
     const d = Math.hypot(i * B - near.x, j * B - near.z);
     if (d < minD || d > maxD) continue;
     const [dx, dz] = pick(dirsFrom(i, j));
@@ -645,18 +805,19 @@ function spawnTraffic(near, minD, maxD, driver = "ai", kind) {
 }
 function spawnParked() {
   const r = rng(77);
-  for (let k = 0; k < 34; k++) {
-    const vertical = r() < 0.5, i = Math.floor(r() * (COLS + 1)), j = Math.floor(r() * ROWS), side = r() < 0.5 ? -1 : 1;
+  const curbs = SEGS.filter((sg) => !sg.bridge);
+  for (let k = 0; k < 60; k++) {
+    const sg = curbs[Math.floor(r() * curbs.length)], vertical = sg.x0 === sg.x1, side = r() < 0.5 ? -1 : 1;
     let x, z, a;
-    if (vertical) { x = i * B + side * (R / 2 - 1.6); z = j * B + R / 2 + 8 + r() * (B - R - 16); a = side > 0 ? Math.PI / 2 : -Math.PI / 2; }
-    else { const ii = Math.min(i, COLS - 1); x = ii * B + R / 2 + 8 + r() * (B - R - 16); z = j * B + side * (R / 2 - 1.6); a = side > 0 ? 0 : Math.PI; }
-    if (x < 0 || z < 0) continue;
+    if (vertical) { x = sg.x0 + side * (R / 2 - 1.6); z = sg.z0 + R / 2 + 8 + r() * (B - R - 16); a = side > 0 ? Math.PI / 2 : -Math.PI / 2; }
+    else { x = sg.x0 + R / 2 + 8 + r() * (B - R - 16); z = sg.z0 + side * (R / 2 - 1.6); a = side > 0 ? 0 : Math.PI; }
+    if (inWater(x, z)) continue;
     makeVehicle(pick(["sedan", "sedan", "sport", "van", "taxi", "motorbike"], r), x, z, a, null).parked = true;
   }
   // bikes on the beaches and in the parks
   for (let k = 0; k < 14; k++) {
     let x, z;
-    if (k < 8) { const side = k % 4; x = side === 0 ? BEACH_X + 6 + r() * 30 : side === 1 ? LAND.x0 + 8 + r() * 25 : 40 + r() * 400; z = side === 2 ? LAND.z0 + 10 + r() * 20 : side === 3 ? MAX_Z + 8 + r() * 25 : 40 + r() * 520; }
+    if (k < 8) { const bp = beachPalms[Math.floor(r() * beachPalms.length)]; x = bp[0] + 3; z = bp[1] + 3; }
     else { const parks = blocks.flat().filter((b) => b.type === "park"); const b = parks[k % parks.length]; x = b.lot.x + 3 + r() * (b.lot.w - 6); z = b.lot.z + 3 + r() * (b.lot.d - 6); }
     makeVehicle(k % 3 === 2 ? "motorbike" : "bicycle", x, z, r() * 6, null).parked = true;
   }
@@ -1070,7 +1231,8 @@ function perimeterPoint(b, s) {
   return [x0, z0 + L - (s - 3 * L), -Math.PI / 2];
 }
 function projectToPerimeter(p) {
-  const i = clamp(Math.floor(p.x / B), 0, COLS - 1), j = clamp(Math.floor(p.z / B), 0, ROWS - 1), b = blocks[i][j];
+  let b = blk(Math.floor(p.x / B), Math.floor(p.z / B));
+  if (!b || b.type === "airport") { let bd = Infinity; for (const c of LAND_LIST) { if (c.type === "airport") continue; const d = (c.x0 + c.S / 2 - p.x) ** 2 + (c.z0 + c.S / 2 - p.z) ** 2; if (d < bd) { bd = d; b = c; } } }
   const x0 = b.x0 + 1.3, z0 = b.z0 + 1.3, L = b.S - 2.6, cx = clamp(p.x, x0, x0 + L), cz = clamp(p.z, z0, z0 + L);
   const dT = Math.abs(cz - z0), dR = Math.abs(cx - (x0 + L)), dB = Math.abs(cz - (z0 + L)), dL = Math.abs(cx - x0), m = Math.min(dT, dR, dB, dL);
   p.block = b;
@@ -1097,9 +1259,9 @@ function managePeds() {
   for (let k = peds.length - 1; k >= 0; k--) { const p = peds[k]; if (!p.keep && dist(p, P) > 200) { scene.remove(p.mesh); peds.splice(k, 1); } }
   let civs = peds.filter((p) => p.kind === "civ" && p.state !== "dead").length, guard = 0;
   while (civs < 34 && guard++ < 8) {
-    const i = clamp(Math.floor(P.x / B) + Math.floor(Math.random() * 7) - 3, 0, COLS - 1);
-    const j = clamp(Math.floor(P.z / B) + Math.floor(Math.random() * 7) - 3, 0, ROWS - 1);
-    const b = blocks[i][j], s = Math.random() * 4 * (b.S - 2.6), [x, z] = perimeterPoint(b, s);
+    const b = blk(Math.floor(P.x / B) + Math.floor(Math.random() * 7) - 3, Math.floor(P.z / B) + Math.floor(Math.random() * 7) - 3);
+    if (!b || b.type === "airport") continue;
+    const s = Math.random() * 4 * (b.S - 2.6), [x, z] = perimeterPoint(b, s);
     if (Math.hypot(x - P.x, z - P.z) < 70) continue;
     const p = spawnPed(x, z); p.block = b; p.s = s; civs++;
   }
@@ -1225,8 +1387,8 @@ function aiSteer(v, tx, tz, goal, dt) {
 }
 function trafficDrive(v, dt, speed) {
   if (!v.node) {
-    const i = clamp(Math.round(v.x / B), 0, NMI), j = clamp(Math.round(v.z / B), 0, NMJ), [dx, dz] = pick(dirsFrom(i, j));
-    v.node = { i, j, dx, dz };
+    const n0 = nearestNode(v.x, v.z), [dx, dz] = pick(dirsFrom(n0.i, n0.j));
+    v.node = { i: n0.i, j: n0.j, dx, dz };
   }
   const t = lanePoint(v.node);
   if (Math.hypot(t.x - v.x, t.z - v.z) < 4.5) {
@@ -1238,16 +1400,27 @@ function trafficDrive(v, dt, speed) {
   const tt = lanePoint(v.node);
   aiSteer(v, tt.x, tt.z, goal, dt);
 }
+// shortest route along the roads between two crossings (breadth-first; the network is small)
+function roadPath(from, to) {
+  const key = (n) => n.i * 1000 + n.j, prev = new Map([[key(from), null]]), q = [from];
+  while (q.length) {
+    const n = q.shift(); if (n.i === to.i && n.j === to.j) break;
+    for (const [dx, dz] of dirsFrom(n.i, n.j)) { const m = { i: n.i + dx, j: n.j + dz }, k = key(m); if (!prev.has(k)) { prev.set(k, n); q.push(m); } }
+  }
+  const path = []; let n = prev.has(key(to)) ? to : from;
+  while (n) { path.unshift(n); n = prev.get(key(n)); }
+  return path;
+}
 function copDrive(v, dt) {
   const P = playerPos(), d = dist(v, P);
   let tx, tz;
   if (d < 40 || clearLine(v.x, v.z, P.x, P.z)) { const lead = Math.min(0.5, d / 80); tx = P.x + (P.vx || 0) * lead; tz = P.z + (P.vz || 0) * lead; }
   else {
-    const ci = clamp(Math.round(v.x / B), 0, NMI), cj = clamp(Math.round(v.z / B), 0, NMJ);
-    const pi = clamp(Math.round(P.x / B), 0, NMI), pj = clamp(Math.round(P.z / B), 0, NMJ);
-    if (Math.hypot(v.x - ci * B, v.z - cj * B) > 9) { tx = ci * B; tz = cj * B; }
-    else if (Math.abs(pi - ci) >= Math.abs(pj - cj) && pi !== ci) { tx = (ci + Math.sign(pi - ci)) * B; tz = cj * B; }
-    else { tx = ci * B; tz = (cj + Math.sign(pj - cj)) * B; }
+    // follow the roads (and bridges) towards the player, re-planning twice a second
+    v.pathT = (v.pathT || 0) - dt;
+    if (v.pathT <= 0 || !v.path) { v.pathT = 0.5; v.path = roadPath(nearestNode(v.x, v.z), nearestNode(P.x, P.z)); }
+    while (v.path.length > 1 && Math.hypot(v.x - v.path[0].i * B, v.z - v.path[0].j * B) < 9) v.path.shift();
+    const nx = v.path[0] || nearestNode(P.x, P.z); tx = nx.i * B; tz = nx.j * B;
   }
   tx = clamp(tx, LAND.x0 + 6, LAND.x1 - 6); tz = clamp(tz, LAND.z0 + 6, LAND.z1 - 6);
   aiSteer(v, tx, tz, (!player.car && d < 14) || inWater(P.x, P.z) && d < 30 ? 0 : v.K.maxV * (0.7 + 0.05 * wanted), dt);
@@ -1417,7 +1590,7 @@ function busted() {
 // ---------- missions ----------
 // A short original story: help Marisol of Sunbeam Motors stand up to a rival crew boss, Vance.
 const STORY_MARK = padCentre(GARAGE);
-const DOCKS = { x: BEACH_X + 30, z: 38 };
+const DOCKS = { x: DOCK.x + 24, z: DOCK.z + 22 };
 const HIDEOUT = corner(1, 8, 1, 1);
 const COAST_ROUTE = [[8, 3], [8, 1], [6, 1], [4, 1], [4, 4], [4, 8], [6, 8], [8, 8], [8, 6]].map(([i, j]) => ({ x: i * B, z: j * B }));
 const STORY = [
@@ -1492,7 +1665,7 @@ const TAPES = (() => {
   const r = rng(4242), out = [];
   while (out.length < 12) {
     const p = corner(Math.floor(r() * 9), Math.floor(r() * 11), r() < 0.5 ? -1 : 1, r() < 0.5 ? -1 : 1);
-    if (p.x > 0 && p.z > 0 && p.x < CITY_W && p.z < CITY_H && !out.some((q) => dist(p, q) < 60)) out.push({ ...p, id: out.length });
+    if (!inWater(p.x, p.z) && !out.some((q) => dist(p, q) < 60)) out.push({ ...p, id: out.length });
   }
   return out;
 })();
@@ -1539,9 +1712,9 @@ function updateMissions(dt) {
         for (let k = 0; k < 40; k++) { dest = corner(1 + Math.floor(Math.random() * 7), 1 + Math.floor(Math.random() * 9), Math.random() < 0.5 ? -1 : 1, Math.random() < 0.5 ? -1 : 1); if (dist(dest, j) > 170) break; }
         side = { type: "delivery", name: j.name, dest, t: dist(dest, j) / 14 + 12 };
       } else {
-        const cps = []; let i = clamp(Math.round(P.x / B), 0, NMI), jj = clamp(Math.round(P.z / B), 0, NMJ), pdx = 0, pdz = 0, total = 0, prev = { x: P.x, z: P.z };
+        const n0 = nearestNode(P.x, P.z), cps = []; let i = n0.i, jj = n0.j, pdx = 0, pdz = 0, total = 0, prev = { x: P.x, z: P.z };
         for (let n = 0; n < 8; n++) {
-          const [dx, dz] = pick(dirsFrom(i, jj).filter(([a, b]) => !(a === -pdx && b === -pdz)));
+          const opts = dirsFrom(i, jj).filter(([a, b]) => !(a === -pdx && b === -pdz)), [dx, dz] = opts.length ? pick(opts) : [-pdx, -pdz];
           i += dx; jj += dz; pdx = dx; pdz = dz;
           const cp = { x: i * B, z: jj * B }; total += dist(prev, cp); prev = cp; cps.push(cp);
         }
@@ -2430,7 +2603,7 @@ function drawHud() {
   const heading = player.car ? player.car.a : player.a;
   hx.rotate(-heading - Math.PI / 2);
   hx.scale(zoom, zoom);
-  hx.drawImage(groundCanvas, (LAND.x0 - P.x), (LAND.z0 - P.z), GW, GH);
+  hx.drawImage(mapCanvas, (LAND.x0 - P.x), (LAND.z0 - P.z), GW, GH);
   for (const col of blocks) for (const b of col) for (const s of b.buildings) {
     if (Math.abs(s.x - P.x) > 140 || Math.abs(s.z - P.z) > 140) continue;
     hx.fillStyle = s.trim || "#6e6880"; hx.fillRect(s.x - P.x, s.z - P.z, s.w, s.d);
@@ -2577,7 +2750,7 @@ function mapClick(e) {
 function drawBigMap() {
   hx.fillStyle = "rgba(4,10,30,0.88)"; hx.fillRect(0, 0, HUD_W, HUD_H);
   hx.fillStyle = "#1677a8"; rr(MAPBOX.x - 14, MAPBOX.y - 14, MAPBOX.w + 28, MAPBOX.h + 28, 12); hx.fill();
-  hx.drawImage(groundCanvas, MAPBOX.x, MAPBOX.y, MAPBOX.w, MAPBOX.h);
+  hx.drawImage(mapCanvas, MAPBOX.x, MAPBOX.y, MAPBOX.w, MAPBOX.h);
   for (const col of blocks) for (const b of col) for (const s of b.buildings) {
     const [x, y] = mapXY({ x: s.x, z: s.z });
     hx.fillStyle = s.trim || "#8a8398"; hx.fillRect(x, y, s.w * MAPBOX.s, s.d * MAPBOX.s);
