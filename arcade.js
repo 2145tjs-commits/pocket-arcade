@@ -89,6 +89,15 @@ function select(i) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  // a few soap bubbles drifting up behind everything
+  const bub = document.createElement('div'); bub.className = 'bubbles';
+  const nB = document.body.classList.contains('popup') ? 5 : 14;
+  for (let k = 0; k < nB; k++) {
+    const i = document.createElement('i'), sz = 14 + Math.random() * 52;
+    i.style.cssText = `left:${Math.random() * 100}%;width:${sz}px;height:${sz}px;animation-duration:${14 + Math.random() * 18}s;animation-delay:${-Math.random() * 30}s;--dx:${(Math.random() - 0.5) * 160}px`;
+    bub.appendChild(i);
+  }
+  document.body.prepend(bub);
   render(document.getElementById('grid'));
   const recent = [...GAMES].sort((a, b) => (stats[b.id]?.last || 0) - (stats[a.id]?.last || 0))[0];
   select(stats[recent.id] ? GAMES.indexOf(recent) : 0);
@@ -105,7 +114,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '5.7'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '5.8'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

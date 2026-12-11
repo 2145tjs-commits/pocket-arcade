@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v5.8 (2026-12-10)
+- Frutiger Aero menu: sky, glass panels, bubbles and glossy aqua buttons.
+
 v5.7 (2026-12-10)
 - Cleaner arcade menu: a plain game list with a details panel, no neon or blinking.
 

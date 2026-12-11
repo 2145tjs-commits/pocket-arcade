@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Pocket Arcade v5.7",
-  "version": "5.7",
+  "name": "Pocket Arcade v5.8",
+  "version": "5.8",
   "description": "Seven original games in one extension: Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Lost Levels and Neon Bay Nights.",
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Pocket Arcade v5.7",
+    "default_title": "Pocket Arcade v5.8",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
