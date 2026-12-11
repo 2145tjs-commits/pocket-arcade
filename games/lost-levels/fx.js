@@ -1,0 +1,185 @@
+// Extra looks for Lost Levels: a final pass that smooths jagged edges, sharpens and color grades each level,
+// soft light beams under the ceiling lights, dust floating in the air, and a flashlight beam pattern.
+import * as THREE from './vendor/three.module.js';
+
+/* ---------- the final pass: FXAA, then a light sharpen, then the level's color grade ---------- */
+export const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null }, texel: { value: new THREE.Vector2(1 / 1024, 1 / 768) }, aa: { value: 1 }, sharp: { value: 0.25 },
+    lift: { value: new THREE.Vector3() }, gamma: { value: new THREE.Vector3(1, 1, 1) }, gain: { value: new THREE.Vector3(1, 1, 1) },
+    shadowTint: { value: new THREE.Vector3() }, highTint: { value: new THREE.Vector3() }, sat: { value: 1 }, contrast: { value: 1 },
+  },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 texel; uniform float aa, sharp, sat, contrast;
+    uniform vec3 lift, gamma, gain, shadowTint, highTint; varying vec2 vUv;
+    float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+    vec3 fxaa(vec2 uv){
+      vec3 nw = texture2D(tDiffuse, uv + vec2(-1.0, -1.0) * texel).rgb, ne = texture2D(tDiffuse, uv + vec2(1.0, -1.0) * texel).rgb;
+      vec3 sw = texture2D(tDiffuse, uv + vec2(-1.0, 1.0) * texel).rgb, se = texture2D(tDiffuse, uv + vec2(1.0, 1.0) * texel).rgb;
+      vec3 m = texture2D(tDiffuse, uv).rgb;
+      float lnw = lum(nw), lne = lum(ne), lsw = lum(sw), lse = lum(se), lm = lum(m);
+      float lmin = min(lm, min(min(lnw, lne), min(lsw, lse))), lmax = max(lm, max(max(lnw, lne), max(lsw, lse)));
+      vec2 dir = vec2(-((lnw + lne) - (lsw + lse)), ((lnw + lsw) - (lne + lse)));
+      float red = max((lnw + lne + lsw + lse) * 0.03125, 0.0078125);
+      dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + red), -8.0, 8.0) * texel;
+      vec3 a = 0.5 * (texture2D(tDiffuse, uv - dir * 0.1667).rgb + texture2D(tDiffuse, uv + dir * 0.1667).rgb);
+      vec3 b = a * 0.5 + 0.25 * (texture2D(tDiffuse, uv - dir * 0.5).rgb + texture2D(tDiffuse, uv + dir * 0.5).rgb);
+      float lb = lum(b);
+      return (lb < lmin || lb > lmax) ? a : b;
+    }
+    void main(){
+      vec3 col = aa > 0.5 ? fxaa(vUv) : texture2D(tDiffuse, vUv).rgb;
+      if (sharp > 0.0) { // unsharp mask from the four neighbours
+        vec3 blur = 0.25 * (texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb
+                          + texture2D(tDiffuse, vUv + vec2(0.0, texel.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, texel.y)).rgb);
+        col += (col - blur) * sharp;
+      }
+      col = max(col, 0.0);
+      col = pow(col, 1.0 / gamma) * gain + lift * (1.0 - col);
+      float l = lum(col);
+      col += shadowTint * (1.0 - smoothstep(0.0, 0.45, l)) + highTint * smoothstep(0.45, 1.0, l);
+      col = mix(vec3(l), col, sat);
+      col = (col - 0.5) * contrast + 0.5;
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }`,
+};
+// one look per level
+const GRADES = [
+  { lift: [0.012, 0.012, 0.0], gamma: [1.0, 1.0, 0.96], gain: [1.02, 1.0, 0.94], shadowTint: [-0.004, 0.006, -0.01], highTint: [0.015, 0.01, -0.02], sat: 0.92, contrast: 1.08 }, // Level 0: sickly, warm yellow
+  { lift: [0.0, 0.008, 0.014], gamma: [0.98, 1.0, 1.03], gain: [0.96, 1.0, 1.04], shadowTint: [-0.008, 0.004, 0.014], highTint: [0.0, 0.004, 0.01], sat: 0.82, contrast: 1.12 }, // Level 1: cold concrete
+  { lift: [0.01, 0.004, 0.0], gamma: [1.02, 0.98, 0.94], gain: [1.05, 0.98, 0.9], shadowTint: [-0.01, 0.0, 0.012], highTint: [0.02, 0.008, -0.015], sat: 1.0, contrast: 1.14 }, // Level 2: rust with teal shadows
+  { lift: [0.004, 0.012, 0.016], gamma: [1.0, 1.0, 1.02], gain: [0.98, 1.0, 1.02], shadowTint: [-0.006, 0.006, 0.012], highTint: [0.0, 0.006, 0.01], sat: 1.04, contrast: 1.06 }, // Level 3: clean chlorine blue
+];
+export function setGrade(pass, lv) {
+  const g = GRADES[lv] || GRADES[0], u = pass.uniforms;
+  for (const k of ['lift', 'gamma', 'gain', 'shadowTint', 'highTint']) u[k].value.set(...g[k]);
+  u.sat.value = g.sat; u.contrast.value = g.contrast;
+}
+
+/* ---------- soft beams of light under the ceiling lights ---------- */
+const beamGeoCache = new Map();
+export function beamGeometry(rTop, rBot, h, flat) {
+  const key = [rTop, rBot, h, flat].join(','); let g = beamGeoCache.get(key); if (g) return g;
+  g = new THREE.CylinderGeometry(rTop, rBot, h, 24, 1, true);
+  if (flat) g.scale(1, 1, flat); // stretched for long strip lights
+  g.translate(0, -h / 2, 0);
+  beamGeoCache.set(key, g); return g;
+}
+export function beamMaterial(color, strength) {
+  return new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(color) }, level: { value: 1 }, strength: { value: strength }, fogDist: { value: 30 } },
+    vertexShader: `varying float vH; varying vec3 vN; varying vec3 vV; varying float vD;
+      void main(){ vH = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 color; uniform float level, strength, fogDist; varying float vH; varying vec3 vN; varying vec3 vV; varying float vD;
+      void main(){
+        float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);      // fades at the silhouette, so there are no hard edges
+        float fall = vH * vH;                                               // brightest at the lamp, gone by the floor
+        float near = smoothstep(0.4, 2.2, vD), far = 1.0 - smoothstep(fogDist * 0.5, fogDist, vD); // no beam in your face, none through the fog
+        gl_FragColor = vec4(color * edge * fall * near * far * strength * level, 1.0);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false,
+  });
+}
+
+/* ---------- dust floating around you ---------- */
+export function createDust(scene, count = 700, box = 16) {
+  const pos = new Float32Array(count * 3), seed = new Float32Array(count);
+  for (let k = 0; k < count; k++) { pos[k * 3] = Math.random() * box; pos[k * 3 + 1] = Math.random() * box; pos[k * 3 + 2] = Math.random() * box; seed[k] = Math.random(); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+  const m = new THREE.ShaderMaterial({
+    uniforms: { cam: { value: new THREE.Vector3() }, time: { value: 0 }, box: { value: box }, color: { value: new THREE.Color(0xfff1c8) }, amount: { value: 0.5 }, px: { value: 1 }, ceil: { value: 3 }, floorY: { value: 0 } },
+    vertexShader: `attribute float seed; uniform vec3 cam; uniform float time, box, px, ceil, floorY; varying float vA;
+      void main(){
+        vec3 p = position + vec3(sin(time * 0.13 + seed * 40.0), sin(time * 0.07 + seed * 17.0) - time * 0.03, cos(time * 0.11 + seed * 23.0)) * 0.6;
+        p = cam + mod(p - cam + box * 0.5, box) - box * 0.5;                // the box of dust follows you around
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        float d = -mv.z;
+        vA = smoothstep(0.25, 1.2, d) * (1.0 - smoothstep(box * 0.25, box * 0.5, d)) * (0.5 + 0.5 * sin(time * (0.6 + seed) + seed * 50.0));
+        vA *= step(floorY, p.y) * step(p.y, ceil);                         // only in the room, not inside the floor or ceiling
+        gl_PointSize = px * (2.0 + seed * 3.0) * 6.0 / max(d, 0.3);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `uniform vec3 color; uniform float amount; varying float vA;
+      void main(){ vec2 c = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.0, length(c)); gl_FragColor = vec4(color * a * vA * amount, 1.0); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false,
+  });
+  const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 5; scene.add(pts);
+  return { points: pts, material: m };
+}
+
+/* ---------- the flashlight's beam pattern: a hot centre, a bright ring and a soft spill ---------- */
+export function flashlightCookie() {
+  const s = 256, c = document.createElement('canvas'); c.width = c.height = s;
+  const g = c.getContext('2d'), id = g.createImageData(s, s);
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+    const dx = (x - s / 2) / (s / 2), dy = (y - s / 2) / (s / 2), r = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+    let v = 0.35 * Math.max(0, 1 - r) ** 0.6;                         // spill
+    v += 0.9 * Math.exp(-((r - 0.0) ** 2) / 0.035);                    // hot centre
+    v += 0.35 * Math.exp(-((r - 0.33) ** 2) / 0.002);                  // reflector ring
+    v += 0.12 * Math.exp(-((r - 0.62) ** 2) / 0.006);                  // faint outer ring
+    v *= 0.94 + 0.06 * Math.sin(a * 7 + r * 20);                       // the reflector is not quite perfect
+    v *= 1 - Math.min(1, Math.max(0, (r - 0.85) / 0.15));
+    const o = (y * s + x) * 4, k = Math.min(255, v * 255);
+    id.data[o] = k; id.data[o + 1] = k * 0.97; id.data[o + 2] = k * 0.9; id.data[o + 3] = 255;
+  }
+  g.putImageData(id, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+/* ---------- ambient occlusion from the depth buffer: corners, where walls meet the floor, under pipes, around bodies ---------- */
+export const AOShader = {
+  uniforms: {
+    tDiffuse: { value: null }, tDepth: { value: null }, proj: { value: new THREE.Matrix4() }, projInv: { value: new THREE.Matrix4() },
+    radius: { value: 0.55 }, strength: { value: 1.1 }, maxDist: { value: 22 }, time: { value: 0 }, bounce: { value: 0.6 }, giRadius: { value: 1.6 },
+  },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse, tDepth; uniform mat4 proj, projInv; uniform float radius, strength, maxDist, time, bounce, giRadius; varying vec2 vUv;
+    vec3 viewPos(vec2 uv){ float d = texture2D(tDepth, uv).x; vec4 v = projInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+    void main(){
+      vec4 col = texture2D(tDiffuse, vUv);
+      float d = texture2D(tDepth, vUv).x;
+      if (d >= 0.9999) { gl_FragColor = col; return; }
+      vec3 P = viewPos(vUv);
+      float dist = -P.z;
+      if (dist > maxDist) { gl_FragColor = col; return; }
+      vec3 N = normalize(cross(dFdx(P), dFdy(P)));
+      vec3 up = abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+      vec3 T = normalize(cross(up, N)), Bt = cross(N, T);
+      float rot = hash(gl_FragCoord.xy) * 6.2832, occ = 0.0;
+      const int S = 12;
+      for (int i = 0; i < S; i++) {
+        float fi = (float(i) + 0.5) / float(S);
+        float a = float(i) * 2.39996 + rot, rr = sqrt(fi), z = sqrt(1.0 - fi);
+        vec3 h = vec3(cos(a) * rr, sin(a) * rr, z);                     // a point in the hemisphere above the surface
+        float scale = mix(0.15, 1.0, fi * fi);
+        vec3 Sv = P + (T * h.x + Bt * h.y + N * h.z) * radius * scale;
+        vec4 q = proj * vec4(Sv, 1.0); vec2 suv = q.xy / q.w * 0.5 + 0.5;
+        if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
+        float sz = viewPos(suv).z;
+        float range = smoothstep(0.0, 1.0, radius / max(abs(P.z - sz), 1e-4));
+        occ += (sz >= Sv.z + 0.02 ? 1.0 : 0.0) * range;
+      }
+      // light bounce: nearby lit surfaces facing this point spill their color onto it (a screen-space take on global illumination)
+      vec3 gi = vec3(0.0); float gw = 0.0;
+      for (int i = 0; i < 8; i++) {
+        float fi = (float(i) + 0.5) / 8.0, a = float(i) * 2.39996 + rot * 1.7, rr = sqrt(fi), z = sqrt(1.0 - fi);
+        vec3 h = vec3(cos(a) * rr, sin(a) * rr, z);
+        vec3 Sv = P + (T * h.x + Bt * h.y + N * h.z) * giRadius * mix(0.3, 1.0, fi);
+        vec4 q = proj * vec4(Sv, 1.0); vec2 suv = q.xy / q.w * 0.5 + 0.5;
+        if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
+        vec3 Q = viewPos(suv), L = Q - P; float ld = length(L);
+        if (ld < 0.05 || ld > giRadius * 1.5) continue;
+        vec3 Ld = L / ld;
+        vec3 Nq = normalize(cross(dFdx(Q), dFdy(Q)));
+        float w = max(dot(N, Ld), 0.0) * max(dot(Nq, -Ld), 0.25) / (1.0 + ld * ld * 0.6);
+        gi += texture2D(tDiffuse, suv).rgb * w; gw += 1.0;
+      }
+      if (gw > 0.0) gi /= gw;
+      float ao = 1.0 - (occ / float(S)) * strength;
+      ao = mix(1.0, clamp(ao, 0.0, 1.0), 1.0 - smoothstep(maxDist * 0.6, maxDist, dist));
+      float fadeGI = 1.0 - smoothstep(maxDist * 0.6, maxDist, dist);
+      gl_FragColor = vec4(col.rgb * ao + gi * bounce * fadeGI * (0.4 + 0.6 * ao), col.a);
+    }`,
+};

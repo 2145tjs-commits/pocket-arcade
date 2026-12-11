@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v5.9 (2026-12-10)
+- Lost Levels 3.6: new lighting (light bouncing off walls, shaded corners), flashlight shadows and beam, light beams under lamps, dust, color grading, smoother edges. You now wear a hazmat suit: see your body when you look down, and other players appear in suits online. The heavy effects are on the High graphics setting.
+
 v5.8 (2026-12-10)
 - Frutiger Aero menu: sky, glass panels, bubbles and glossy aqua buttons.
 

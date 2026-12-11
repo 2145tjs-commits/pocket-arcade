@@ -9,10 +9,13 @@ import { UnrealBloomPass } from './vendor/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { createWater } from './water.js';
+import { GradeShader, setGrade, beamGeometry, beamMaterial, createDust, flashlightCookie, AOShader } from './fx.js';
 // Level 1's monster: a loaded model, all black
 import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
 const monstrGeo = await new GLTFLoader().loadAsync('models/monstr_black.glb').then((gl) => gl.scene).catch((e) => { console.warn('monster model failed to load', e); return null; }); // the rigged scene
 // Level 3's swimmer: Emery's Bloop model (rigged; bent in code to swim)
+import { buildHazmat, poseHazmat, handPos, setSuitAmbient } from './hazmat.js';
+const hazmatScene = await new GLTFLoader().loadAsync('models/hazmat.glb').then((gl) => gl.scene).catch((err) => { console.warn('hazmat model failed to load', err); return null; }); // the player model
 const bloopScene = await new GLTFLoader().loadAsync('models/bloop.glb').then((gl) => gl.scene).catch((err) => { console.warn('Bloop model failed to load', err); return null; });
 
 const $ = (id) => document.getElementById(id);
@@ -48,6 +51,16 @@ const camera = new THREE.PerspectiveCamera(save.fov, 1, 0.05, 320);
 scene.add(camera);
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
+// ambient occlusion reads the depth the scene was drawn with
+for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.depthTexture = new THREE.DepthTexture(); rt.depthTexture.type = THREE.UnsignedIntType; }
+const aoPass = new ShaderPass(AOShader);
+aoPass.render = function (rdr, writeBuffer, readBuffer) {
+  this.uniforms.tDiffuse.value = readBuffer.texture; this.uniforms.tDepth.value = readBuffer.depthTexture;
+  this.uniforms.proj.value.copy(camera.projectionMatrix); this.uniforms.projInv.value.copy(camera.projectionMatrixInverse);
+  this._fsQuad.material = this.material;
+  if (this.renderToScreen) { rdr.setRenderTarget(null); this._fsQuad.render(rdr); } else { rdr.setRenderTarget(writeBuffer); if (this.clear) rdr.clear(); this._fsQuad.render(rdr); }
+};
+composer.addPass(aoPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.35, 0.5, 0.9);
 composer.addPass(bloom);
 const FilmShader = {
@@ -72,10 +85,32 @@ const FilmShader = {
 };
 const film = new ShaderPass(FilmShader); composer.addPass(film);
 composer.addPass(new OutputPass());
+const grade = new ShaderPass(GradeShader); composer.addPass(grade); // edge smoothing, sharpening and each level's color grade
+renderer.shadowMap.type = THREE.PCFShadowMap;
+const dust = createDust(scene);
+let shadowsOn = false;
+function setShadows(on) { // only the flashlight casts real-time shadows (High), everything else is baked into the level
+  if (on === shadowsOn) return; shadowsOn = on;
+  renderer.shadowMap.enabled = on; flashlight.castShadow = on; flashlight.map = on ? (flashlight.map || flashlightCookie()) : null;
+  scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
+}
+let shadowSweepT = 0;
+function shadowSweep() { // monsters and props join the shadow pass as they appear
+  scene.traverse((o) => {
+    if (!o.isMesh || o.userData.noShadow) return;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (!m || m.transparent || m.isMeshBasicMaterial || m.isShaderMaterial) return;
+    o.receiveShadow = true; if (!o.userData.floorLike) o.castShadow = true;
+  });
+}
 function applyQuality() {
   const q = save.quality; // 0 low, 1 medium, 2 high
   renderer.setPixelRatio(q === 0 ? 0.7 : q === 1 ? 1 : Math.min(devicePixelRatio, 1.6));
   bloom.enabled = q > 0;
+  grade.uniforms.aa.value = q > 0 ? 1 : 0; grade.uniforms.sharp.value = q === 0 ? 0.35 : q === 1 ? 0.22 : 0.15;
+  dust.points.visible = q > 0;
+  setShadows(q >= 2);
+  aoPass.enabled = q >= 2;
   resize();
 }
 function resize() {
@@ -83,6 +118,7 @@ function resize() {
   renderer.setSize(w, h, false); composer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   hud.width = w; hud.height = h;
+  const pr = renderer.getPixelRatio(); grade.uniforms.texel.value.set(1 / (w * pr), 1 / (h * pr)); dust.material.uniforms.px.value = pr * h / 900;
 }
 addEventListener('resize', resize);
 
@@ -512,6 +548,8 @@ function makeBaker(i0, j0) {
 const N = 8; // cells per chunk side
 const chunks = new Map();
 let worldGroup = new THREE.Group(); scene.add(worldGroup);
+// light beam size per level: top radius, bottom radius, height, squash (strip lights are long and thin)
+const BEAM = [{ rt: 0.45, rb: 1.5, h: 2.5, flat: 0.6, s: 0.07 }, { rt: 1.0, rb: 2.2, h: 3.4, flat: 0.32, s: 0.09 }, { rt: 0.09, rb: 0.9, h: 1.35, flat: 1, s: 0.1 }, { rt: 1.6, rb: 2.6, h: 7, flat: 0.55, s: 0.035 }];
 let lightList = [], itemList = [], picked = new Set(), exitObj = null;
 function buildChunk(cx, cz) {
   const cs = L.cs, wh = L.wh, t = LV === 2 ? 0.16 : 0.11, ts = LV === 1 ? 4 : LV === 2 ? 2 : LV === 3 ? 1.6 : 1.4;
@@ -643,16 +681,23 @@ function buildChunk(cx, cz) {
   });
   const baker = makeBaker(i0, j0);
   for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow']) if (B[k].p.length) B[k].bake(baker);
-  const add = (b, m) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); grp.add(mesh); return mesh; } return null; };
-  add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]); add(B.wall, MAT[L.wall]);
-  add(B.trim, MAT.trim);
-  add(B.pipe, MAT.pipe); add(B.arrow, MAT.arrow); add(B.water, MAT.water); add(B.deep, MAT.deep);
+  const add = (b, m, cast) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = !!cast; mesh.userData.floorLike = !cast; grp.add(mesh); return mesh; } return null; };
+  add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]); add(B.wall, MAT[L.wall], true);
+  add(B.trim, MAT.trim, true);
+  add(B.pipe, MAT.pipe, true); add(B.arrow, MAT.arrow); add(B.water, MAT.water); add(B.deep, MAT.deep);
   const lightMesh = add(B.light, MAT.light);
   for (const w of words) grp.add(w);
   for (const it of items) grp.add(it.mesh);
   if (exitCell.i >= i0 && exitCell.i < i0 + N && exitCell.j >= j0 && exitCell.j < j0 + N) grp.add(buildExit());
   worldGroup.add(grp);
-  for (const l of lights) l.mesh = lightMesh;
+  for (const l of lights) {
+    l.mesh = lightMesh;
+    if (save.quality > 0) { // a soft beam of light under each lamp
+      const bm = beamMaterial(L.light, BEAM[LV].s), bd = BEAM[LV];
+      const beam = new THREE.Mesh(beamGeometry(bd.rt, bd.rb, bd.h, bd.flat), bm); beam.position.set(l.x, l.y + 0.08, l.z); beam.renderOrder = 4; beam.userData.noShadow = true;
+      bm.uniforms.level.value = l.level; bm.uniforms.fogDist.value = Math.min(45, 1.6 / L.fogD); l.beam = beam; grp.add(beam);
+    }
+  }
   return { grp, lights, items };
 }
 function disposeChunk(c) { worldGroup.remove(c.grp); c.grp.traverse((o) => { if (o.geometry && o !== exitObj) o.geometry.dispose(); if (o.material && o.material.map === undefined && o.material.dispose) { /* shared */ } }); }
@@ -1535,7 +1580,9 @@ const lerpAngle = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - M
 /* ================= player ================= */
 const player = { x: 0, z: 0, y: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, stamina: 100, mind: 100, battery: 100, light: false, crouch: false, h: 0.95, bobT: 0, stepT: 0, dead: false };
 const flashlight = new THREE.SpotLight(0xfff2d8, 0, 32, 0.45, 0.45, 1.1);
-flashlight.position.set(0.15, -0.12, 0); camera.add(flashlight); camera.add(flashlight.target); flashlight.target.position.set(0.1, -0.15, -1);
+flashlight.position.set(0.12, -0.14, -0.5); flashlight.shadow.mapSize.set(1024, 1024); flashlight.shadow.bias = -0.0004; flashlight.shadow.normalBias = 0.03; flashlight.shadow.camera.near = 0.1; flashlight.shadow.camera.far = 32; camera.add(flashlight); camera.add(flashlight.target); flashlight.target.position.set(0.1, -0.15, -1);
+let myBody = null; const BODY_YAW = 0; const suitAmbient = new THREE.Color(1, 1, 1), _sa = new THREE.Color(), SUIT_AMB = [0.32, 0.2, 0.18, 0.26];
+if (hazmatScene) { myBody = buildHazmat(hazmatScene, { local: true }); myBody.visible = false; scene.add(myBody); }
 const lightPool = [];
 for (let k = 0; k < 10; k++) { const pl = new THREE.PointLight(0xfff1c8, 0, 10, 1.6); scene.add(pl); lightPool.push(pl); }
 let hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 0.5), ambient = new THREE.AmbientLight(0xffffff, 0.1);
@@ -1594,6 +1641,18 @@ function updatePlayer(dt) {
   camera.position.set(p.x + rx * sway, p.y + p.h + bob, p.z + rz * sway);
   camera.rotation.set(p.pitch, p.yaw, sway * 0.4, 'YXZ');
   if (window.__camHold) { const h = window.__camHold; camera.position.set(h.x, h.y, h.z); camera.rotation.set(h.pitch, h.yaw, 0, 'YXZ'); }
+  // your own body under you: look down to see your suit, legs walking and the hand holding the light
+  if (myBody) {
+    myBody.visible = !mon && !p.dead && !window.__camHold;
+    if (myBody.visible) {
+      const back = window.__bodyBack ?? 0.07; // a hair behind the eyes, so looking down shows your chest and feet
+      myBody.position.set(p.x + Math.sin(p.yaw) * back, p.y, p.z + Math.cos(p.yaw) * back);
+      myBody.rotation.y = p.yaw + BODY_YAW;
+      myBody.userData.walk = (myBody.userData.walk || 0) + moving * dt * 2.1;
+      myBody.userData.amp = lerp(myBody.userData.amp || 0, Math.min(1, moving / 4), 1 - Math.exp(-8 * dt));
+      poseHazmat(myBody, { phase: myBody.userData.walk, amp: myBody.userData.amp, crouch: smooth((0.95 - p.h) / 0.37), light: p.light, pitch: p.pitch * 0.6, t: levelTime });
+    }
+  }
   const targetFov = save.fov + (wantSprint && moving > 4 ? 6 : 0);
   camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-6 * dt)); camera.updateProjectionMatrix();
   // flashlight battery
@@ -1734,6 +1793,9 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null) {
   MAT.trim.color.set(L.trim);
   MAT.light.color.setRGB(LV === 2 ? 2.1 : 2.1, LV === 2 ? 0.95 : 2.0, LV === 2 ? 0.4 : 1.75); // level 2's bulbs hang right over your head, so they glow less
   bloom.strength = LV === 3 ? 0.22 : LV === 2 ? 0.5 : 0.35;
+  setGrade(grade, LV);
+  suitAmbient.set(L.hemi[0]).lerp(_sa.set(L.light), 0.5); if (myBody) setSuitAmbient(myBody, suitAmbient, SUIT_AMB[LV]);
+  dust.material.uniforms.color.value.set(L.light); dust.material.uniforms.amount.value = [0.55, 0.4, 0.7, 0.25][LV]; dust.material.uniforms.ceil.value = L.wh; dust.material.uniforms.floorY.value = LV === 3 ? -0.1 : 0;
   renderer.toneMappingExposure = LV === 3 ? 0.72 : 1.2; // the Poolrooms' white tile washed everything out
   Object.assign(player, { x: L.cs / 2, z: L.cs / 2, y: 0, vx: 0, vz: 0, yaw: Math.random() * 6.28, pitch: 0, stamina: 100, mind: keepInventory ? Math.max(player.mind, 70) : 100, light: false, dead: false });
   if (LV === 3) player.mind = Math.max(player.mind, 80);
@@ -1949,6 +2011,7 @@ function lightsUpdate(t) {
     const nearC = cd && Math.hypot(cd.x - l.x, cd.z - l.z) < 14;
     if (!l.off && (l.flicker || nearC)) { const s = Math.sin(t * 23 + l.phase) + Math.sin(t * 7.1 + l.phase * 2); lv = s > (nearC ? 0.2 : 1.3) ? 0.08 : 1; if (nearC && Math.random() < 0.02) lv = 0; }
     if (Math.abs(lv - l.level) > 0.01 && l.mesh) { const col = l.mesh.geometry.attributes.color; for (let k = l.start / 3; k < l.start / 3 + l.count; k++) col.setXYZ(k, lv, lv, lv); touched.add(col); l.level = lv; }
+    if (l.beam) l.beam.material.uniforms.level.value = lv * lv;
   }
   for (const c of touched) c.needsUpdate = true;
   lightPool.forEach((pl, k) => { const e = near[k]; if (!e) { pl.intensity = 0; return; } const l = e[1]; pl.position.set(l.x, l.y, l.z); pl.intensity = L.lightI * 0.35 * l.level; });
@@ -1958,6 +2021,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   const t = now / 1000;
   if (state === 'menu') {
+    if (myBody) myBody.visible = false;
     // drift slowly through the yellow rooms behind the title screen
     player.yaw += dt * 0.05; player.x += -Math.sin(player.yaw) * dt * 0.6; player.z += -Math.cos(player.yaw) * dt * 0.6;
     [player.x, player.z] = collide(player.x, player.z, 0.6);
@@ -2021,6 +2085,8 @@ function frame(now) {
   if (state === 'play' && levelTime < 1) { fade = 1 - levelTime; film.uniforms.fadeColor.value.set(0x000000); }
   if (state === 'play' && creature.active && creature.seen && creature.mesh && creature.mesh.userData.kind === 'hood') { const near = clamp(1 - Math.hypot(creature.x - player.x, creature.z - player.z) / 10, 0, 1); stat = Math.max(stat, near * 0.3); film.uniforms.grain.value += near * 0.12; film.uniforms.ab.value += near * 0.01; }
   film.uniforms.fade.value = fade; film.uniforms.stat.value = stat;
+  dust.material.uniforms.cam.value.copy(camera.position); dust.material.uniforms.time.value = t;
+  if (shadowsOn && (shadowSweepT -= dt) <= 0) { shadowSweepT = 1.5; shadowSweep(); }
   composer.render(dt);
   drawHUD();
 }
@@ -2082,6 +2148,13 @@ function netStatus(el, m) { const e = $$(el); if (e) e.textContent = m; }
 
 // a small survivor figure, seen by everyone else
 function buildAvatar() {
+  if (hazmatScene) {
+    const g = buildHazmat(hazmatScene); setSuitAmbient(g, suitAmbient, SUIT_AMB[LV]);
+    const torch = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfff3cf, toneMapped: false })); torch.visible = false; scene.add(torch);
+    const lamp = new THREE.SpotLight(0xfff1c8, 0, 18, 0.5, 0.5, 1.2); scene.add(lamp, lamp.target);
+    g.userData = { hazmat: true, torch, lamp, walk: 0, px: 0, pz: 0, amp: 0 };
+    return g;
+  }
   const g = new THREE.Group();
   const cloth = new THREE.MeshStandardMaterial({ color: 0x3b4152, roughness: 0.9 });
   const skinM = new THREE.MeshStandardMaterial({ color: 0xa8806a, roughness: 0.85 });
@@ -2130,11 +2203,17 @@ function drawAvatars(dt) {
       u.legs[0].rotation.x = sw * la; u.legs[1].rotation.x = -sw * la;
       u.arms[0].rotation.x = -sw * aa; u.arms[1].rotation.x = sw * aa;
     }
-    if (u.torch) { u.torch.visible = !!pl.light; u.lamp.intensity = pl.light ? 7 : 0; }
+    if (u.hazmat) {
+      u.amp = lerp(u.amp, Math.min(1, moved / Math.max(dt, 1e-3) / 2.6), 1 - Math.exp(-6 * dt));
+      poseHazmat(m, { phase: u.walk * 0.55, amp: u.amp, crouch: pl.crouch ? 1 : 0, light: !!pl.light, pitch: pl.pitch || 0, t: levelTime });
+      m.scale.setScalar(1); m.updateMatrixWorld(true);
+      u.torch.visible = !!pl.light; u.lamp.intensity = pl.light ? 14 : 0;
+      if (pl.light && handPos(m, u.torch.position)) { u.lamp.position.copy(u.torch.position); u.lamp.target.position.set(u.torch.position.x - Math.sin(pl.yaw) * 4, u.torch.position.y + Math.sin(pl.pitch || 0) * 4, u.torch.position.z - Math.cos(pl.yaw) * 4); }
+    } else if (u.torch) { u.torch.visible = !!pl.light; u.lamp.intensity = pl.light ? 7 : 0; }
     if (u.mon && m.rig) { u.amp = lerp(u.amp || 0, Math.min(1, moved / Math.max(dt, 1e-3) / 2.4), 1 - Math.exp(-6 * dt)); (u.glb ? poseMonstr : (mm, o) => poseTall(mm.rig, o))(m, { phase: u.walk, amp: u.amp, chase: u.amp > 0.75 ? 1 : 0, t: levelTime, dt }); }
   }
 }
-function clearAvatars() { for (const pl of NET.players.values()) if (pl.mesh) { scene.remove(pl.mesh); pl.mesh = null; } }
+function clearAvatars() { for (const pl of NET.players.values()) if (pl.mesh) { scene.remove(pl.mesh); if (pl.mesh.userData.torch) scene.remove(pl.mesh.userData.torch, pl.mesh.userData.lamp, pl.mesh.userData.lamp.target); pl.mesh = null; } }
 
 function rosterText() {
   const out = [];
@@ -2360,7 +2439,7 @@ function leaveOnline() {
   $$('reQuit').onclick = leaveOnline;
 }
 
-window.__bk = { water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
+window.__bk = { get myBody() { return myBody; }, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
 
 // stir the Poolrooms water: a wake behind you as you wade, a big splash when you drop in, and drips from the ceiling far above
 function stirWater(dt) {
