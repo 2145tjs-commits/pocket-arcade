@@ -6,6 +6,8 @@ import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
 const bk = (n) => n.replace(/[^A-Za-z0-9_]/g, '');
 const B = (n) => 'mixamorig' + n;
 const HOLD_X = 1, CURL = 1, THUMB = 1;
+const JUMP_FROM = 0.6, JUMP_RATE = 1.3; // seconds into the Jumping clip where the feet leave the floor, and how fast to play through the air
+const lerp1 = (a, b, t) => a + (b - a) * t;
 export const SUIT_H = 1.08; // the game's scale: eyes at 0.95
 
 export function buildHazmat(src, { local = false } = {}) {
@@ -78,7 +80,7 @@ function ensureMixer(m) {
   if (m.mixer || !CLIPS || !CLIPS.walk) return m.mixer;
   m.mixer = new THREE.AnimationMixer(m.rig.root);
   m.acts = {};
-  for (const k of ['idle', 'walk', 'run', 'cidle', 'cwalk']) if (CLIPS[k]) { const a = m.mixer.clipAction(CLIPS[k]); a.play(); a.setEffectiveWeight(k === 'idle' ? 1 : 0); m.acts[k] = a; }
+  for (const k of ['idle', 'walk', 'run', 'cidle', 'cwalk', 'jump']) if (CLIPS[k]) { const a = m.mixer.clipAction(CLIPS[k]); a.play(); a.setEffectiveWeight(k === 'idle' ? 1 : 0); m.acts[k] = a; }
   return m.mixer;
 }
 export function poseHazmat(m, o) {
@@ -178,6 +180,14 @@ function animatedPose(m, o) {
   if (A.cidle) A.cidle.setEffectiveWeight(c * (1 - cMove));
   if (A.cwalk) { A.cwalk.setEffectiveWeight(c * cMove); A.cwalk.timeScale = 0.8 + cMove * 0.5; }
   R.pivot.position.y = -SUIT_H * (0.31 * c * (1 - cMove) + 0.04 * c * cMove); // the crouch clips lower the hips, which the game handles here
+  // jump: the airborne part of the Jumping clip, squeezed to fit the short hop, faded in over the other moves
+  if (A.jump) {
+    const j = o.jumpT ?? -1;
+    m.jumpW = lerp1(m.jumpW || 0, j >= 0 ? 1 : 0, 1 - Math.exp(-14 * dt));
+    if (j >= 0) { A.jump.paused = true; A.jump.time = Math.min(A.jump.getClip().duration, JUMP_FROM + j * JUMP_RATE); }
+    A.jump.setEffectiveWeight(m.jumpW);
+    for (const k of ['idle', 'walk', 'run', 'cidle', 'cwalk']) if (A[k]) A[k].setEffectiveWeight(A[k].getEffectiveWeight() * (1 - m.jumpW));
+  }
   m.mixer.update(dt);
   // look up and down with the head and chest, on top of the animation
   const look = o.pitch || 0;

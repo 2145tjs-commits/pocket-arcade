@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v6.3 (2026-12-10)
+- Lost Levels 4.0: jump with Space, using the Mixamo jumping animation. Landing makes a little noise.
+
 v6.2 (2026-12-10)
 - Lost Levels 3.9: the hazmat suit now moves with real Mixamo animations (idle, walk, run, crouch idle, crouch walk) that blend smoothly with your speed, for you and other players online.
 

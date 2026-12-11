@@ -18,8 +18,8 @@ import { buildHazmat, poseHazmat, handPos, setSuitAmbient, setBodyMode, makeArmO
 const hazmatScene = await new GLTFLoader().loadAsync('models/hazmat.glb').then((gl) => gl.scene).catch((err) => { console.warn('hazmat model failed to load', err); return null; }); // the player model
 { // Mixamo animations for the suit
   const ld = (f) => new GLTFLoader().loadAsync('models/' + f).then((g) => ({ clip: g.animations[0], scene: g.scene })).catch(() => null);
-  const [idle, walk, run, cidle, cwalk] = await Promise.all([ld('anim_idle.glb'), ld('anim_walk.glb'), ld('anim_run.glb'), ld('anim_cidle.glb'), ld('anim_cwalk.glb')]);
-  if (hazmatScene) setSuitClips({ idle, walk, run, cidle, cwalk }, hazmatScene);
+  const [idle, walk, run, cidle, cwalk, jump] = await Promise.all([ld('anim_idle.glb'), ld('anim_walk.glb'), ld('anim_run.glb'), ld('anim_cidle.glb'), ld('anim_cwalk.glb'), ld('anim_jump.glb')]);
+  if (hazmatScene) setSuitClips({ idle, walk, run, cidle, cwalk, jump }, hazmatScene);
 }
 const flashScene = await new GLTFLoader().loadAsync('models/flashlight.glb').then((gl) => gl.scene).catch((err) => { console.warn('flashlight model failed to load', err); return null; });
 const bloopScene = await new GLTFLoader().loadAsync('models/bloop.glb').then((gl) => gl.scene).catch((err) => { console.warn('Bloop model failed to load', err); return null; });
@@ -1718,20 +1718,26 @@ function updatePlayer(dt) {
   p.noiseShow = lerp(p.noiseShow || 0, p.noise, 1 - Math.exp(-6 * dt));
   if (wantSprint && moving > 3) p.stamina = Math.max(0, p.stamina - 20 * dt); else p.stamina = Math.min(100, p.stamina + (moving < 0.5 ? 18 : 11) * dt);
   if (!DEV.on) p.y = lerp(p.y, floorAt(p.x, p.z), 1 - Math.exp(-8 * dt));
+  // jumping (Space): a short hop; landing makes a little noise
+  if (!DEV.on) {
+    if (keys.has('Space') && !p.jumping && !mon && !p.crouch && !inWater && (p.jumpCd || 0) <= 0) { p.jumping = true; p.jv = 2.3; p.jumpT = 0; p.stamina = Math.max(0, p.stamina - 8); }
+    p.jumpCd = Math.max(0, (p.jumpCd || 0) - dt);
+    if (p.jumping) { p.jumpT += dt; p.jv -= 11 * dt; p.jy = (p.jy || 0) + p.jv * dt; if (p.jy <= 0) { p.jy = 0; p.jumping = false; p.jumpCd = 0.25; sfxStep(L.surface, true, false); p.noise = Math.max(p.noise, 12); } }
+  } else p.jy = 0;
   p.h = lerp(p.h, mon ? 2.3 : p.crouch ? 0.58 : 0.95, 1 - Math.exp(-10 * dt));
   // head bob and footsteps
   p.bobT += moving * dt * (wantSprint ? 2.6 : 2.2);
   p.stepT += moving * dt;
   if (!DEV.on && p.stepT > (wantSprint ? 0.62 : 0.5)) { p.stepT = 0; sfxStep(inWater ? 'water' : L.surface, wantSprint, p.crouch); if (inWater && LV === 3) { const fx = -Math.sin(p.yaw) * 0.35, fz = -Math.cos(p.yaw) * 0.35; water.splash(p.x + fx, -0.15, p.z + fz, wantSprint ? 60 : 30, wantSprint ? 2.4 : 1.7); water.ripple(p.x + fx, p.z + fz, wantSprint ? 0.07 : 0.045, 0.6); } }
   const bob = save.bob && !DEV.on ? Math.sin(p.bobT * 2) * 0.02 * Math.min(1, moving / 3) : 0, sway = save.bob && !DEV.on ? Math.cos(p.bobT) * 0.02 * Math.min(1, moving / 3) : 0;
-  camera.position.set(p.x + rx * sway, p.y + p.h + bob, p.z + rz * sway);
+  camera.position.set(p.x + rx * sway, p.y + (p.jy || 0) + p.h + bob, p.z + rz * sway);
   camera.rotation.set(p.pitch, p.yaw, sway * 0.4, 'YXZ');
   if (window.__camHold) { const h = window.__camHold; camera.position.set(h.x, h.y, h.z); camera.rotation.set(h.pitch, h.yaw, 0, 'YXZ'); }
   // third person: pull the camera back over the right shoulder, stopping short of walls and the ceiling
   const third = save.third && !mon && !p.dead && !window.__camHold && state === 'play';
   if (third) {
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rxs = Math.cos(p.yaw), rzs = -Math.sin(p.yaw), cp = Math.cos(p.pitch);
-    const hx = p.x + rxs * 0.22, hz = p.z + rzs * 0.22, hy = p.y + p.h + 0.08;
+    const hx = p.x + rxs * 0.22, hz = p.z + rzs * 0.22, hy = p.y + (p.jy || 0) + p.h + 0.08;
     let dist = 1.45;
     for (let k = 0; k < 12 && dist > 0.2; k++) { const tx = hx - fx * cp * (dist + 0.15), tz = hz - fz * cp * (dist + 0.15); if (losFast(p.x, p.z, tx, tz)) break; dist *= 0.82; }
     camera.position.set(hx - fx * cp * dist, Math.min(L.wh - 0.12, hy - Math.sin(p.pitch) * dist), hz - fz * cp * dist);
@@ -1742,11 +1748,11 @@ function updatePlayer(dt) {
     if (myBody.visible) {
       setBodyMode(myBody, third ? 'third' : 'first');
       const back = third ? 0 : 0.11; // in first person, stand a little behind your eyes so looking down shows your chest and feet
-      myBody.position.set(p.x + Math.sin(p.yaw) * back, p.y, p.z + Math.cos(p.yaw) * back);
+      myBody.position.set(p.x + Math.sin(p.yaw) * back, p.y + (p.jy || 0), p.z + Math.cos(p.yaw) * back);
       myBody.rotation.y = p.yaw + BODY_YAW;
       myBody.userData.walk = (myBody.userData.walk || 0) + moving * dt * 2.1;
       myBody.userData.amp = lerp(myBody.userData.amp || 0, Math.min(1, moving / 5.2), 1 - Math.exp(-8 * dt));
-      poseHazmat(myBody, { phase: myBody.userData.walk, amp: myBody.userData.amp, crouch: smooth((0.95 - p.h) / 0.37), light: p.light, pitch: p.pitch * 0.6, t: levelTime, dt });
+      poseHazmat(myBody, { phase: myBody.userData.walk, amp: myBody.userData.amp, crouch: smooth((0.95 - p.h) / 0.37), light: p.light, pitch: p.pitch * 0.6, t: levelTime, dt, jumpT: p.jumping ? p.jumpT : -1 });
     }
   }
   updateFlashModel(dt, moving, third, mon);
@@ -2481,7 +2487,7 @@ function guestTick(dt) {
   NET.sendT -= dt;
   if (NET.sendT <= 0 && NET.host) {
     NET.sendT = 1 / 15;
-    NET.host.send({ t: 'in', x: r2(player.x), y: r2(player.y), z: r2(player.z), yaw: r2(player.yaw), li: player.light ? 1 : 0, cr: player.crouch ? 1 : 0 }, true);
+    NET.host.send({ t: 'in', x: r2(player.x), y: r2(player.y + (player.jy || 0)), z: r2(player.z), yaw: r2(player.yaw), li: player.light ? 1 : 0, cr: player.crouch ? 1 : 0 }, true);
   }
 }
 
