@@ -54,8 +54,36 @@ function turn(R, name, rx, ry, rz) {
 }
 
 // o: { phase (walk cycle), amp (0 standing .. 1 running), crouch (0..1), light (holding the flashlight up), pitch (where they look), t }
+// Mixamo animations (idle, walk, run) on the suit's rig: only bone rotations are used, so they fit this character's size
+let CLIPS = null;
+// clips: { name: { clip, scene } }; suitSrc: the suit's scene. The animation files' skeleton sits under a root that is
+// turned differently from the suit's, so the hips track is turned by the difference to stand the suit up
+const parentWorldQ = (root, name) => { root.updateMatrixWorld(true); const n = root.getObjectByName(name); const q = new THREE.Quaternion(); if (n && n.parent) n.parent.getWorldQuaternion(q); return q; };
+export function setSuitClips(clips, suitSrc) {
+  CLIPS = {};
+  const qt = parentWorldQ(suitSrc, 'mixamorigHips');
+  for (const [k, v] of Object.entries(clips)) {
+    if (!v || !v.clip) continue;
+    const fix = qt.clone().invert().multiply(parentWorldQ(v.scene, 'mixamorigHips'));
+    const tracks = v.clip.tracks.filter((t) => t.name.endsWith('.quaternion')).map((t) => { // drop movement and scale: the game moves the body itself
+      if (!t.name.startsWith('mixamorigHips.')) return t;
+      const vals = t.values.slice(), q = new THREE.Quaternion();
+      for (let i = 0; i < vals.length; i += 4) { q.fromArray(vals, i); q.premultiply(fix); q.toArray(vals, i); }
+      return new THREE.QuaternionKeyframeTrack(t.name, t.times, vals);
+    });
+    CLIPS[k] = new THREE.AnimationClip(k, v.clip.duration, tracks);
+  }
+}
+function ensureMixer(m) {
+  if (m.mixer || !CLIPS || !CLIPS.walk) return m.mixer;
+  m.mixer = new THREE.AnimationMixer(m.rig.root);
+  m.acts = {};
+  for (const k of ['idle', 'walk', 'run', 'cidle', 'cwalk']) if (CLIPS[k]) { const a = m.mixer.clipAction(CLIPS[k]); a.play(); a.setEffectiveWeight(k === 'idle' ? 1 : 0); m.acts[k] = a; }
+  return m.mixer;
+}
 export function poseHazmat(m, o) {
   const R = m.rig; if (!R) return;
+  if (!m.userData.armOnly && ensureMixer(m) && ((o.crouch || 0) < 0.4 || (CLIPS.cidle && CLIPS.cwalk))) { animatedPose(m, o); return; }
   const ph = o.phase || 0, amp = o.amp || 0, cr = o.crouch || 0, t = o.t || 0, s = Math.sin(ph), c = Math.cos(ph);
   const breathe = Math.sin(t * 1.6) * 0.025;
   // hips bob and sway with each step, and drop when crouching
@@ -104,7 +132,7 @@ export function setBodyMode(m, mode) {
     mt.colorWrite = true; mt.depthWrite = !glass;
     o.castShadow = !glass; o.receiveShadow = true; o.userData.noShadow = true;
   });
-  for (const n of ['Neck', 'LeftShoulder', 'RightShoulder']) { const bn = m.rig.bones[bk(B(n))]; if (bn) bn.scale.setScalar(first ? 1e-3 : 1); }
+  for (const n of ['Neck', 'LeftShoulder', 'RightShoulder']) { const bn = m.rig.bones[bk(B(n))]; if (bn) { bn.scale.setScalar(first ? 1e-3 : 1); bn.userData.fold = first; } }
   const h = m.rig.bones[bk(B('Head'))]; if (h) { h.userData.hide = false; h.scale.setScalar(1); }
 }
 // first person: keep only the right arm. Bones are folded away by scaling them to nothing, and each child that should stay
@@ -138,6 +166,30 @@ export function curlRightHand(R, k = 1) {
   turn(R, 'RightHandThumb3', 0, THUMB * 0.4 * k, 0);
 }
 export function shoulderPos(m, out) { const sb = m.rig.bones[bk(B('RightArm'))]; return sb ? sb.getWorldPosition(out) : null; }
+// blend idle, walk and run by speed, keep the steps in time with how fast they move, then hold the flashlight on top
+function animatedPose(m, o) {
+  const R = m.rig, amp = Math.min(1, o.amp || 0), dt = Math.min(0.1, o.dt || 1 / 60);
+  const A = m.acts, c = (A.cidle && A.cwalk) ? Math.min(1, Math.max(0, o.crouch || 0)) : 0;
+  const wIdle = Math.max(0, 1 - amp * 2.2), wRun = Math.max(0, (amp - 0.6) / 0.4), wWalk = Math.max(0, 1 - wIdle - wRun);
+  const cMove = Math.min(1, amp * 3); // crouching moves slowly, so even a little speed means the crouch walk
+  if (A.idle) A.idle.setEffectiveWeight(wIdle * (1 - c));
+  if (A.walk) { A.walk.setEffectiveWeight(wWalk * (1 - c)); A.walk.timeScale = 0.75 + amp * 0.6; }
+  if (A.run) { A.run.setEffectiveWeight(wRun * (1 - c)); A.run.timeScale = 0.8 + amp * 0.3; }
+  if (A.cidle) A.cidle.setEffectiveWeight(c * (1 - cMove));
+  if (A.cwalk) { A.cwalk.setEffectiveWeight(c * cMove); A.cwalk.timeScale = 0.8 + cMove * 0.5; }
+  R.pivot.position.y = -SUIT_H * (0.31 * c * (1 - cMove) + 0.04 * c * cMove); // the crouch clips lower the hips, which the game handles here
+  m.mixer.update(dt);
+  // look up and down with the head and chest, on top of the animation
+  const look = o.pitch || 0;
+  for (const [n, k] of [['Spine2', 0.15], ['Neck', 0.3], ['Head', 0.45]]) { const bn = R.bones[bk(B(n))]; if (bn) bn.quaternion.multiply(_q.setFromAxisAngle(_ax.set(1, 0, 0).applyQuaternion(_qi.copy(R.rest[bk(B(n))].mq).invert()), -look * k)); }
+  if (o.light) { // the right arm holds the flashlight out
+    turn(R, 'RightArm', 0, HOLD_X * 1.3, -(-1) * (0.3 - look * 0.9));
+    turn(R, 'RightForeArm', 0, HOLD_X * 0.35, 0);
+    turn(R, 'RightHand', 0, 0, 0);
+    curlRightHand(R);
+  }
+  for (const n of ['Neck', 'LeftShoulder', 'RightShoulder']) { const bn = R.bones[bk(B(n))]; if (bn && bn.userData.fold) bn.scale.setScalar(1e-3); }
+}
 // where the hand holding the light is (for putting the light there)
 // tint the suit with the room's light (called when a level starts)
 export function setSuitAmbient(m, color, k) { m.traverse((o) => { if (o.isMesh && o.material.userData.ambientLit) o.material.emissive.copy(color).multiplyScalar(k); }); }

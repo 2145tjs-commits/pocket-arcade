@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v6.2 (2026-12-10)
+- Lost Levels 3.9: the hazmat suit now moves with real Mixamo animations (idle, walk, run, crouch idle, crouch walk) that blend smoothly with your speed, for you and other players online.
+
 v6.1 (2026-12-10)
 - Lost Levels 3.8: fingers wrap around the flashlight, the flashlight is no longer black, your torso and legs show in first person, and lamp shadows (you, monsters, walls, things) are much stronger and now work on Medium graphics.
 

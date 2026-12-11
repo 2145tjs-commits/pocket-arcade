@@ -14,8 +14,13 @@ import { GradeShader, setGrade, beamGeometry, beamMaterial, flashlightCookie, AO
 import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
 const monstrGeo = await new GLTFLoader().loadAsync('models/monstr_black.glb').then((gl) => gl.scene).catch((e) => { console.warn('monster model failed to load', e); return null; }); // the rigged scene
 // Level 3's swimmer: Emery's Bloop model (rigged; bent in code to swim)
-import { buildHazmat, poseHazmat, handPos, setSuitAmbient, setBodyMode, makeArmOnly, poseArm, shoulderPos } from './hazmat.js';
+import { buildHazmat, poseHazmat, handPos, setSuitAmbient, setBodyMode, makeArmOnly, poseArm, shoulderPos, setSuitClips } from './hazmat.js';
 const hazmatScene = await new GLTFLoader().loadAsync('models/hazmat.glb').then((gl) => gl.scene).catch((err) => { console.warn('hazmat model failed to load', err); return null; }); // the player model
+{ // Mixamo animations for the suit
+  const ld = (f) => new GLTFLoader().loadAsync('models/' + f).then((g) => ({ clip: g.animations[0], scene: g.scene })).catch(() => null);
+  const [idle, walk, run, cidle, cwalk] = await Promise.all([ld('anim_idle.glb'), ld('anim_walk.glb'), ld('anim_run.glb'), ld('anim_cidle.glb'), ld('anim_cwalk.glb')]);
+  if (hazmatScene) setSuitClips({ idle, walk, run, cidle, cwalk }, hazmatScene);
+}
 const flashScene = await new GLTFLoader().loadAsync('models/flashlight.glb').then((gl) => gl.scene).catch((err) => { console.warn('flashlight model failed to load', err); return null; });
 const bloopScene = await new GLTFLoader().loadAsync('models/bloop.glb').then((gl) => gl.scene).catch((err) => { console.warn('Bloop model failed to load', err); return null; });
 
@@ -1740,8 +1745,8 @@ function updatePlayer(dt) {
       myBody.position.set(p.x + Math.sin(p.yaw) * back, p.y, p.z + Math.cos(p.yaw) * back);
       myBody.rotation.y = p.yaw + BODY_YAW;
       myBody.userData.walk = (myBody.userData.walk || 0) + moving * dt * 2.1;
-      myBody.userData.amp = lerp(myBody.userData.amp || 0, Math.min(1, moving / 4), 1 - Math.exp(-8 * dt));
-      poseHazmat(myBody, { phase: myBody.userData.walk, amp: myBody.userData.amp, crouch: smooth((0.95 - p.h) / 0.37), light: p.light, pitch: p.pitch * 0.6, t: levelTime });
+      myBody.userData.amp = lerp(myBody.userData.amp || 0, Math.min(1, moving / 5.2), 1 - Math.exp(-8 * dt));
+      poseHazmat(myBody, { phase: myBody.userData.walk, amp: myBody.userData.amp, crouch: smooth((0.95 - p.h) / 0.37), light: p.light, pitch: p.pitch * 0.6, t: levelTime, dt });
     }
   }
   updateFlashModel(dt, moving, third, mon);
@@ -2305,7 +2310,7 @@ function drawAvatars(dt) {
     }
     if (u.hazmat) {
       u.amp = lerp(u.amp, Math.min(1, moved / Math.max(dt, 1e-3) / 2.6), 1 - Math.exp(-6 * dt));
-      poseHazmat(m, { phase: u.walk * 0.55, amp: u.amp, crouch: pl.crouch ? 1 : 0, light: !!pl.light, pitch: pl.pitch || 0, t: levelTime });
+      poseHazmat(m, { phase: u.walk * 0.55, amp: u.amp, crouch: pl.crouch ? 1 : 0, light: !!pl.light, pitch: pl.pitch || 0, t: levelTime, dt });
       m.scale.setScalar(1); m.updateMatrixWorld(true);
       u.torch.visible = !!pl.light; u.lamp.intensity = pl.light ? 14 : 0;
       if (pl.light && handPos(m, u.torch.position)) { u.lamp.position.copy(u.torch.position); u.lamp.target.position.set(u.torch.position.x - Math.sin(pl.yaw) * 4, u.torch.position.y + Math.sin(pl.pitch || 0) * 4, u.torch.position.z - Math.cos(pl.yaw) * 4); }
