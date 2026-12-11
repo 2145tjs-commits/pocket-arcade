@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v7.3 (2026-12-10)
+- Arcade home restyled in black, teal and white.
+
 v7.2 (2026-12-10)
 - Backrooms 4.7: the Level 1 monster is now the Skin Stealer, moving with the Mixamo animations (idle, walk, run, crouch) retargeted onto its own skeleton.
 
