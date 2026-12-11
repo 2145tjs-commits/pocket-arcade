@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lucky Lane</title>
+  <link rel="stylesheet" href="game.css">
+</head>
+<body>
+  <header id="top">
+    <div class="brand"><span class="logo">♣</span><b>Lucky Lane</b><small>play chips only · no real money</small></div>
+    <nav id="tabs">
+      <button data-tab="bj" class="on">Blackjack</button>
+      <button data-tab="slots">Slots</button>
+      <button data-tab="plinko">Plinko</button>
+      <button data-tab="dice">Dice</button>
+    </nav>
+    <div class="bank">
+      <div class="chips"><i class="chip c100"></i><span id="bal">1,000</span></div>
+      <button id="refill" hidden>Free chips</button>
+      <button id="mute" title="Sound">🔊</button>
+    </div>
+  </header>
+
+  <!-- blackjack -->
+  <section id="bj" class="table">
+    <div class="felt">
+      <div class="seat dealer"><div class="label">Dealer <span id="dTot"></span></div><div class="hand" id="dHand"></div></div>
+      <div class="rules">Blackjack pays 3 to 2 · Dealer stands on all 17s · Insurance not offered</div>
+      <div id="bjMsg" class="msg"></div>
+      <div class="seat player"><div class="hand" id="pHand"></div><div class="label">You <span id="pTot"></span></div></div>
+      <div class="betSpot"><div id="betStack" class="stack"></div><span id="betAmt">Place a bet</span></div>
+    </div>
+    <div class="controls">
+      <div class="chipRack" id="bjChips"></div>
+      <div class="acts">
+        <button id="bjClear" class="ghost">Clear</button>
+        <button id="bjRebet" class="ghost">Rebet</button>
+        <button id="bjDeal" class="go">Deal</button>
+        <button id="bjHit" hidden>Hit <kbd>H</kbd></button>
+        <button id="bjStand" hidden>Stand <kbd>S</kbd></button>
+        <button id="bjDouble" hidden>Double <kbd>D</kbd></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- slots -->
+  <section id="slots" class="table" hidden>
+    <div class="machine">
+      <div class="marquee"><span>★ LUCKY LANE ★</span></div>
+      <div class="window"><canvas id="reels" width="660" height="396"></canvas><div class="payline"></div></div>
+      <div id="slotMsg" class="msg">Line up three in the middle row</div>
+      <div class="slotBar">
+        <div class="betPick"><button id="sMinus">−</button><span id="sBet">10</span><button id="sPlus">+</button><small>bet per spin</small></div>
+        <button id="spin" class="go big">SPIN <kbd>Space</kbd></button>
+        <button id="auto" class="ghost">Auto ×10</button>
+      </div>
+      <table class="pays" id="pays"></table>
+    </div>
+  </section>
+
+  <!-- plinko -->
+  <section id="plinko" class="table" hidden>
+    <div class="board"><canvas id="pboard" width="720" height="620"></canvas></div>
+    <div class="side">
+      <h3>Plinko</h3>
+      <p class="small">Drop a ball through the pegs. Where it lands sets your payout.</p>
+      <label>Bet <div class="betPick"><button id="pMinus">−</button><span id="pBet">10</span><button id="pPlus">+</button></div></label>
+      <label>Risk
+        <div class="seg" id="risk"><button data-r="low">Low</button><button data-r="mid" class="on">Medium</button><button data-r="high">High</button></div>
+      </label>
+      <button id="drop" class="go big">DROP <kbd>Space</kbd></button>
+      <button id="drop10" class="ghost">Drop 10</button>
+      <div id="plMsg" class="msg"></div>
+      <ol id="history"></ol>
+    </div>
+  </section>
+
+  <!-- dice -->
+  <section id="dice" class="table" hidden>
+    <div class="diceTable">
+      <canvas id="dcan" width="760" height="300"></canvas>
+      <div id="diceMsg" class="msg">Pick a bet, then roll two dice</div>
+    </div>
+    <div class="diceBets" id="diceBets"></div>
+    <div class="exactRow" id="exactRow"></div>
+    <div class="slotBar diceBar">
+      <div class="betPick"><button id="dMinus">−</button><span id="dBet">10</span><button id="dPlus">+</button><small>bet</small></div>
+      <button id="roll" class="go big">ROLL <kbd>Space</kbd></button>
+      <ol id="dHistory"></ol>
+    </div>
+  </section>
+
+  <footer>Just for fun: chips can't be bought, cashed out or traded. If gambling stops being fun for you or someone you know, talk to an adult you trust.</footer>
+  <script type="module" src="game.js"></script>
+<a href="../../index.html" style="position:fixed;left:10px;bottom:10px;z-index:99999;font:700 13px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 10px;text-decoration:none">&#9664; Arcade</a>
+</body>
+</html>

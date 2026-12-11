@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v8.3 (2026-12-11)
+- New game: Lucky Lane, a play-chip casino lounge with Blackjack, Slots, Plinko and Dice. No real money and nothing to buy; free chips whenever you run low.
+
 v8.2 (2026-12-11)
 - Stormfall 2.0: a realistic pickaxe with a hickory handle, a rubber grip and a forged steel head, carried angled up and swung over the shoulder.
 
