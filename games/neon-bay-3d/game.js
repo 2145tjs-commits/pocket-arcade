@@ -4,6 +4,14 @@ import { EffectComposer } from "./vendor/postprocessing/EffectComposer.js";
 import { RenderPass } from "./vendor/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "./vendor/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "./vendor/postprocessing/OutputPass.js";
+import { ShaderPass } from "./vendor/postprocessing/ShaderPass.js";
+import { RoomEnvironment } from "../nitro-pitch/vendor/environments/RoomEnvironment.js";
+import { GradeShader, AOShader } from "../lost-levels/fx.js";
+import { loadMocap, addClip, newAcc, solve } from "./mocap.js";
+import { buildGun, casingMesh } from "../stormfall/guns.js";
+import { spawnDebris, updateDebris, makeFlash, reloadScript, shotScript, KICK, CASE } from "../stormfall/soldier.js";
+// motion capture for everyone's walk, run, idle and jump (recorded once from the Mixamo clips)
+const MOCAP = await loadMocap();
 
 let inPopup = false;
 try {
@@ -170,12 +178,37 @@ sun.position.set(-120, 200, 80);
 scene.add(hemi, sun);
 const HUD_W = 800, HUD_H = 600, hdpr = Math.min(window.devicePixelRatio || 1, 2);
 hud.width = HUD_W * hdpr; hud.height = HUD_H * hdpr;
+// sun shadows that follow you around, soft contact shading (AO) and a colour grade, like Stormfall
+renderer.shadowMap.type = THREE.PCFShadowMap;
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
+Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 20, far: 520 }); sun.shadow.camera.updateProjectionMatrix();
+scene.add(sun.target);
+const SUN_DIR = new THREE.Vector3(-120, 200, 80).normalize();
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
+for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.depthTexture = new THREE.DepthTexture(); rt.depthTexture.type = THREE.UnsignedIntType; }
+const aoPass = new ShaderPass(AOShader);
+aoPass.render = function (rdr, writeBuffer, readBuffer) {
+  this.uniforms.tDiffuse.value = readBuffer.texture; this.uniforms.tDepth.value = readBuffer.depthTexture;
+  this.uniforms.proj.value.copy(camera.projectionMatrix); this.uniforms.projInv.value.copy(camera.projectionMatrixInverse);
+  this._fsQuad.material = this.material; rdr.setRenderTarget(this.renderToScreen ? null : writeBuffer); this._fsQuad.render(rdr);
+};
+aoPass.uniforms.radius.value = 1.2; aoPass.uniforms.strength.value = 0.85; aoPass.uniforms.maxDist.value = 90; aoPass.uniforms.bounce.value = 0.35; aoPass.uniforms.giRadius.value = 3;
+aoPass.material.defines.LOW = 1;
+composer.addPass(aoPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(800, 600), 0.6, 0.5, 0.75);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-let glowOn = true;
+const grade = new ShaderPass(GradeShader); composer.addPass(grade);
+{ const u = grade.uniforms; u.lift.value.set(0.004, 0.004, 0.012); u.gamma.value.set(1, 1, 1); u.gain.value.set(1.03, 1.0, 0.98); u.shadowTint.value.set(-0.006, 0.0, 0.014); u.highTint.value.set(0.014, 0.004, -0.008); u.sat.value = 1.04; u.contrast.value = 1.06; }
+// G cycles the graphics: 2 = shadows + AO + glow, 1 = glow only, 0 = plain
+let gfx = (() => { try { const v = +localStorage.getItem("neonbay3d-gfx"); return Number.isFinite(v) && localStorage.getItem("neonbay3d-gfx") !== null ? v : 2; } catch { return 2; } })();
+let glowOn = gfx > 0;
+function applyGfx() {
+  glowOn = gfx > 0; aoPass.enabled = gfx > 1; blobMat.visible = gfx <= 1; renderer.shadowMap.enabled = gfx > 1; sun.castShadow = gfx > 1;
+  try { localStorage.setItem("neonbay3d-gfx", String(gfx)); } catch { /* storage off */ }
+  scene.traverse((o) => { if (o.isMaterial) o.needsUpdate = true; if (o.material) for (const mm of [].concat(o.material)) mm.needsUpdate = true; });
+}
 function resize() {
   const w = stage.clientWidth, h = stage.clientHeight;
   renderer.setSize(w, h, false); composer.setSize(w, h);
@@ -441,38 +474,121 @@ function bikeMesh(kind, color) {
   g.userData = { body: moto ? lean.children.find((m) => m.geometry && m.material === paint) : null, lean, seat: lean, wheels, wheelR: R, bike: true };
   return g;
 }
+// ---------- cars: curved bodies, glass cabins, clear-coated paint, proper wheels ----------
+let carEnv = null;
+function paintMat(color) { // car paint with a clear coat and its own soft reflections
+  const k = "paint" + color; if (matCache[k]) return matCache[k];
+  if (!carEnv) { const pm = new THREE.PMREMGenerator(renderer); carEnv = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
+  return (matCache[k] = new THREE.MeshPhysicalMaterial({ color, metalness: 0.45, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.07, envMap: carEnv, envMapIntensity: 0.55 }));
+}
+const trimMatDark = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.55, metalness: 0.3 });
+const chromeMat = new THREE.MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.18, metalness: 0.95 });
+const tyreMat = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.92 });
+const rimMat = new THREE.MeshStandardMaterial({ color: 0xb9bec6, roughness: 0.3, metalness: 0.9 });
+const plateMat = new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.6 });
+const CAR_SHAPE = { // where the windscreen starts, the roof runs, the rear glass ends (fractions of length), cabin height (of h)
+  sedan: { ws: 0.2, rf: 0.02, rb: -0.24, rg: -0.36, cab: 0.48, nose: 0.1, tail: 0.04 },
+  taxi: { ws: 0.2, rf: 0.02, rb: -0.24, rg: -0.36, cab: 0.48, nose: 0.1, tail: 0.04 },
+  police: { ws: 0.2, rf: 0.02, rb: -0.24, rg: -0.36, cab: 0.48, nose: 0.1, tail: 0.04 },
+  sport: { ws: 0.14, rf: -0.06, rb: -0.2, rg: -0.44, cab: 0.42, nose: 0.16, tail: 0.06 },
+  super: { ws: 0.24, rf: -0.03, rb: -0.18, rg: -0.42, cab: 0.4, nose: 0.2, tail: 0.02 },
+  muscle: { ws: 0.06, rf: -0.1, rb: -0.28, rg: -0.38, cab: 0.42, nose: 0.06, tail: 0.04 },
+  van: { ws: 0.44, rf: 0.36, rb: -0.48, rg: -0.5, cab: 0.52, nose: 0.12, tail: 0.0 },
+};
+function wheelMesh(R = 0.4, Wt = 0.3) {
+  const w = new THREE.Group();
+  const prof = [[R * 0.62, -Wt / 2], [R * 0.9, -Wt / 2], [R, -Wt / 2 + 0.05], [R, Wt / 2 - 0.05], [R * 0.9, Wt / 2], [R * 0.62, Wt / 2]].map(([r, y]) => new THREE.Vector2(r, y));
+  const tyre = new THREE.Mesh(geoCache["tyre" + R] || (geoCache["tyre" + R] = new THREE.LatheGeometry(prof, 22).rotateX(Math.PI / 2)), tyreMat); w.add(tyre);
+  const rim = new THREE.Mesh(geoCache["rim" + R] || (geoCache["rim" + R] = new THREE.CylinderGeometry(R * 0.64, R * 0.64, Wt * 0.8, 18).rotateX(Math.PI / 2)), rimMat); w.add(rim);
+  for (const sd of [-1, 1]) {
+    const face = new THREE.Group(); face.position.z = sd * Wt * 0.41; w.add(face);
+    for (let k = 0; k < 5; k++) { const sp = new THREE.Mesh(box(R * 0.12, R * 0.56, 0.03), chromeMat); sp.rotation.z = (k / 5) * Math.PI * 2; sp.position.set(Math.sin(-sp.rotation.z) * R * 0.3, Math.cos(sp.rotation.z) * R * 0.3, 0); face.add(sp); }
+    const hub = new THREE.Mesh(geoCache.hub || (geoCache.hub = new THREE.CylinderGeometry(R * 0.16, R * 0.16, 0.05, 12).rotateX(Math.PI / 2)), trimMatDark); face.add(hub);
+    const disc = new THREE.Mesh(geoCache["disc" + R] || (geoCache["disc" + R] = new THREE.CylinderGeometry(R * 0.58, R * 0.58, 0.012, 18).rotateX(Math.PI / 2)), trimMatDark); disc.position.z = -sd * 0.02; face.add(disc);
+  }
+  return w;
+}
 function carMesh(kind, color) {
   if (KINDS[kind].two) return bikeMesh(kind, color);
-  const K = KINDS[kind], g = new THREE.Group(), L = K.len, Wd = K.wid, H = K.h;
-  const body = new THREE.Mesh(box(L, H * 0.5, Wd), mat(color)); body.position.y = 0.42 + H * 0.25; g.add(body);
-  const cabL = kind === "van" ? L * 0.78 : L * 0.5;
-  const cab = new THREE.Mesh(box(cabL, H * 0.48, Wd * 0.88), glassMat);
-  cab.position.set(kind === "van" ? -L * 0.08 : -L * 0.06, 0.42 + H * 0.5 + H * 0.24, 0); g.add(cab);
-  const roof = new THREE.Mesh(box(cabL * 0.8, 0.08, Wd * 0.84), mat(color)); roof.position.set(cab.position.x - cabL * 0.05, cab.position.y + H * 0.24 + 0.04, 0); g.add(roof);
+  const K = KINDS[kind], g = new THREE.Group(), L = K.len, Wd = K.wid, H = K.h, C = CAR_SHAPE[kind] || CAR_SHAPE.sedan;
+  const paint = paintMat(color), y0 = 0.3, yb = 0.42 + H * 0.5, cabH = H * C.cab, R = 0.4, wx = L * 0.32;
+  const key = `car:${kind}`;
+  // the lower body: a side profile with wheel arches, extruded and rounded
+  if (!geoCache[key]) {
+    const sh = new THREE.Shape(), ar = 0.5, ang = Math.asin((y0 - R) / ar);
+    sh.moveTo(-L / 2 + 0.1, y0);
+    sh.lineTo(-wx - ar * Math.cos(ang), y0); sh.absarc(-wx, R, ar, Math.PI - ang, ang, true);
+    sh.lineTo(wx - ar * Math.cos(ang), y0); sh.absarc(wx, R, ar, Math.PI - ang, ang, true);
+    sh.lineTo(L / 2 - 0.08, y0);
+    sh.quadraticCurveTo(L / 2 + 0.04, y0 + 0.02, L / 2 + 0.03, y0 + 0.16);
+    sh.lineTo(L / 2 + 0.02, yb - C.nose - 0.06);
+    sh.quadraticCurveTo(L / 2, yb - C.nose + 0.02, L / 2 - 0.2, yb - C.nose * 0.55);
+    sh.lineTo(L * C.ws + 0.06, yb);
+    sh.lineTo(L * C.rg - 0.02, yb);
+    sh.lineTo(-L / 2 + 0.22, yb - C.tail);
+    sh.quadraticCurveTo(-L / 2 - 0.02, yb - C.tail, -L / 2 - 0.03, yb - C.tail - 0.14);
+    sh.lineTo(-L / 2 - 0.03, y0 + 0.14);
+    sh.quadraticCurveTo(-L / 2 - 0.02, y0, -L / 2 + 0.1, y0);
+    const bev = 0.07, gb = new THREE.ExtrudeGeometry(sh, { depth: Wd - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 3, curveSegments: 12 });
+    gb.translate(0, 0, -(Wd - bev * 2) / 2); geoCache[key] = gb;
+    // the cabin: glass all round
+    const gl = new THREE.Shape([[L * C.ws, yb], [L * C.rf, yb + cabH], [L * C.rb, yb + cabH], [L * C.rg, yb]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const gc = new THREE.ExtrudeGeometry(gl, { depth: Wd * 0.8, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2 }); gc.translate(0, 0, -Wd * 0.4); geoCache[key + "g"] = gc;
+    const rf = new THREE.Shape([[L * C.rf + 0.02, yb + cabH - 0.02], [L * C.rb - 0.02, yb + cabH - 0.02], [L * C.rb - 0.04, yb + cabH + 0.04], [L * C.rf - 0.02, yb + cabH + 0.04]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const gr = new THREE.ExtrudeGeometry(rf, { depth: Wd * 0.84, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2 }); gr.translate(0, 0, -Wd * 0.42); geoCache[key + "r"] = gr;
+  }
+  const body = new THREE.Mesh(geoCache[key], paint); body.userData.paint = true; g.add(body);
+  const cab = new THREE.Mesh(geoCache[key + "g"], glassMat); g.add(cab);
+  const roof = new THREE.Mesh(geoCache[key + "r"], paint); roof.userData.paint = true; g.add(roof);
+  // pillars along the glass edges (A at the windscreen, B in the middle, C at the rear glass)
+  const pillar = (x0, y0p, x1, y1p, z, t = 0.07) => { const len = Math.hypot(x1 - x0, y1p - y0p), m = new THREE.Mesh(box(len, t, 0.06), paint); m.position.set((x0 + x1) / 2, (y0p + y1p) / 2, z); m.rotation.z = Math.atan2(y1p - y0p, x1 - x0); m.userData.paint = true; g.add(m); };
+  for (const sz of [-1, 1]) {
+    const z = sz * (Wd * 0.4 + 0.02);
+    pillar(L * C.ws, yb, L * C.rf, yb + cabH, z); pillar(L * C.rg, yb, L * C.rb, yb + cabH, z);
+    if (kind !== "super" && kind !== "sport") { const bx = (L * C.rf + L * C.rb) / 2 + 0.05; pillar(bx, yb, bx, yb + cabH, z, 0.08); }
+    // door seams, handles, a mirror
+    for (const dx of kind === "van" ? [L * 0.2] : [L * C.ws - 0.05, (L * C.rf + L * C.rb) / 2 + 0.05, kind === "sedan" || kind === "taxi" || kind === "police" ? L * C.rg + 0.1 : null]) if (dx !== null) { const sm = new THREE.Mesh(box(0.012, yb - y0 - 0.12, 0.012), trimMatDark); sm.position.set(dx, (yb + y0) / 2 + 0.02, sz * (Wd / 2 + 0.002)); g.add(sm); }
+    const hd = new THREE.Mesh(box(0.14, 0.03, 0.03), chromeMat); hd.position.set((L * C.rf + L * C.rb) / 2 + 0.25, yb - 0.1, sz * (Wd / 2 + 0.01)); g.add(hd);
+    const mr = new THREE.Mesh(box(0.16, 0.1, 0.12), paint); mr.position.set(L * C.ws - 0.05, yb + 0.12, sz * (Wd / 2 + 0.06)); mr.userData.paint = true; g.add(mr);
+    // arch liners
+    for (const ax of [-wx, wx]) { const t = new THREE.Mesh(geoCache.arch || (geoCache.arch = new THREE.TorusGeometry(0.47, 0.03, 6, 16, Math.PI)), trimMatDark); t.position.set(ax, R, sz * (Wd / 2 - 0.02)); g.add(t); }
+  }
+  // wheels: tyres, rims, spokes
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const w = new THREE.Mesh(wheelGeo, mat("#111111", { roughness: 0.9, metalness: 0 })); w.position.set(sx * L * 0.32, 0.4, sz * (Wd / 2 - 0.05)); g.add(w);
+    const w = wheelMesh(R, 0.3); w.position.set(sx * wx, R, sz * (Wd / 2 - 0.12)); g.add(w);
     w.rotation.order = "YZX"; w.userData.front = sx > 0; (g.userData.wheels = g.userData.wheels || []).push(w);
   }
+  // front: grille, bumper, plate, headlights; back: bumper, plate, tail lights
+  const grille = new THREE.Mesh(box(0.05, 0.18, Wd * 0.46), trimMatDark); grille.position.set(L / 2 + 0.03, yb - C.nose - 0.18, 0); g.add(grille);
+  for (let k = 0; k < 3; k++) { const sl = new THREE.Mesh(box(0.055, 0.018, Wd * 0.44), chromeMat); sl.position.set(L / 2 + 0.032, yb - C.nose - 0.24 + k * 0.06, 0); g.add(sl); }
+  for (const bx of [L / 2 + 0.05, -L / 2 - 0.05]) { const bp = new THREE.Mesh(box(0.12, 0.13, Wd * 0.96), trimMatDark); bp.position.set(bx, y0 + 0.1, 0); g.add(bp); const pl = new THREE.Mesh(box(0.02, 0.11, 0.36), plateMat); pl.position.set(bx + Math.sign(bx) * 0.065, y0 + 0.13, 0); g.add(pl); }
+  g.userData.tail = new THREE.MeshBasicMaterial({ color: 0xff2a3d, toneMapped: false });
   for (const sz of [-1, 1]) {
-    const hl = new THREE.Mesh(box(0.08, 0.18, 0.4), headMat); hl.position.set(L / 2 + 0.02, 0.62, sz * (Wd / 2 - 0.35)); g.add(hl);
-    g.userData.tail = g.userData.tail || new THREE.MeshBasicMaterial({ color: 0xff2a3d, toneMapped: false });
-    const tl = new THREE.Mesh(box(0.08, 0.16, 0.4), g.userData.tail); tl.position.set(-L / 2 - 0.02, 0.66, sz * (Wd / 2 - 0.35)); g.add(tl);
+    const hl = new THREE.Mesh(box(0.06, 0.12, 0.42), headMat); hl.position.set(L / 2 + 0.02, yb - C.nose - 0.08, sz * (Wd / 2 - 0.3)); g.add(hl);
+    const hr = new THREE.Mesh(box(0.04, 0.16, 0.48), chromeMat); hr.position.set(L / 2 + 0.005, yb - C.nose - 0.08, sz * (Wd / 2 - 0.3)); g.add(hr);
+    const tl = new THREE.Mesh(box(0.06, 0.12, 0.46), g.userData.tail); tl.position.set(-L / 2 - 0.03, yb - C.tail - 0.1, sz * (Wd / 2 - 0.3)); g.add(tl);
   }
-  if (kind === "sport") for (const sz of [-0.25, 0.25]) { const s = new THREE.Mesh(box(L * 1.002, H * 0.5 + 0.01, 0.22), mat("#ffffff")); s.position.set(0, body.position.y, sz); g.add(s); }
+  if (kind === "sport") for (const sz of [-0.22, 0.22]) { const st = new THREE.Mesh(box(L * 0.42, 0.012, 0.2), paintMat("#ffffff")); st.position.set(L * 0.3, yb + 0.006, sz); g.add(st); }
   if (kind === "police") {
-    const doors = new THREE.Mesh(box(L * 0.35, H * 0.5 + 0.01, Wd + 0.01), mat("#1b1f2a")); doors.position.set(-0.1, body.position.y, 0); g.add(doors);
-    const r = new THREE.Mesh(box(0.35, 0.18, 0.55), redOff), b = new THREE.Mesh(box(0.35, 0.18, 0.55), blueOff);
-    r.position.set(roof.position.x, roof.position.y + 0.12, -0.32); b.position.set(roof.position.x, roof.position.y + 0.12, 0.32);
-    g.add(r, b); g.userData.lights = [r, b];
+    const doors = new THREE.Mesh(box(L * 0.34, yb - y0 - 0.18, Wd + 0.004), trimMatDark); doors.position.set(-0.1, (yb + y0) / 2 + 0.04, 0); g.add(doors);
+    const bar = new THREE.Mesh(box(0.3, 0.06, Wd * 0.8), trimMatDark); bar.position.set((L * C.rf + L * C.rb) / 2, yb + cabH + 0.09, 0); g.add(bar);
+    const r = new THREE.Mesh(box(0.28, 0.14, Wd * 0.36), redOff), bl = new THREE.Mesh(box(0.28, 0.14, Wd * 0.36), blueOff);
+    r.position.set(bar.position.x, bar.position.y + 0.09, -Wd * 0.19); bl.position.set(bar.position.x, bar.position.y + 0.09, Wd * 0.19);
+    g.add(r, bl); g.userData.lights = [r, bl];
   }
-  if (kind === "taxi") { const s = new THREE.Mesh(box(0.35, 0.3, 0.9), new THREE.MeshBasicMaterial({ color: 0xfff6a8 })); s.position.set(roof.position.x, roof.position.y + 0.18, 0); g.add(s); }
-  if (kind === "sport" || kind === "super") { const wing = new THREE.Mesh(box(0.3, 0.06, Wd), mat("#111111")); wing.position.set(-L / 2 + 0.2, body.position.y + H * 0.45, 0); g.add(wing); }
-  if (kind === "super") for (const sz of [-1, 1]) { const glow = new THREE.Mesh(box(L * 0.7, 0.06, 0.06), new THREE.MeshBasicMaterial({ color, toneMapped: false })); glow.position.set(0, 0.32, sz * (Wd / 2 + 0.02)); g.add(glow); }
-  if (kind === "muscle") { const scoop = new THREE.Mesh(box(0.9, 0.18, 0.7), mat("#111111")); scoop.position.set(L * 0.25, body.position.y + H * 0.3, 0); g.add(scoop);
-    for (const sz of [-0.3, 0.3]) { const st = new THREE.Mesh(box(L * 1.002, H * 0.5 + 0.01, 0.18), mat("#111111")); st.position.set(0, body.position.y, sz); g.add(st); } }
+  if (kind === "taxi") { const sgn = new THREE.Mesh(box(0.32, 0.24, 0.8), new THREE.MeshBasicMaterial({ color: 0xfff6a8 })); sgn.position.set((L * C.rf + L * C.rb) / 2, yb + cabH + 0.16, 0); g.add(sgn); }
+  if (kind === "sport" || kind === "super") {
+    const wing = new THREE.Mesh(box(0.34, 0.05, Wd * 0.94), trimMatDark); wing.position.set(-L / 2 + 0.22, yb - C.tail + 0.26, 0); g.add(wing);
+    for (const sz of [-1, 1]) { const st = new THREE.Mesh(box(0.08, 0.24, 0.05), trimMatDark); st.position.set(-L / 2 + 0.25, yb - C.tail + 0.12, sz * Wd * 0.34); g.add(st); }
+  }
+  if (kind === "super") for (const sz of [-1, 1]) { const glow = new THREE.Mesh(box(L * 0.6, 0.04, 0.04), new THREE.MeshBasicMaterial({ color, toneMapped: false })); glow.position.set(0, y0 + 0.04, sz * (Wd / 2 + 0.01)); g.add(glow); }
+  if (kind === "muscle") {
+    const scoop = new THREE.Mesh(box(0.9, 0.14, 0.62), trimMatDark); scoop.position.set(L * 0.27, yb + 0.05, 0); g.add(scoop);
+    for (const sz of [-0.28, 0.28]) { const st = new THREE.Mesh(box(L * 0.44, 0.012, 0.16), trimMatDark); st.position.set(L * 0.28, yb + 0.006, sz); g.add(st); }
+  }
   g.add(blob(L * 1.5, Wd * 1.9));
-  g.userData.body = body; g.userData.seat = g; g.userData.wheelR = 0.4;
-  g.userData.roofY = 0.42 + H * 0.98; g.userData.seatX = kind === "van" ? L * 0.12 : -L * 0.1;
+  g.userData.body = body; g.userData.seat = g; g.userData.wheelR = R;
+  g.userData.roofY = yb + cabH + 0.04; g.userData.seatX = kind === "van" ? L * 0.12 : -L * 0.1;
   return g;
 }
 
@@ -484,6 +600,7 @@ function makeVehicle(kind, x, z, a, driver, color) {
     node: null, stun: 0, stuck: 0, revT: 0, mode: "traffic", r: (K.len + K.wid) / 4 + 0.15, crashCd: 0, mesh: carMesh(kind, color),
     y: 0, vy: 0, air: false, airT: 0, waterT: 0, sunk: false, sinkT: 0 };
   v.mesh.rotation.order = "YZX";
+  v.mesh.traverse((o) => { if (o.isMesh && o.material !== blobMat && !o.material.transparent) o.castShadow = true; });
   scene.add(v.mesh);
   if (driver === "ai") setDriverMesh(v, civLook()); else if (driver === "cop") setDriverMesh(v, copLook());
   vehicles.push(v);
@@ -774,7 +891,141 @@ function personMesh(L) {
   g.add(blob(1.2, 1.2));
   const shadow = g.children[g.children.length - 1];
   g.userData = { body, legs, arms, stars, gun, knees, elbows, ankles, hips, torso, head, shadow };
+  body.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   return g;
+}
+// ---------- motion capture and guns in hand ----------
+const MO = { hips: new THREE.Quaternion(), torso: new THREE.Quaternion(), head: new THREE.Quaternion(), armL: new THREE.Quaternion(), armR: new THREE.Quaternion(), foreL: new THREE.Quaternion(), foreR: new THREE.Quaternion(), thighL: new THREE.Quaternion(), thighR: new THREE.Quaternion(), shinL: new THREE.Quaternion(), shinR: new THREE.Quaternion(), footL: new THREE.Quaternion(), footR: new THREE.Quaternion(), hipsY: 0 };
+const MO_ACC = newAcc();
+function mocapPose(p, u, dt, t, isP, moving, running, air, turn, jk, PP) {
+  const M = MOCAP, sp = isP ? Math.hypot(player.vx, player.vz) : moving ? (running ? 3.8 : 1.35) : 0;
+  const wRun = clamp((sp - 3) / 3, 0, 1), wMove = clamp(sp / 0.9, 0, 1), wWalk = wMove * (1 - wRun), wIdle = 1 - wMove;
+  if (p.mph === undefined) { p.mph = Math.random(); p.seed = Math.random() * 20; }
+  p.mph = (p.mph + (dt * sp) / (1.35 + wRun * 1.35)) % 1; // one walk cycle (two steps) covers about 1.35 m, a run about 2.7 m
+  p.airT = air ? (p.airT || 0) + dt : 0;
+  MO_ACC.fill(0);
+  if (air && M.jump) addClip(MO_ACC, M.jump, Math.min(M.jump.dur * 0.85, 0.6 + p.airT * 0.95), 1, false);
+  else { addClip(MO_ACC, M.idle, t + p.seed, wIdle); addClip(MO_ACC, M.walk, p.mph * M.walk.dur, wWalk); addClip(MO_ACC, M.run || M.walk, p.mph * (M.run || M.walk).dur, wRun); }
+  solve(MO_ACC, MO);
+  u.body.rotation.z = p.hurtT > 0 ? p.hurtT * 1.4 : 0; u.body.position.set(0, 0, 0);
+  const k = Math.min(1, jk * 1.4);
+  u.hips.quaternion.slerp(MO.hips, k); u.torso.quaternion.slerp(MO.torso, k); u.head.quaternion.slerp(MO.head, k);
+  for (let s2 = 0; s2 < 2; s2++) {
+    const L = s2 ? "R" : "L";
+    u.arms[s2].quaternion.slerp(MO["arm" + L], k); u.elbows[s2].quaternion.slerp(MO["fore" + L], k);
+    u.legs[s2].quaternion.slerp(MO["thigh" + L], k); u.knees[s2].quaternion.slerp(MO["shin" + L], k); u.ankles[s2].quaternion.slerp(MO["foot" + L], k);
+  }
+  u.hips.position.y = 0.92 * (1 + MO.hipsY) - p.landK * 0.12;
+  u.torso.rotateX(clamp(turn * wMove * 0.04, -0.2, 0.2));
+  if (!isP && !player.car) { const dx = PP.x - p.x, dz = PP.z - p.z; if (dx * dx + dz * dz < 64) u.head.rotateY(-clamp(wrap(Math.atan2(dz, dx) - p.ra), -1.1, 1.1) * 0.8); }
+}
+// two-bone IK for a person's arm (shoulder group, elbow group, the hand 0.29 below the elbow)
+const _ia = new THREE.Vector3(), _ib = new THREE.Vector3(), _ic = new THREE.Vector3(), _id = new THREE.Vector3(), _ie = new THREE.Vector3(), _if = new THREE.Vector3(), _iq = new THREE.Quaternion(), _iq2 = new THREE.Quaternion(), _ipq = new THREE.Quaternion();
+function aimGroup(o, fromW, toW) {
+  o.getWorldPosition(_ia); _ib.subVectors(fromW, _ia).normalize(); _ic.subVectors(toW, _ia).normalize();
+  _iq.setFromUnitVectors(_ib, _ic); o.getWorldQuaternion(_iq2); _iq2.premultiply(_iq);
+  o.parent.getWorldQuaternion(_ipq); o.quaternion.copy(_ipq.invert().multiply(_iq2)); o.updateMatrixWorld(true);
+}
+const _sh = new THREE.Vector3(), _el = new THREE.Vector3(), _hd = new THREE.Vector3(), _tg = new THREE.Vector3();
+function armReach(up, lo, target, pole) {
+  up.getWorldPosition(_sh); lo.getWorldPosition(_el); lo.localToWorld(_hd.set(0, -0.29, 0));
+  const l1 = _sh.distanceTo(_el), l2 = _el.distanceTo(_hd);
+  _id.subVectors(target, _sh); const d = clamp(_id.length(), Math.abs(l1 - l2) + 1e-3, (l1 + l2) * 0.999); _id.normalize();
+  const ca = clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1), sa = Math.sqrt(1 - ca * ca);
+  _ie.subVectors(pole, _sh); _ie.addScaledVector(_id, -_ie.dot(_id)); if (_ie.lengthSq() < 1e-8) _ie.set(0, -1, 0); _ie.normalize();
+  _tg.copy(_sh).addScaledVector(_id, ca * l1).addScaledVector(_ie, sa * l1);
+  aimGroup(up, _el, _tg);
+  lo.localToWorld(_hd.set(0, -0.29, 0)); _if.copy(_sh).addScaledVector(_id, d); aimGroup(lo, _hd, _if);
+}
+let pgun = null, pgunKey = "", gunClock = 0;
+const QBASE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2); // gun -z -> person +x
+function ensureGun(hide) {
+  const W = WEAPONS[inv.cur], key = hide || player.car || W.melee ? "" : inv.cur;
+  if (key === pgunKey) return; pgunKey = key;
+  if (pgun) pgun.obj.parent && pgun.obj.parent.remove(pgun.obj); pgun = null;
+  if (!key) return;
+  const g = buildGun(GUN_ID[key], "#ff4fd8"), parts = {};
+  g.traverse((o) => { if (["mag", "slide", "handle", "pump", "bolt", "rocket", "shell", "round"].includes(o.name)) parts[o.name] = o; });
+  const flash = makeFlash(); flash.position.fromArray(g.userData.pts.muzzle); g.add(flash);
+  player.mesh.add(g);
+  pgun = { obj: g, parts, inner: g.children[0], flash, equipT: 0, shotAt: -9, ejected: -9, dropped: false, rocketGone: false };
+}
+const _gp = new THREE.Vector3(), _gq = new THREE.Quaternion(), _gE = new THREE.Euler(), _gv = new THREE.Vector3(), _gw = new THREE.Vector3(), _gl = new THREE.Vector3(), _gr = new THREE.Vector3(), _pole = new THREE.Vector3();
+const smooth01 = (x) => x * x * (3 - 2 * x);
+function posePlayerGun(u, m, dt) {
+  const G = pgun, g = G.obj, P = g.userData.pts, id = GUN_ID[inv.cur], t = gunClock;
+  G.equipT = Math.min(1, G.equipT + dt / 0.3);
+  const ru = player.reload ? Math.min(0.999, player.reload.t / player.reload.dur) : -1;
+  const rl = ru >= 0 ? reloadScript(id, ru, P) : null, ts = t - G.shotAt, ss = !rl && ts >= 0 && ts < 1.6 ? shotScript(id, ts) : null;
+  m.updateMatrixWorld(true);
+  u.arms[1].getWorldPosition(_gw); m.worldToLocal(_gw); // right shoulder, in the person's space
+  const kick = KICK[id] || KICK.ar, kk = ts >= 0 ? Math.exp(-ts * 16) * (1 - Math.exp(-ts * 90)) : 0, e = 1 - smooth01(G.equipT), tl = rl ? rl.tilt : [0, 0, 0, 0, 0];
+  const run = player.running && !rl ? 1 : 0; G.low = (G.low || 0) + (run - (G.low || 0)) * (1 - Math.exp(-8 * dt));
+  _gq.setFromEuler(_gE.set(tl[0] + kick[1] * kk - e * 1.0 - G.low * 0.5, tl[1] + G.low * 0.4, tl[2], "YXZ"));
+  g.quaternion.copy(QBASE).multiply(_gq);
+  if (id === "pistol") _gp.set(0.42, _gw.y - 0.12, 0.05);
+  else {
+    _gp.copy(_gw).add(_gv.set(0.03, id === "rocket" ? 0.07 : -0.05, id === "rocket" ? -0.02 : -0.07));
+    _gp.sub(_gv.fromArray(P.butt).applyQuaternion(g.quaternion));
+  }
+  _gp.add(_gv.set(0, tl[3] - e * 0.22 - G.low * 0.06, tl[4] + kick[0] * kk).applyQuaternion(QBASE));
+  g.position.copy(_gp); g.updateMatrixWorld(true);
+  // moving parts
+  const pt = G.parts, ho = (n) => pt[n].userData.home;
+  const slideBack = (rl ? rl.slide : 0) + (id === "pistol" && ts >= 0 && ts < 0.12 ? Math.min(1, ts / 0.025) * Math.max(0, 1 - (ts - 0.03) / 0.07) : 0);
+  if (pt.slide) pt.slide.position.set(ho("slide")[0], ho("slide")[1], ho("slide")[2] + slideBack * 0.035);
+  if (pt.handle) pt.handle.position.set(ho("handle")[0], ho("handle")[1], ho("handle")[2] + (rl ? rl.handle : 0) * 0.07);
+  const pump = (rl ? rl.pump : 0) + (ss ? ss.pump : 0);
+  if (pt.pump) pt.pump.position.set(ho("pump")[0], ho("pump")[1], ho("pump")[2] + pump * 0.09);
+  const bUp = rl ? rl.boltUp : ss ? ss.boltUp : 0, bBack = rl ? rl.boltBack : ss ? ss.boltBack : 0;
+  if (pt.bolt) { pt.bolt.position.set(ho("bolt")[0], ho("bolt")[1], ho("bolt")[2] + bBack * 0.09); pt.bolt.rotation.z = bUp * 1.2; }
+  g.updateMatrixWorld(true);
+  const Lh = u.body.scale.y;
+  const resolve = (spec, out) => {
+    if (spec[0] === "g") return g.localToWorld(out.fromArray(spec[1]));
+    if (spec[0] === "h") { out.fromArray(P.handle || [0, 0, 0]); if (id === "sniper") { out.z += bBack * 0.083; out.y += bUp * 0.03; } if (id === "pistol") out.z += slideBack * 0.035; return g.localToWorld(out); }
+    const b = spec[1]; return m.localToWorld(out.set(-b[2], 0.92 * Lh + b[1], b[0])); // soldier body frame -> this person
+  };
+  const sample = (keys, uu, out) => { let i = 0; while (i < keys.length - 1 && keys[i + 1][0] <= uu) i++; const A = keys[i], B = keys[Math.min(i + 1, keys.length - 1)]; resolve(A[1], _gl); resolve(B[1], _gr); const f = B[0] > A[0] ? smooth01(clamp((uu - A[0]) / (B[0] - A[0]), 0, 1)) : 0; return out.copy(_gl).lerp(_gr, f); };
+  const lt = new THREE.Vector3(), rt = new THREE.Vector3();
+  if (rl && rl.L) sample(rl.L, ru, lt); else g.localToWorld(lt.fromArray(P.fore));
+  if (id === "shotgun" && (!rl || ru > 0.85)) lt.add(_gv.set(0, 0, pump * 0.09).applyQuaternion(g.getWorldQuaternion(_gq)));
+  const rk = rl && rl.R ? [rl.R, ru] : ss && ss.R ? [ss.R, ss.v] : null;
+  if (rk) sample(rk[0], rk[1], rt); else g.localToWorld(rt.set(0, -0.01, 0.01));
+  // elbows bend down and out
+  u.arms[1].getWorldPosition(_pole); m.localToWorld(_gv.set(-0.2, 0.6 * Lh, 0.9)); _pole.lerp(_gv, 1).y -= 0.6;
+  armReach(u.arms[1], u.elbows[1], rt, _gv.set(_pole.x, _pole.y, _pole.z));
+  m.localToWorld(_pole.set(-0.1, 0.5 * Lh, -0.8));
+  armReach(u.arms[0], u.elbows[0], lt, _pole);
+  // what the left hand carries
+  const lw = u.elbows[0].localToWorld(_gw.set(0, -0.3, 0)), putInHand = (o) => { o.visible = true; G.inner.worldToLocal(o.position.copy(lw)); };
+  if (pt.mag) {
+    const st = rl ? rl.mag : "in";
+    if (st === "in") { pt.mag.visible = true; pt.mag.position.fromArray(ho("mag")); }
+    else if (st === "hand") putInHand(pt.mag);
+    else { if (!G.dropped) { G.dropped = true; const c = pt.mag.clone(), wq = new THREE.Quaternion(); pt.mag.getWorldPosition(_gl); pt.mag.getWorldQuaternion(wq); c.scale.setScalar(g.userData.scale || 1); spawnDebris(scene, c, _gl, wq, _gv.set(0, -0.4, 0), 0, 5, 4); } pt.mag.visible = false; }
+  }
+  if (!rl) G.dropped = false;
+  for (const n of ["shell", "round"]) if (pt[n]) { if (rl && rl.held === n) putInHand(pt[n]); else pt[n].visible = false; }
+  if (pt.rocket) {
+    if (ts >= 0 && ts < 0.2 && !rl) G.rocketGone = true;
+    const st = rl ? rl.rocket : G.rocketGone ? "gone" : "in"; if (rl && st === "in") G.rocketGone = false;
+    if (st === "in") { pt.rocket.visible = true; pt.rocket.position.fromArray(ho("rocket")); } else if (st === "hand") putInHand(pt.rocket); else pt.rocket.visible = false;
+  }
+  G.flash.visible = ts >= 0 && ts < 0.05; if (G.flash.visible) G.flash.rotation.z = Math.random() * 3; G.flash.scale.setScalar(id === "shotgun" || id === "sniper" ? 1.6 : id === "smg" ? 0.8 : 1.1);
+  const ej = ss ? (id === "shotgun" ? ts > 0.4 : id === "sniper" ? ss.v > 0.42 : ts > 0.01) : false;
+  if (ej && G.ejected !== G.shotAt && CASE[id]) {
+    G.ejected = G.shotAt; const c = casingMesh(CASE[id]), wq = g.getWorldQuaternion(new THREE.Quaternion());
+    g.localToWorld(_gl.fromArray(P.eject || [0.02, 0.1, -0.1]));
+    spawnDebris(scene, c, _gl, wq, _gv.set(1.6 + Math.random(), 1.4 + Math.random() * 0.8, 0.3).applyQuaternion(wq), 0, 1.6, 22);
+  }
+}
+// police and gangs draw a pistol (or SMG) while they aim
+const PEDGUN_Q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)));
+function pedGun(p, u, show) {
+  if (!show && !p.gunM) return;
+  if (!p.gunM) { p.gunM = buildGun(p.weapon === "smg" ? "smg" : "pistol", p.kind === "cop" ? "#4f7cff" : "#3fbf6f"); p.gunM.quaternion.copy(PEDGUN_Q); p.gunM.position.set(0, -0.29, 0); u.elbows[1].add(p.gunM); }
+  p.gunM.visible = show;
 }
 // drivers are full people sitting with their hands on the wheel
 function driverBust(L) {
@@ -834,7 +1085,7 @@ function spawnPed(x, z, cop = false, kind) {
     mesh: personMesh(kind === "cop" ? copLook() : kind === "gang" ? gangLook() : civLook()) };
   if (kind !== "civ") {
     p.weapon = kind === "gang" && Math.random() < 0.35 ? "smg" : "pistol";
-    p.mesh.userData.gun.visible = true; p.mesh.userData.gun.scale.y = p.weapon === "smg" ? 0.55 : 0.38;
+    p.mesh.userData.gun.visible = false; // the detailed gun (pedGun) is shown while aiming
   }
   projectToPerimeter(p);
   scene.add(p.mesh); peds.push(p);
@@ -904,8 +1155,8 @@ window.addEventListener("keydown", (e) => {
   if (paused) return;
   if (e.code === "KeyE" || e.code === "KeyF" || e.code === "Enter") { if (!tryInteract()) useVehicle(); }
   if (e.code === "Space" && !player.car && player.y <= 0 && !player.swim && player.downT <= 0) { player.vy = 6.8; tone(300, 0.1, "sine", 0.05, 520); }
-  if (e.code === "KeyG") { glowOn = !glowOn; note(`Glow effects ${glowOn ? "on" : "off"}`); }
-  if (e.code === "KeyR") { station = (station + 1) % STATIONS.length; note(`📻 ${STATIONS[station].name}`); music.next = 0; }
+  if (e.code === "KeyG") { gfx = (gfx + 2) % 3; applyGfx(); note(["Graphics: low", "Graphics: medium (glow)", "Graphics: high (shadows, glow, shading)"][gfx]); }
+  if (e.code === "KeyR") { if (!player.car && MAG[inv.cur] && !player.swim) { if (!startReload()) note(magOf(inv.cur) >= MAG[inv.cur] ? "Magazine is full" : "No spare ammo"); } else { station = (station + 1) % STATIONS.length; note(`📻 ${STATIONS[station].name}`); music.next = 0; } }
   if (e.code === "KeyH" && player.car) horn();
   if (e.code === "KeyC") camMode = (camMode + 1) % 2;
   if (e.code === "KeyQ") cycleWeapon(1);
@@ -1320,7 +1571,7 @@ function updateMissions(dt) {
       if (money >= cost) {
         money -= cost; save(); car.hp = car.maxHp;
         const c = pick(["#ff3b8d", "#22d3ee", "#a855f7", "#f5d90a", "#16a085", "#ff8a4f"]);
-        car.color = c; car.mesh.userData.body.material = mat(c);
+        car.color = c; car.mesh.traverse((o) => { if (o.userData.paint) o.material = paintMat(c); }); if (car.mesh.userData.body && !car.mesh.userData.body.userData.paint) car.mesh.userData.body.material = mat(c);
         if (wanted > 0) { wanted = 0; calmCops(); }
         say("FRESH PAINT", `Fixed up${cost === 250 ? " and the heat is off" : ""} · -$${cost}`, "#ff4fd8");
       } else note(`Spray Shack: you need $${cost}`);
@@ -1375,7 +1626,11 @@ const WEAPONS = {
   smg: { name: "SMG", dmg: 13, range: 34, rate: 0.085, spread: 0.07, pellets: 1, pickup: 120, auto: true },
   shotgun: { name: "Shotgun", short: "Shotgun", dmg: 13, range: 18, rate: 0.85, spread: 0.2, pellets: 7, pickup: 16, two: true },
 };
-const inv = { order: ["fists", "bat", "pistol", "smg", "shotgun", "rifle", "sniper", "launcher"], has: { fists: true, pistol: true },
+// guns now have magazines: R reloads on foot (it still changes the radio in a car)
+const GUN_ID = { pistol: "pistol", smg: "smg", shotgun: "shotgun", rifle: "ar", sniper: "sniper", launcher: "rocket" };
+const MAG = { pistol: 12, smg: 30, shotgun: 6, rifle: 30, sniper: 5, launcher: 1 };
+const RELOAD = { pistol: 1.4, smg: 1.9, shotgun: 2.8, rifle: 2.1, sniper: 2.5, launcher: 2.6 };
+const inv = { order: ["fists", "bat", "pistol", "smg", "shotgun", "rifle", "sniper", "launcher"], has: { fists: true, pistol: true }, mag: {},
   ammo: { pistol: 36, smg: 0, shotgun: 0, rifle: 0, sniper: 0, launcher: 0 }, cur: "fists" };
 if (savedExtra.inv) { Object.assign(inv.has, savedExtra.inv.has); Object.assign(inv.ammo, savedExtra.inv.ammo); }
 player.armor = savedExtra.armor || 0;
@@ -1386,7 +1641,13 @@ function cycleWeapon(dir = 1) {
   inv.cur = owned[(owned.indexOf(inv.cur) + dir + owned.length) % owned.length];
   note(`${WEAPONS[inv.cur].name}${inv.cur === "fists" ? "" : ` · ${inv.ammo[inv.cur]} ammo`}`);
 }
-function selectWeapon(w) { if (w && inv.has[w]) { inv.cur = w; note(WEAPONS[w].name); } }
+function selectWeapon(w) { if (w && inv.has[w]) { inv.cur = w; player.reload = null; note(WEAPONS[w].name); } }
+const magOf = (w) => Math.min(inv.mag[w] ?? MAG[w] ?? 0, inv.ammo[w] || 0);
+function startReload() {
+  const w = inv.cur; if (!MAG[w] || player.reload || player.car || player.swim) return false;
+  if (magOf(w) >= MAG[w] || (inv.ammo[w] || 0) <= magOf(w)) return false;
+  player.reload = { w, t: 0, dur: RELOAD[w] }; tone(520, 0.05, "square", 0.04, 300); return true;
+}
 
 const tracers = [];
 const tracerMat = new THREE.LineBasicMaterial({ color: 0xfff0a0, transparent: true, opacity: 0.9 });
@@ -1451,8 +1712,10 @@ function playerAttack() {
     }
     return;
   }
+  if (player.reload) return;
   if (inv.ammo[inv.cur] <= 0) { tone(1400, 0.04, "square", 0.05); note("Out of ammo · press Q to switch"); fireCd = 0.3; return; }
-  inv.ammo[inv.cur]--;
+  if (magOf(inv.cur) <= 0) { startReload(); fireCd = 0.2; return; }
+  inv.ammo[inv.cur]--; inv.mag[inv.cur] = magOf(inv.cur) - 1; if (pgun) pgun.shotAt = gunClock;
   const base = aimTarget ? Math.atan2(aimTarget.z - player.z, aimTarget.x - player.x) : player.a;
   if (aimTarget) player.a = base;
   if (W.rocket) spawnRocket(player, base, "player");
@@ -1552,6 +1815,7 @@ function updateCombat(dt) {
   }
   const fireHeld = key("KeyJ") || mouseFire;
   updateRockets(dt);
+  if (player.reload) { player.reload.t += dt; if (player.reload.w !== inv.cur || player.car) player.reload = null; else if (player.reload.t >= player.reload.dur) { inv.mag[inv.cur] = Math.min(MAG[inv.cur], inv.ammo[inv.cur]); player.reload = null; tone(880, 0.04, "square", 0.04); } }
   if (!player.car && player.downT <= 0 && player.hp > 0 && fireHeld && fireCd <= 0 && (WEAPONS[inv.cur].auto || !firePrev)) playerAttack();
   firePrev = fireHeld;
   deployCops();
@@ -1872,6 +2136,7 @@ const SKY_DAY = new THREE.Color(0x8fcaff), SKY_DUSK = new THREE.Color(0xff8a6a),
 const skyColor = new THREE.Color();
 
 function sync(dt) {
+  gunClock += dt; updateDebris(dt);
   const t = performance.now() / 1000;
   const night = 0.5 - 0.5 * Math.cos((dayT / 300) * Math.PI * 2);
   for (const v of vehicles) {
@@ -1930,31 +2195,35 @@ function sync(dt) {
     const pra = p.ra; p.ra += wrap(p.a - p.ra) * (isP ? 1 - Math.exp(-30 * dt) : 1 - Math.exp(-9 * dt));
     const turn = wrap(p.ra - pra) / Math.max(dt, 1e-3);
     m.position.set(p.x, (isP ? player.y : 0) + sink + (swim ? -0.75 : 0), p.z); m.rotation.y = -p.ra;
-    const amp = moving && !down && !swim ? (running ? 1.1 : 0.75) : 0, ph = p.walk || 0, s1 = Math.sin(ph);
-    u.body.rotation.z = -Math.PI / 2 * p.fallK + (swim ? -1.3 : 0) * (1 - p.fallK) + (p.hurtT > 0 ? p.hurtT * 1.4 : 0);
-    u.body.position.y = 0.25 * p.fallK; u.body.position.x = -0.9 * p.fallK;
-    // hips bob and sway; the chest twists against the stride and leans into turns
-    u.hips.position.y = 0.92 - (amp ? Math.abs(Math.cos(ph)) * 0.055 * amp : Math.sin(t * 2.1 + p.x) * 0.004) - p.landK * 0.12;
-    RJ(u.hips, amp ? s1 * 0.07 * amp : 0, 0, 0);
-    RJ(u.torso, clamp(turn * amp * 0.04, -0.2, 0.2), -s1 * 0.12 * amp, -(running && moving ? 0.2 : moving ? 0.06 : 0) - p.landK * 0.2 + (p.hurtT > 0 ? p.hurtT * 0.4 : 0));
-    // people near you turn their head to look at you
-    let look = 0;
-    if (!isP && !down && !player.car) { const dx = PP.x - p.x, dz = PP.z - p.z; if (dx * dx + dz * dz < 64) look = -clamp(wrap(Math.atan2(dz, dx) - p.ra), -1.1, 1.1); }
-    RJ(u.head, 0, look, amp ? Math.sin(ph * 2) * 0.03 : 0);
-    for (let k = 0; k < 2; k++) {
-      const lph = ph + (k ? Math.PI : 0), sl = Math.sin(lph), cl = Math.cos(lph);
-      let lz, kz;
-      if (air) { lz = k ? -0.4 : 0.7; kz = k ? -0.6 : -1.2; }
-      else if (swim) { lz = (k ? -1 : 1) * Math.sin(t * 8) * 0.3; kz = -0.3; }
-      else if (down) { lz = 0.1; kz = -0.25; }
-      else if (amp) { lz = sl * amp * 0.8; kz = -(0.1 + Math.max(0, cl) * 0.95 * amp + (running ? 0.25 : 0)); }
-      else { lz = 0.02; kz = -0.06; }
-      lz += p.landK * 0.35; kz -= p.landK * 0.7;
-      RJ(u.legs[k], (k ? -1 : 1) * 0.03, 0, lz); RJ(u.knees[k], 0, 0, kz); RJ(u.ankles[k], 0, 0, -(lz + kz) * 0.55);
-      const az = -Math.sin(lph) * amp * 0.8;
-      if (swim) u.arms[k].rotation.set(0, 0, t * 6 + (k ? Math.PI : 0));
-      else RJ(u.arms[k], (k ? -1 : 1) * (air ? 0.7 : 0.08), 0, air ? 0.4 : az + (amp ? 0 : Math.sin(t * 2.1 + k) * 0.02));
-      RJ(u.elbows[k], 0, 0, swim ? 0.1 : air ? 0.6 : (running && moving ? 1.25 : moving ? 0.4 : 0.15) + Math.max(0, Math.sin(lph)) * 0.3 * amp);
+    const useMo = MOCAP && !down && !swim && p.fallK < 0.04;
+    if (useMo) mocapPose(p, u, dt, t, isP, moving, running, air, turn, jk, PP);
+    else {
+      const amp = moving && !down && !swim ? (running ? 1.1 : 0.75) : 0, ph = p.walk || 0, s1 = Math.sin(ph);
+      u.body.rotation.z = -Math.PI / 2 * p.fallK + (swim ? -1.3 : 0) * (1 - p.fallK) + (p.hurtT > 0 ? p.hurtT * 1.4 : 0);
+      u.body.position.y = 0.25 * p.fallK; u.body.position.x = -0.9 * p.fallK;
+      // hips bob and sway; the chest twists against the stride and leans into turns
+      u.hips.position.y = 0.92 - (amp ? Math.abs(Math.cos(ph)) * 0.055 * amp : Math.sin(t * 2.1 + p.x) * 0.004) - p.landK * 0.12;
+      RJ(u.hips, amp ? s1 * 0.07 * amp : 0, 0, 0);
+      RJ(u.torso, clamp(turn * amp * 0.04, -0.2, 0.2), -s1 * 0.12 * amp, -(running && moving ? 0.2 : moving ? 0.06 : 0) - p.landK * 0.2 + (p.hurtT > 0 ? p.hurtT * 0.4 : 0));
+      // people near you turn their head to look at you
+      let look = 0;
+      if (!isP && !down && !player.car) { const dx = PP.x - p.x, dz = PP.z - p.z; if (dx * dx + dz * dz < 64) look = -clamp(wrap(Math.atan2(dz, dx) - p.ra), -1.1, 1.1); }
+      RJ(u.head, 0, look, amp ? Math.sin(ph * 2) * 0.03 : 0);
+      for (let k = 0; k < 2; k++) {
+        const lph = ph + (k ? Math.PI : 0), sl = Math.sin(lph), cl = Math.cos(lph);
+        let lz, kz;
+        if (air) { lz = k ? -0.4 : 0.7; kz = k ? -0.6 : -1.2; }
+        else if (swim) { lz = (k ? -1 : 1) * Math.sin(t * 8) * 0.3; kz = -0.3; }
+        else if (down) { lz = 0.1; kz = -0.25; }
+        else if (amp) { lz = sl * amp * 0.8; kz = -(0.1 + Math.max(0, cl) * 0.95 * amp + (running ? 0.25 : 0)); }
+        else { lz = 0.02; kz = -0.06; }
+        lz += p.landK * 0.35; kz -= p.landK * 0.7;
+        RJ(u.legs[k], (k ? -1 : 1) * 0.03, 0, lz); RJ(u.knees[k], 0, 0, kz); RJ(u.ankles[k], 0, 0, -(lz + kz) * 0.55);
+        const az = -Math.sin(lph) * amp * 0.8;
+        if (swim) u.arms[k].rotation.set(0, 0, t * 6 + (k ? Math.PI : 0));
+        else RJ(u.arms[k], (k ? -1 : 1) * (air ? 0.7 : 0.08), 0, air ? 0.4 : az + (amp ? 0 : Math.sin(t * 2.1 + k) * 0.02));
+        RJ(u.elbows[k], 0, 0, swim ? 0.1 : air ? 0.6 : (running && moving ? 1.25 : moving ? 0.4 : 0.15) + Math.max(0, Math.sin(lph)) * 0.3 * amp);
+      }
     }
     if (!down && !swim) {
       if (isP) {
@@ -1963,11 +2232,14 @@ function sync(dt) {
         else if (inv.cur === "fists") {
           if (player.aimT > 0 || player.punchT > 0) { u.arms[0].rotation.set(0.15, 0, 0.9); u.elbows[0].rotation.z = 1.9; u.arms[1].rotation.set(-0.15, 0, player.punchT > 0 ? Math.PI / 2 : 0.9); u.elbows[1].rotation.z = player.punchT > 0 ? 0.05 : 1.9; if (player.punchT > 0) u.torso.rotation.y = -0.35; }
         }
+        else if (pgun) posePlayerGun(u, m, dt);
         else { u.arms[1].rotation.set(0, 0, Math.PI / 2); u.elbows[1].rotation.z = 0.05; if (W.two) { u.arms[0].rotation.set(-0.5, 0, Math.PI / 2 - 0.25); u.elbows[0].rotation.z = 0.55; } }
-      } else if (p.aimT > 0) { u.arms[1].rotation.set(0, 0, Math.PI / 2); u.elbows[1].rotation.z = 0.05; }
+      } else if (p.aimT > 0) { u.arms[1].rotation.set(0, 0, Math.PI / 2); u.elbows[1].rotation.z = 0.05; u.arms[0].rotation.set(-0.45, 0, Math.PI / 2 - 0.3); u.elbows[0].rotation.z = 0.5; }
+      if (!isP) pedGun(p, u, p.aimT > 0 && !down);
     }
+    if (isP) ensureGun(swim || down);
     if (isP) {
-      u.gun.visible = inv.cur !== "fists" && !swim && !down;
+      u.gun.visible = (inv.cur === "bat") && !swim && !down;
       u.gun.scale.set(inv.cur === "launcher" ? 2.2 : 1, { pistol: 0.38, smg: 0.55, shotgun: 0.85, rifle: 0.95, sniper: 1.2, launcher: 0.9, bat: 0.95 }[inv.cur] || 0.4, inv.cur === "launcher" ? 2.2 : 1);
       u.gun.material = inv.cur === "bat" ? batMat : gunMat;
     }
@@ -2042,9 +2314,11 @@ function sync(dt) {
   if (block) tmp.y = Math.max(tmp.y, block.h + 2);
   if (!camReady) { camPos.copy(tmp); camReady = true; } else camPos.lerp(tmp, 1 - Math.exp(-5 * dt));
   camLook.set(P.x + Math.cos(heading) * 3, (player.car ? 1.2 : player.swim ? 0.6 : 1.4) + Math.max(0, (player.car ? player.car.y : player.y) || 0), P.z + Math.sin(heading) * 3);
+  if (sun.castShadow) { sun.target.position.set(P.x, 0, P.z); sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 260); }
   camera.position.copy(camPos);
   if (shake > 0) camera.position.add(tmp.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
   camera.lookAt(camLook);
+  if (window.__camOverride) { const o = window.__camOverride, P2 = playerPos(), c2 = Math.cos(player.a), s2 = Math.sin(player.a); camera.position.set(P2.x + c2 * o[0] - s2 * o[2], o[1], P2.z + s2 * o[0] + c2 * o[2]); camera.lookAt(P2.x + c2 * (o[3] || 0), o[4] ?? 1.2, P2.z + s2 * (o[3] || 0)); }
   camera.fov = lerp(camera.fov, 62 + Math.min(sp, 46) * 0.3, 1 - Math.exp(-3 * dt)); camera.updateProjectionMatrix();
 }
 
@@ -2227,8 +2501,8 @@ function drawHud() {
     const W = WEAPONS[inv.cur];
     hx.fillStyle = "rgba(10,4,24,0.72)"; rr(14, HUD_H - 66, 210, 52, 12); hx.fill();
     hx.textAlign = "left"; hx.fillStyle = "#fff"; hx.font = "900 15px 'Trebuchet MS', sans-serif"; hx.fillText(W.name.toUpperCase(), 26, HUD_H - 46);
-    hx.font = "800 13px 'Trebuchet MS', sans-serif"; hx.fillStyle = inv.cur !== "fists" && inv.ammo[inv.cur] === 0 ? "#ff5f5f" : "#ffd84f";
-    hx.fillText(inv.cur === "fists" ? "punch" : `${inv.ammo[inv.cur]} ammo`, 26, HUD_H - 26);
+    hx.font = "800 13px 'Trebuchet MS', sans-serif"; hx.fillStyle = MAG[inv.cur] && magOf(inv.cur) === 0 ? "#ff5f5f" : "#ffd84f";
+    hx.fillText(WEAPONS[inv.cur].melee ? (inv.cur === "fists" ? "punch" : "swing") : player.reload ? "reloading…" : `${magOf(inv.cur)} / ${Math.max(0, inv.ammo[inv.cur] - magOf(inv.cur))}`, 26, HUD_H - 26);
     hx.fillStyle = "rgba(255,255,255,0.55)"; hx.font = "11px 'Trebuchet MS', sans-serif";
     hx.fillText(inv.order.filter((w) => inv.has[w]).map((w) => `${inv.order.indexOf(w) + 1}`).join(" "), 112, HUD_H - 26, 108);
     if (aimTarget) {
@@ -2375,6 +2649,8 @@ function frame(now) {
   drawHud();
 }
 
+// the city casts and catches shadows
+scene.traverse((o) => { if (o.isMesh && o.material !== blobMat && !(o.material.transparent && o.material.opacity < 0.9)) { o.receiveShadow = true; if (!o.isInstancedMesh || o.count < 4000) o.castShadow = true; } });
 spawnParked();
 const starter = makeVehicle("sport", SPAWN.x + 2, SPAWN.z + 12, -Math.PI / 2, null, "#ff3b8d"); starter.parked = true;
 for (let k = 0; k < 14; k++) spawnTraffic(player, 30, 170);
@@ -2391,7 +2667,8 @@ $("reset").addEventListener("click", () => { if (confirm("Start the story over? 
 requestAnimationFrame(frame);
 
 // Small hooks so the game can be checked automatically.
+applyGfx();
 window.__state = () => ({ hp: player.hp, weapon: inv.cur, ammo: { ...inv.ammo }, dead: peds.filter((p) => p.state === "dead").length, hostiles: peds.filter((p) => p.state === "attack").length, money, wanted, inCar: !!player.car, x: playerPos().x, z: playerPos().z, sp: playerSpeed(), story: storyIdx,
   mission: mission && mission.def.title, obj: mission && mission.obj, vehicles: vehicles.length, cops: vehicles.filter((v) => v.driver === "cop").length, peds: peds.length });
 window.__teleport = (x, z) => { const P = playerPos(); P.x = x; P.z = z; P.vx = 0; P.vz = 0; snapCamera(); };
-window.__debug = { get vehicles() { return vehicles; }, setDriverMesh, step: (n, dt = 1 / 30) => { for (let k = 0; k < n; k++) update(dt); }, RAMPS, SHOPS, ARMORY_SHOP, MYGARAGE, LAND, openArmory, openGarage, get robbing() { return robbing; }, setMap: (v) => { mapOpen = v; }, clearMission: () => { cleanupMission(); mission = null; dialog.t = 0; }, marisol, vance, inv, pickups, get peds() { return peds; }, player, spawnGang, setStory: (n) => { storyIdx = n; }, STORY_MARK, GARAGE, DOCKS, corner, starter, get car() { return player.car; }, get mission() { return mission; }, setDay: (t) => { dayT = t; }, wantedSet: (w) => { wanted = w; } };
+window.__debug = { get vehicles() { return vehicles; }, makeVehicle, player, camera, scene, sync, get pgun() { return pgun; }, startReload, setGfx: (v) => { gfx = v; applyGfx(); }, setDriverMesh, step: (n, dt = 1 / 30) => { for (let k = 0; k < n; k++) update(dt); }, RAMPS, SHOPS, ARMORY_SHOP, MYGARAGE, LAND, openArmory, openGarage, get robbing() { return robbing; }, setMap: (v) => { mapOpen = v; }, clearMission: () => { cleanupMission(); mission = null; dialog.t = 0; }, marisol, vance, inv, pickups, get peds() { return peds; }, player, spawnGang, setStory: (n) => { storyIdx = n; }, STORY_MARK, GARAGE, DOCKS, corner, starter, get car() { return player.car; }, get mission() { return mission; }, setDay: (t) => { dayT = t; }, wantedSet: (w) => { wanted = w; } };

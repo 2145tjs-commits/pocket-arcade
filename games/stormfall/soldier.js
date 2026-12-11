@@ -147,7 +147,7 @@ export function clearDebris() { for (const d of debris) d.obj.parent && d.obj.pa
 
 /* ---------- muzzle flash ---------- */
 let flashTex = null;
-function makeFlash() {
+export function makeFlash() {
   if (!flashTex) {
     const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
     const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,250,220,1)'); gr.addColorStop(0.25, 'rgba(255,200,90,0.9)'); gr.addColorStop(1, 'rgba(255,120,20,0)');
@@ -178,7 +178,7 @@ export function setHeld(R, key, gun) {
 // left hand targets come as ['g', [x,y,z]] in the gun's frame or ['b', [x,y,z]] in the body's frame (from the hips)
 const POUCH = ['b', [-0.17, -0.02, -0.1]], BACK = ['b', [0.16, 0.55, 0.18]], CHEST = ['b', [-0.05, 0.25, -0.2]];
 const off = (p, dx, dy, dz) => ['g', [p[0] + dx, p[1] + dy, p[2] + dz]];
-function reloadScript(id, u, P) {
+export function reloadScript(id, u, P) {
   const r = { L: null, R: null, tilt: [0, 0, 0, 0, 0], mag: 'in', handle: 0, slide: 0, pump: 0, boltUp: 0, boltBack: 0, held: null, rocket: 'in' };
   const fore = ['g', P.fore], well = P.well;
   if (id === 'ar' || id === 'smg') {
@@ -211,7 +211,7 @@ function reloadScript(id, u, P) {
   return r;
 }
 // after a shot: pump the shotgun, work the sniper's bolt
-function shotScript(id, s) {
+export function shotScript(id, s) {
   const r = { pump: 0, boltUp: 0, boltBack: 0, R: null, ejectAt: id === 'shotgun' ? 0.4 : id === 'sniper' ? 0.62 : 0 };
   if (id === 'shotgun') { r.pump = ramp(s, 0.2, 0.36) * (1 - ramp(s, 0.42, 0.56)); }
   if (id === 'sniper' && s > 0.25 && s < 1.4) {
@@ -221,8 +221,8 @@ function shotScript(id, s) {
   }
   return r;
 }
-const KICK = { pistol: [0.045, 0.14], smg: [0.018, 0.04], ar: [0.028, 0.06], shotgun: [0.07, 0.2], sniper: [0.08, 0.16], rocket: [0.05, 0.08] };
-const CASE = { pistol: 'small', smg: 'small', ar: 'small', sniper: 'big', shotgun: 'shell' };
+export const KICK = { pistol: [0.045, 0.14], smg: [0.018, 0.04], ar: [0.028, 0.06], shotgun: [0.07, 0.2], sniper: [0.08, 0.16], rocket: [0.05, 0.08] };
+export const CASE = { pistol: 'small', smg: 'small', ar: 'small', sniper: 'big', shotgun: 'shell' };
 
 /* ---------- the per-frame pose ---------- */
 const _Q = new THREE.Quaternion(), _Qy = new THREE.Quaternion(), _E = new THREE.Euler(), _gp = new THREE.Vector3(), _sh = new THREE.Vector3(), _hips = new THREE.Vector3();

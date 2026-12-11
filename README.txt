@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v8.5 (2026-12-11)
+- Neon Bay 3D 4.0: everyone moves with motion capture, guns are detailed and held with both hands, with magazines, R to reload and reload animations. New car models with curved bodies, glass cabins, clear-coat paint and spoked wheels. Real sun shadows, soft shading and a colour grade; G cycles high, medium and low graphics.
+
 v8.4 (2026-12-11)
 - Lucky Lane 1.1: Texas Hold'em against five bots (each with its own style), and every table now fits phones and touch screens.
 
