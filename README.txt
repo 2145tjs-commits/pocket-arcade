@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v8.0 (2026-12-11)
+- Odd One Out 1.1: players are now detailed little robots, with screen faces and blinking eyes, chest lights, jointed arms and legs, a walk cycle, ghost robots and knocked-apart bodies.
+
 v7.9 (2026-12-11)
 - Nitro Pitch 2.6: accurate shadows. The stadium light is straight overhead, so shadows land right under the ball and cars, sharper and clearly dark. Reflections no longer wash them out.
 
