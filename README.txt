@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v6.7 (2026-12-10)
+- Lost Levels 4.4: the hazmat suit is shaded by the room (lit from above, darker underneath), and stronger, wider bounce light.
+
 v6.6 (2026-12-10)
 - Lost Levels 4.3: baked bounce lighting. Light bouncing off the floor and walls now tints and fills the rooms, and corners and wall edges are shaded.
 

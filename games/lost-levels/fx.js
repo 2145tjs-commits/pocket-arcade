@@ -131,7 +131,7 @@ export function flashlightCookie() {
 export const AOShader = {
   uniforms: {
     tDiffuse: { value: null }, tDepth: { value: null }, proj: { value: new THREE.Matrix4() }, projInv: { value: new THREE.Matrix4() },
-    radius: { value: 0.55 }, strength: { value: 1.1 }, maxDist: { value: 22 }, time: { value: 0 }, bounce: { value: 0.6 }, giRadius: { value: 1.6 },
+    radius: { value: 0.55 }, strength: { value: 1.1 }, maxDist: { value: 22 }, time: { value: 0 }, bounce: { value: 1.1 }, giRadius: { value: 2.4 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse, tDepth; uniform mat4 proj, projInv; uniform float radius, strength, maxDist, time, bounce, giRadius; varying vec2 vUv;
@@ -139,7 +139,7 @@ export const AOShader = {
     #if defined(LOW) && LOW == 1
     #define GI_N 4
     #else
-    #define GI_N 8
+    #define GI_N 12
     #endif
     float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
     void main(){

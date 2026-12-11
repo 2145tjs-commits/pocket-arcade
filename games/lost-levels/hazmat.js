@@ -21,7 +21,11 @@ export function buildHazmat(src, { local = false } = {}) {
       const m = o.material = o.material.clone();
       if (m.name === 'suit_nbc_glass') { m.transparent = true; m.opacity = 0.55; m.roughness = 0.04; m.metalness = 0.6; m.color.setRGB(0.04, 0.05, 0.05); m.depthWrite = false; }
       else { m.roughness = m.name === 'suit_nbc_gasmask' ? 0.45 : 0.62; m.metalness = 0; m.transparent = false; m.alphaTest = 0; }
-      if (m.map && m.name !== 'suit_nbc_glass') { m.emissiveMap = m.map; m.emissive = new THREE.Color(0, 0, 0); m.userData.ambientLit = true; } // the rooms' light is baked, so the suit gets matching ambient light
+      if (m.map && m.name !== 'suit_nbc_glass') {
+        m.emissiveMap = m.map; m.emissive = new THREE.Color(0, 0, 0); m.userData.ambientLit = true;
+        m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\t{ vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance *= 0.25 + 0.75 * smoothstep(-0.6, 0.9, wn.y); }'); };
+        m.customProgramCacheKey = () => 'suit-sky-1';
+      } // the rooms' light is baked, so the suit gets matching ambient light
       if (local && (m.name === 'suit_nbc_glass' || m.name === 'suit_nbc_gasmask')) o.visible = false; // your own visor and mask would sit in front of the camera
       o.userData.noShadow = local; // your own body would block the flashlight
     }

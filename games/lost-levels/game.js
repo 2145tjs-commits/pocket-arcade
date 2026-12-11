@@ -1619,7 +1619,7 @@ const lerpAngle = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - M
 const player = { x: 0, z: 0, y: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, stamina: 100, mind: 100, battery: 100, light: false, crouch: false, h: 0.95, bobT: 0, stepT: 0, dead: false };
 const flashlight = new THREE.SpotLight(0xfff2d8, 0, 32, 0.45, 0.45, 1.1);
 flashlight.position.set(0.12, -0.14, -0.5); flashlight.shadow.mapSize.set(1024, 1024); flashlight.shadow.bias = -0.0004; flashlight.shadow.normalBias = 0.03; flashlight.shadow.camera.near = 0.1; flashlight.shadow.camera.far = 32; camera.add(flashlight); camera.add(flashlight.target); flashlight.target.position.set(0.1, -0.15, -1);
-let myBody = null; const BODY_YAW = 0; const suitAmbient = new THREE.Color(1, 1, 1), _sa = new THREE.Color(), SUIT_AMB = [0.32, 0.2, 0.18, 0.26];
+let myBody = null; const BODY_YAW = 0; const suitAmbient = new THREE.Color(1, 1, 1), _sa = new THREE.Color(), SUIT_AMB = [0.42, 0.26, 0.22, 0.34];
 if (hazmatScene) { myBody = buildHazmat(hazmatScene, { local: true }); myBody.visible = false; scene.add(myBody); }
 // the flashlight you hold: in first person it sits low on the right of the view, in third person it is in the suit's hand.
 // the beam comes out of its lens, so it bobs and sways with it
