@@ -2,23 +2,19 @@
 <html lang="en"><head><meta charset="utf-8"><title>Pocket Arcade</title><link rel="stylesheet" href="arcade.css"></head>
 <body class="popup">
   <div class="cabinet">
-    <div class="marquee"><div class="bulbs"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><h1>POCKET ARCADE <span class="arcadeVer">v5.6</span></h1></div>
-    <div class="screen">
-      <div class="screenTop"><span id="screenTitle">SELECT A GAME</span><span class="blink">PRESS START</span></div>
-      <div id="grid" class="grid"></div>
-    </div>
-    <div class="deck">
-      <div class="stick"><div class="ball"></div>Arrows to pick · Enter to play</div>
-      <div class="coins">PLAYS <b id="tokens">000</b></div>
-    </div>
-    <button id="openFull" class="fullBtn">OPEN THE FULL ARCADE</button>
+    <header class="top">
+      <h1>Pocket Arcade</h1>
+      <p class="meta"><span class="arcadeVer">v5.7</span> · <span id="tokens">0</span> plays</p>
+    </header>
+    <ol id="grid" class="list"></ol>
+    <button id="openFull" class="fullBtn">Open the full arcade →</button>
   </div>
   <div id="player">
     <div class="playerBar">
-      <button id="playerBack" title="Back to the game list">◀ GAMES</button>
+      <button id="playerBack" title="Back to the game list">← Games</button>
       <span id="playerTitle"></span>
-      <span class="playerHint">Click the game to play · Some games play better full size</span>
-      <button id="playerTab" title="Open this game in its own tab">OPEN IN TAB ↗</button>
+      <span class="playerHint">Click the game to play · some play better full size</span>
+      <button id="playerTab" title="Open this game in its own tab">Open in tab ↗</button>
     </div>
     <iframe id="playerFrame" allow="autoplay; fullscreen; gamepad" title="Game"></iframe>
   </div>

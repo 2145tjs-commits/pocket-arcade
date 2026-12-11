@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v5.7 (2026-12-10)
+- Cleaner arcade menu: a plain game list with a details panel, no neon or blinking.
+
 v5.6 (2026-12-10)
 - New game: Odd One Out, a social-deduction game. Do tasks, find the odd one out, call meetings and vote. Four maps (Deep-Sea Station, Haunted Mansion, The Backrooms, Robot Factory), solo with bots or online with a code.
 
