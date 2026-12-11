@@ -89,6 +89,27 @@ function select(i) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  // teal hexagons down both margins (full arcade page only), fading out toward the middle
+  if (document.body.classList.contains('big')) {
+    const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'hexfield'); svg.setAttribute('aria-hidden', 'true');
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const draw = () => {
+      svg.innerHTML = ''; const W = innerWidth, H = Math.max(innerHeight, document.body.scrollHeight), R = 46, hw = Math.sqrt(3) * R;
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H); seed = 7;
+      const side = Math.max(140, (W - 1080) / 2 + 60); // how far in from each edge the pattern reaches
+      for (let row = -1; row * R * 1.5 < H + R; row++) for (let col = -1; col * hw < W + hw; col++) {
+        const cx = col * hw + (row % 2 ? hw / 2 : 0), cy = row * R * 1.5, d = Math.min(cx, W - cx);
+        const fade = 1 - Math.min(1, Math.max(0, d / side)); if (fade <= 0.02) continue;
+        const v = rnd(); if (v < 0.25) continue; // leave gaps
+        const pts = []; for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + k * Math.PI / 3, rr = R - 3; pts.push((cx + Math.cos(a) * rr).toFixed(1) + ',' + (cy + Math.sin(a) * rr).toFixed(1)); }
+        const h = document.createElementNS(NS, 'polygon'); h.setAttribute('points', pts.join(' '));
+        if (v < 0.55) { h.setAttribute('fill', 'none'); h.setAttribute('stroke', '#19c3b1'); h.setAttribute('stroke-width', '1.2'); h.setAttribute('opacity', (0.5 * fade).toFixed(2)); }
+        else { const shade = ['#0c4a45', '#0f6b63', '#139a8c', '#19c3b1'][Math.floor(rnd() * 4)]; h.setAttribute('fill', shade); h.setAttribute('opacity', ((0.25 + 0.55 * rnd()) * fade).toFixed(2)); }
+        svg.appendChild(h);
+      }
+    };
+    draw(); addEventListener('resize', draw); document.body.prepend(svg);
+  }
   // a few soap bubbles drifting up behind everything
   const bub = document.createElement('div'); bub.className = 'bubbles';
   const nB = document.body.classList.contains('popup') ? 5 : 14;
@@ -114,7 +135,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '7.3'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '7.4'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

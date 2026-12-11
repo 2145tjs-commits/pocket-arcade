@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v7.4 (2026-12-10)
+- Teal hexagon pattern down the margins of the arcade home.
+
 v7.3 (2026-12-10)
 - Arcade home restyled in black, teal and white.
 
