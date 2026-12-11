@@ -3,6 +3,7 @@ import * as THREE from './vendor/three.module.js';
 import { F, CAR, createGame, step, arenaSD, BOT_NAMES } from './sim.js';
 import { Peer, Signal, makeCode, cleanCode, roomId } from './net.js';
 import { buildCar, loadCars, CAR_STYLES } from './cars.js';
+import { RoomEnvironment } from './vendor/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const TEAM = [0x2f8cff, 0xff8a1f], TEAM_CSS = ['#4aa3ff', '#ff9a3d'], TEAM_NAME = ['Blue', 'Orange'];
@@ -23,7 +24,13 @@ renderer.setScissorTest(true);
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x0a0f24, 140, 420);
 scene.add(new THREE.HemisphereLight(0xc8dcff, 0x1a2a20, 1.35));
-const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(40, 90, 30); scene.add(sun);
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(40, 90, 30); scene.add(sun); scene.add(sun.target);
+// reflections: a soft studio-like environment the car paint, ball and floor reflect (three.js RoomEnvironment, open source)
+{ const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55; pm.dispose(); }
+// real shadows from the stadium light under the cars and ball
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.04;
+Object.assign(sun.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 10, far: 240 }); sun.shadow.camera.updateProjectionMatrix();
 
 function canvasTex(w, h, draw, repeat) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
@@ -131,7 +138,7 @@ function buildArena() {
     }
     g.font = `900 italic ${2.2 * s}px system-ui`; g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillText('NITRO PITCH', w / 2, h / 2 + 0.8 * s);
   });
-  const floor = new THREE.Mesh(fgeo, new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.85 })); scene.add(floor);
+  const floor = new THREE.Mesh(fgeo, new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.62, metalness: 0.05, envMapIntensity: 0.25 })); floor.receiveShadow = true; scene.add(floor);
   // ceiling
   const cgeo = new THREE.ShapeGeometry(shape, 24); cgeo.rotateX(Math.PI / 2); cgeo.translate(0, H, 0);
   scene.add(new THREE.Mesh(cgeo, new THREE.MeshBasicMaterial({ color: 0x0b1030, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })));
@@ -188,6 +195,7 @@ const ballTex = canvasTex(1024, 512, (g, w, h) => {
   for (let k = 0; k < 18; k++) { const x = (k % 6) * (w / 6) + (k > 5 ? w / 12 : 0), y = h * (k < 6 ? 0.18 : k < 12 ? 0.5 : 0.82); g.beginPath(); for (let a = 0; a < 6; a++) { const t = (a / 6) * Math.PI * 2; g[a ? 'lineTo' : 'moveTo'](x + Math.cos(t) * 26, y + Math.sin(t) * 26 * 1.6); } g.closePath(); g.fill(); }
 });
 const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 24), new THREE.MeshStandardMaterial({ map: ballTex, roughness: 0.35, metalness: 0.1, emissive: 0x16303a, emissiveIntensity: 0.6 }));
+ballMesh.castShadow = true;
 scene.add(ballMesh);
 const ballLight = new THREE.PointLight(0x9ff6ff, 6, 9, 2); scene.add(ballLight);
 function blob(r, op = 0.5) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: op, depthWrite: false })); m.rotation.x = -Math.PI / 2; return m; }

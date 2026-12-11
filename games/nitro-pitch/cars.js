@@ -32,11 +32,12 @@ export function buildCar(tint, flameColor, style = 0) {
   const model = models[style % models.length];
   const g = new THREE.Group();
   g.rotation.order = 'YXZ';
-  g.add(new THREE.Mesh(model.geo, new THREE.MeshStandardMaterial({
-    map: texture, color: tint, roughness: 0.5, metalness: 0.1,
+  const body = new THREE.Mesh(model.geo, new THREE.MeshPhysicalMaterial({
+    map: texture, color: tint, roughness: 0.38, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08, // glossy clear-coated paint
     // The pack's texture is dark grey, so glow it in the team colour to keep the cars readable.
-    emissive: tint, emissiveMap: texture, emissiveIntensity: 1.6,
-  })));
+    emissive: tint, emissiveMap: texture, emissiveIntensity: 0.9,
+  }));
+  body.castShadow = true; g.add(body);
   g.userData.wheels = [];
   g.userData.wheelR = 0.5;
 

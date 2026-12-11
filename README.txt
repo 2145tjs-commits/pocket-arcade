@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v7.5 (2026-12-10)
+- Nitro Pitch 2.3: glossy reflective car paint, reflections on the ball and floor, and real shadows under the cars and ball.
+
 v7.4 (2026-12-10)
 - Teal hexagon pattern down the margins of the arcade home.
 
