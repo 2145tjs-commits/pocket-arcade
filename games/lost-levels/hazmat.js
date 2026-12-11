@@ -10,7 +10,7 @@ const JUMP_FROM = 0.6, JUMP_RATE = 0.95; // seconds into the Jumping clip where 
 const lerp1 = (a, b, t) => a + (b - a) * t;
 export const SUIT_H = 1.08; // the game's scale: eyes at 0.95
 
-export function buildHazmat(src, { local = false } = {}) {
+export function buildHazmat(src, { local = false, height = SUIT_H, tint = null } = {}) {
   const g = new THREE.Group();
   const s = cloneSkinned(src);
   const bones = {};
@@ -26,12 +26,13 @@ export function buildHazmat(src, { local = false } = {}) {
         m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\t{ vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz); totalEmissiveRadiance *= 0.25 + 0.75 * smoothstep(-0.6, 0.9, wn.y); }'); };
         m.customProgramCacheKey = () => 'suit-sky-1';
       } // the rooms' light is baked, so the suit gets matching ambient light
+      if (tint && m.name === 'suit_nbc_body') m.color.set(tint);
       if (local && (m.name === 'suit_nbc_glass' || m.name === 'suit_nbc_gasmask')) o.visible = false; // your own visor and mask would sit in front of the camera
       o.userData.noShadow = local; // your own body would block the flashlight
     }
   });
   s.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(s), k = SUIT_H / (box.max.y - box.min.y);
+  const box = new THREE.Box3().setFromObject(s), k = height / (box.max.y - box.min.y);
   s.scale.setScalar(k); s.updateMatrixWorld(true);
   const b2 = new THREE.Box3().setFromObject(s);
   // centre on the hips, not the box (the T-pose arms and the tank on its back would pull the box off-centre)
@@ -45,7 +46,7 @@ export function buildHazmat(src, { local = false } = {}) {
   for (const [n, bn] of Object.entries(bones)) { const wq = new THREE.Quaternion(); bn.getWorldQuaternion(wq); rest[n] = { q: bn.quaternion.clone(), mq: inv.clone().multiply(wq) }; }
   g.rig = { bones, rest, pivot, root: s };
   if (local) { const h = bones[bk(B('Head'))]; if (h) h.userData.hide = true; }
-  g.userData.hazmat = true;
+  g.userData.hazmat = true; g.userData.height = height;
   return g;
 }
 
@@ -183,7 +184,7 @@ function animatedPose(m, o) {
   if (A.run) { A.run.setEffectiveWeight(wRun * (1 - c)); A.run.timeScale = 0.8 + amp * 0.3; }
   if (A.cidle) A.cidle.setEffectiveWeight(c * (1 - cMove));
   if (A.cwalk) { A.cwalk.setEffectiveWeight(c * cMove); A.cwalk.timeScale = 0.8 + cMove * 0.5; }
-  R.pivot.position.y = -SUIT_H * (0.31 * c * (1 - cMove) + 0.04 * c * cMove); // the crouch clips lower the hips, which the game handles here
+  R.pivot.position.y = -(m.userData.height || SUIT_H) * (0.31 * c * (1 - cMove) + 0.04 * c * cMove); // the crouch clips lower the hips, which the game handles here
   // jump: the airborne part of the Jumping clip, squeezed to fit the short hop, faded in over the other moves
   if (A.jump) {
     const j = o.jumpT ?? -1;

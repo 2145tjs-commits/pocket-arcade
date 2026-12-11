@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v6.9 (2026-12-10)
+- Stormfall 1.8: realistic look. Players are motion-captured suit characters in their own colors holding weapons in hand, leafy trees instead of cone pines, swaying grass, detailed ground, a real sky with sun glow, haze, shaded corners and natural color. Pretty graphics is now the default.
+
 v6.8 (2026-12-10)
 - Stormfall 1.7: edit your builds. Press T on a wall, click tiles to cut windows, doors and arches (you can walk and shoot through them), T to confirm, R to reset. T on a ramp turns it round. Edits sync online.
 
