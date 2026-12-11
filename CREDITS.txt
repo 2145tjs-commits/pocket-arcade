@@ -12,3 +12,6 @@ Car models used in Nitro Pitch
 
 3D engine
   three.js, MIT License. See shared/three/THREE-LICENSE.txt.
+
+Lost Levels player model: "backrooms hazmat (mixamo rigged)" by cooklittlelambs on Sketchfab.
+The creator says anyone can use it. Reduced in detail and resized for the game; the animation is done in code.
