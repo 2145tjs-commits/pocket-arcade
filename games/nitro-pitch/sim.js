@@ -212,14 +212,25 @@ function updateCar(g, c, inp, dt) {
         const l = Math.hypot(dx, dz), ux = dx / l, uz = dz / l;
         _t.set(_f.x, 0, _f.z); if (_t.lengthSq() < 0.01) _t.set(0, 0, 1); _t.normalize();
         _t2.set(-_t.z, 0, _t.x);
-        c.vel.addScaledVector(_t, uz * DODGE_IMPULSE).addScaledVector(_t2, ux * DODGE_IMPULSE);
+        // forward and back flips give a steady burst; side flips get stronger the faster you're already going
+        const spd = Math.min(1, Math.hypot(c.vel.x, c.vel.z) / MAX_SPEED), back = uz < 0 ? 1.07 : 1;
+        c.vel.addScaledVector(_t, uz * DODGE_IMPULSE * back).addScaledVector(_t2, ux * DODGE_IMPULSE * (1 + 0.9 * spd));
         c.vel.y = Math.max(0, c.vel.y * 0.2);
         c.ang.copy(_r).multiplyScalar(-uz * FLIP_RATE).addScaledVector(_f, ux * FLIP_RATE);
-        c.flipT = FLIP_TIME; g.events.push({ type: 'dodge', car: c });
+        c.flipT = FLIP_TIME; c.flipUz = uz; c.flipCancel = false; g.events.push({ type: 'dodge', car: c, dir: uz > 0.5 ? 'front' : uz < -0.5 ? 'back' : 'side' });
       } else { c.vel.addScaledVector(_u, JUMP_IMPULSE); g.events.push({ type: 'jump', car: c }); }
       c.dodged = true;
     }
-    if (c.flipT > 0) { c.flipT -= dt; if (c.flipT <= 0) c.ang.multiplyScalar(0.35); }
+    if (c.flipT > 0) {
+      c.flipT -= dt;
+      // flip cancel: pull the stick the opposite way partway through a front/back flip to stop the somersault (half-flips, cancels)
+      if (!c.flipCancel && c.flipT < FLIP_TIME - 0.08 && Math.abs(c.flipUz || 0) > 0.4 && inp.pitch * c.flipUz < -0.5) {
+        c.flipCancel = true; const wp = c.ang.dot(_r); c.ang.addScaledVector(_r, -wp * 0.92);
+      }
+      // ease the spin out over the last moment instead of stopping dead
+      if (c.flipT < 0.12) c.ang.multiplyScalar(Math.pow(0.35, dt / 0.12));
+      if (c.flipT <= 0) c.flipT = 0;
+    }
     else {
       // air control: pitch, yaw and roll; holding slide turns yaw input into roll
       let pitch = inp.pitch, yaw = inp.yaw, roll = inp.roll;
@@ -403,7 +414,7 @@ function checkGoal(g) {
   // the goal explosion shoves nearby cars
   for (const c of g.cars) { if (c.demoT > 0) continue; _t.subVectors(c.pos, b.pos); const d = _t.length(); if (d < 14) { c.vel.addScaledVector(_t.normalize(), (14 - d) * 1.4); c.vel.y += (14 - d) * 0.5; c.onGround = false; c.noGroundT = 0.2; } }
   b.vel.set(0, 0, 0); b.pos.set(0, -50, 0); b.exploded = true;
-  g.state = 'goal'; g.stateT = 3;
+  g.state = 'goal'; g.stateT = g.replays ? 10 : 3;
   if (g.overtime || (g.clock === 0 && g.score[0] !== g.score[1])) g.endPending = true;
 }
 function endMatch(g) {

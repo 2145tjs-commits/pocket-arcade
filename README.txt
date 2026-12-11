@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v7.7 (2026-12-11)
+- Nitro Pitch 2.4: real-looking mown turf, accurate shadows from an overhead stadium light (no more fake blobs), flip cancels, side flips that scale with speed, smoother flips, and goal replays (Space to skip).
+
 v7.6 (2026-12-10)
 - Touch controls on phones and tablets for Backrooms, Odd One Out, Neon Bay 3D, Neon Bay Nights, Nitro Pitch Mini and Pocket Rumble: a floating joystick, look or aim by dragging, and buttons for each game's actions.
 

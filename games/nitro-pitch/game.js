@@ -11,7 +11,7 @@ const TINT = [0x6fb6ff, 0xffa64d], FLAME = [0x8fe3ff, 0xffd27a];
 try { if (chrome.extension.getViews({ type: 'popup' }).includes(window)) document.documentElement.classList.add('popup'); } catch { /* not an extension page */ }
 
 const SAVE_KEY = 'nitro-pitch-3';
-const settings = { styles: [0, 2], fov: 105, dist: 1, ballCam: true, shake: true, mode: '1v1', diff: 1, minutes: 5, netName: '', netSize: 2 };
+const settings = { styles: [0, 2], fov: 105, dist: 1, ballCam: true, shake: true, replays: true, mode: '1v1', diff: 1, minutes: 5, netName: '', netSize: 2 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(settings)); } catch { /* blocked */ } };
 
@@ -24,13 +24,13 @@ renderer.setScissorTest(true);
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x0a0f24, 140, 420);
 scene.add(new THREE.HemisphereLight(0xc8dcff, 0x1a2a20, 1.35));
-const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(40, 90, 30); scene.add(sun); scene.add(sun.target);
+const sun = new THREE.DirectionalLight(0xfff6e8, 1.8); sun.position.set(6, 120, 4); scene.add(sun); scene.add(sun.target);
 // reflections: a soft studio-like environment the car paint, ball and floor reflect (three.js RoomEnvironment, open source)
 { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55; pm.dispose(); }
 // real shadows from the stadium light under the cars and ball
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.04;
-Object.assign(sun.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 10, far: 240 }); sun.shadow.camera.updateProjectionMatrix();
+Object.assign(sun.shadow.camera, { left: -44, right: 44, top: 64, bottom: -64, near: 60, far: 160 }); sun.shadow.camera.updateProjectionMatrix();
 
 function canvasTex(w, h, draw, repeat) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
@@ -123,22 +123,38 @@ function buildArena() {
   for (let i = 0; i < fp.count; i++) fuv.setXY(i, (fp.getX(i) + W) / (2 * W), 1 - (fp.getZ(i) + L) / (2 * L));
   const floorTex = canvasTex(1024, 1280, (g, w, h) => {
     const s = w / (2 * W), X = (x) => (x + W) * s, Z = (z) => (L - z) * s;
-    g.fillStyle = '#123a2e'; g.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 64) { g.fillStyle = (y / 64) % 2 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.05)'; g.fillRect(0, y, w, 64); }
-    g.fillStyle = 'rgba(255,138,31,0.10)'; g.fillRect(0, 0, w, h / 2); g.fillStyle = 'rgba(47,140,255,0.10)'; g.fillRect(0, h / 2, w, h / 2);
-    g.strokeStyle = 'rgba(230,250,255,0.85)'; g.lineWidth = 5;
+    // a mown stadium pitch: green turf with wide light/dark mowing stripes across the field
+    g.fillStyle = '#3d7a2c'; g.fillRect(0, 0, w, h);
+    const stripe = 5.12 * s; for (let k = 0; k * stripe < h; k++) { g.fillStyle = k % 2 ? 'rgba(255,255,210,0.07)' : 'rgba(0,30,0,0.10)'; g.fillRect(0, k * stripe, w, stripe); }
+    const vg = g.createRadialGradient(w / 2, h / 2, w * 0.1, w / 2, h / 2, h * 0.7); vg.addColorStop(0, 'rgba(255,255,220,0.04)'); vg.addColorStop(1, 'rgba(0,20,0,0.12)'); g.fillStyle = vg; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(245,248,240,0.9)'; g.lineWidth = 5;
     g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
     g.beginPath(); g.arc(w / 2, h / 2, 9.15 * s, 0, 7); g.stroke();
     g.beginPath(); g.arc(w / 2, h / 2, 1 * s, 0, 7); g.fillStyle = 'rgba(230,250,255,0.85)'; g.fill();
     for (const sz of [-1, 1]) {
       const zl = Z(sz * (L - RE)), zb = Z(sz * (L - RE - 14 * 1));
-      g.strokeStyle = sz < 0 ? 'rgba(120,190,255,0.9)' : 'rgba(255,180,110,0.9)';
+      g.strokeStyle = 'rgba(245,248,240,0.9)';
       g.strokeRect(X(-GW - 6), Math.min(zl, zb), (2 * GW + 12) * s, Math.abs(zb - zl));
       g.beginPath(); g.arc(w / 2, zb, 7 * s, sz < 0 ? Math.PI : 0, sz < 0 ? 2 * Math.PI : Math.PI); g.stroke();
     }
-    g.font = `900 italic ${2.2 * s}px system-ui`; g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillText('NITRO PITCH', w / 2, h / 2 + 0.8 * s);
+    g.font = `900 italic ${2.2 * s}px system-ui`; g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillText('NITRO PITCH', w / 2, h / 2 + 0.8 * s);
   });
-  const floor = new THREE.Mesh(fgeo, new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.62, metalness: 0.05, envMapIntensity: 0.25 })); floor.receiveShadow = true; scene.add(floor);
+  // close-up turf: thousands of blade strokes, tiled across the pitch, with matching bumps so light catches the grain
+  const bladeTex = canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = '#808080'; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 9000; k++) { const x = Math.random() * w, y = Math.random() * h, l = 4 + Math.random() * 9, a = -Math.PI / 2 + (Math.random() - 0.5) * 0.7, v = 90 + Math.random() * 120;
+      g.strokeStyle = `rgb(${v * 0.9 | 0},${v | 0},${v * 0.75 | 0})`; g.lineWidth = 1 + Math.random(); g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+  }, true);
+  bladeTex.colorSpace = THREE.NoColorSpace;
+  const turf = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.94, metalness: 0, envMapIntensity: 0.05, bumpMap: bladeTex, bumpScale: 0.6 });
+  turf.onBeforeCompile = (sh) => {
+    sh.uniforms.tBlade = { value: bladeTex };
+    sh.vertexShader = 'varying vec3 vTurfW;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTurfW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'uniform sampler2D tBlade; varying vec3 vTurfW;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+      '#include <map_fragment>\n\t{ vec3 b1 = texture2D(tBlade, vTurfW.xz * 0.9).rgb, b2 = texture2D(tBlade, vTurfW.xz * 0.13 + 0.37).rgb;\n\tdiffuseColor.rgb *= (0.55 + b1 * 0.9) * (0.8 + b2 * 0.4); }');
+  };
+  bladeTex.repeat.set(60, 75);
+  const floor = new THREE.Mesh(fgeo, turf); floor.receiveShadow = true; scene.add(floor);
   // ceiling
   const cgeo = new THREE.ShapeGeometry(shape, 24); cgeo.rotateX(Math.PI / 2); cgeo.translate(0, H, 0);
   scene.add(new THREE.Mesh(cgeo, new THREE.MeshBasicMaterial({ color: 0x0b1030, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })));
@@ -416,7 +432,7 @@ function flash(t, dur = 1.6) { flashMsg = { t, until: performance.now() + dur * 
 function start(mode) {
   const freeplay = mode === 'free', split = mode === 'split';
   settings.mode = mode; persist();
-  game = createGame({ mode: split ? '1v1' : mode, difficulty: settings.diff, minutes: settings.minutes, humans: split ? 2 : 1, styles: settings.styles, freeplay });
+  game = createGame({ mode: split ? '1v1' : mode, difficulty: settings.diff, minutes: settings.minutes, humans: split ? 2 : 1, styles: settings.styles, freeplay }); if (!game.freeplay) game.replays = settings.replays !== false;
   humans = game.cars.filter((c) => c.human);
   views.forEach((v, i) => { v.car = humans[i] || null; v.ready = false; v.ballCam = i === 0 ? settings.ballCam : v.ballCam; });
   rebuildCars(); buildPads();
@@ -454,6 +470,7 @@ function handleEvents(evs) {
       noise(1.2, 250, 0.5); tone(60, 0.8, 'sine', 0.35, 30); [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.5, 'sawtooth', 0.05), 300 + i * 90));
       cheer(0.45, 3.5);
       const kmh = Math.round(e.speed * 3.6);
+      if (game.replays !== false && !game.freeplay) startReplay(performance.now());
       banner = { title: 'GOAL!', sub: e.scorer ? `${e.scorer.name}${e.assist ? ' · assist ' + e.assist.name : ''}` : 'Own goal', extra: `${kmh} km/h`, team: e.team, until: performance.now() + 2800 };
       views.forEach((w) => (w.shake = 0.9));
     }
@@ -533,18 +550,51 @@ function drawHUD() {
 
 /* ================= frame loop ================= */
 const _m = new THREE.Vector3();
+/* ---------- goal replays: the last few seconds are recorded every frame, then played back after a goal ---------- */
+const REC = [], REC_KEEP = 7000;
+let replay = null;
+function recordFrame(now) {
+  if (replay && now >= replay.start) return; // don't record the replay itself
+  const f = { t: now, b: [...ballMesh.position.toArray(), ...ballMesh.quaternion.toArray()], c: carViews.map((v) => [...v.car.pos.toArray(), ...v.car.q.toArray(), v.car.boosting ? 1 : 0, v.car.demoT <= 0 ? 1 : 0]) };
+  REC.push(f); while (REC.length && now - REC[0].t > REC_KEEP) REC.shift();
+}
+function startReplay(goalT) { replay = { goalT, start: goalT + 2700, from: goalT - 4100, dur: 5200, skip: false }; }
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _pa = new THREE.Vector3(), _pb = new THREE.Vector3();
+function replayActive(now) { return replay && !replay.skip && now >= replay.start && now < replay.start + replay.dur && REC.length > 2; }
+function applyReplay(now) {
+  const e = now - replay.start, rec = replay.from + (e < 3000 ? e : 3000 + (e - 3000) * 0.5); // normal speed, then slow motion into the goal
+  let k = REC.findIndex((f) => f.t >= rec); if (k <= 0) k = 1; if (k < 0) k = REC.length - 1;
+  const A = REC[k - 1], B = REC[k], u = Math.max(0, Math.min(1, (rec - A.t) / Math.max(1, B.t - A.t)));
+  ballMesh.visible = true;
+  ballMesh.position.copy(_pa.fromArray(A.b, 0).lerp(_pb.fromArray(B.b, 0), u));
+  ballMesh.quaternion.copy(_qa.fromArray(A.b, 3).slerp(_qb.fromArray(B.b, 3), u));
+  carViews.forEach((v, i) => {
+    const a = A.c[i], b = B.c[i]; if (!a || !b) return;
+    v.outer.visible = !!b[8]; v.tag.visible = false;
+    v.outer.position.copy(_pa.fromArray(a, 0).lerp(_pb.fromArray(b, 0), u));
+    v.outer.quaternion.copy(_qa.fromArray(a, 3).slerp(_qb.fromArray(b, 3), u));
+    if (v.flame) v.flame.visible = !!b[7];
+  });
+  // a camera that sweeps slowly round the ball, low and close
+  const ang = e / 2600 + 0.6, bp = ballMesh.position;
+  for (const v of views) { if (!v.car) continue; const cam = v.cam; cam.up.set(0, 1, 0); cam.position.set(bp.x + Math.sin(ang) * 13, Math.max(2.2, bp.y + 4.5), bp.z + Math.cos(ang) * 13); cam.lookAt(bp); }
+}
+addEventListener('keydown', (e) => {
+  if (!replay || !replayActive(performance.now())) return;
+  if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyR') { replay.skip = true; if (game && NET.role !== 'guest') game.stateT = Math.min(game.stateT, 1.4); }
+});
 function syncScene(dt) {
   const b = game.ball, t = performance.now() / 1000;
-  ballMesh.visible = !b.exploded; ballShadow.visible = !b.exploded && b.pos.y < H;
+  ballMesh.visible = !b.exploded; ballShadow.visible = false; // the real shadow from the overhead light takes its place
   ballMesh.position.copy(b.pos); ballLight.position.copy(b.pos);
   const w = b.ang.length(); if (w > 1e-4) ballMesh.rotateOnWorldAxis(_m.copy(b.ang).divideScalar(w), w * dt);
   ballShadow.position.set(b.pos.x, 0.02, b.pos.z); const sh = Math.max(0.35, 1 - b.pos.y / 18); ballShadow.scale.setScalar(sh); ballShadow.material.opacity = 0.55 * sh;
   for (const v of carViews) {
     const c = v.car, alive = c.demoT <= 0;
-    v.outer.visible = alive; v.shadow.visible = alive; v.tag.visible = alive && !(humans.length === 1 && c === humans[0]);
+    v.outer.visible = alive; v.shadow.visible = false; v.tag.visible = alive && !(humans.length === 1 && c === humans[0]);
     if (!alive) continue;
     v.outer.position.copy(c.pos); v.outer.quaternion.copy(c.q);
-    v.shadow.position.set(c.pos.x, 0.02, c.pos.z); const s2 = Math.max(0.3, 1 - c.pos.y / 12); v.shadow.material.opacity = 0.4 * s2; v.shadow.visible = c.pos.y < 8 && c.normal.y > 0.7;
+    v.shadow.position.set(c.pos.x, 0.02, c.pos.z); const s2 = Math.max(0.3, 1 - c.pos.y / 12); v.shadow.material.opacity = 0.4 * s2;
     _m.set(0, 0, 1).applyQuaternion(c.q); v.shadow.rotation.z = Math.atan2(_m.x, _m.z);
     v.tag.position.set(c.pos.x, c.pos.y + 1.7, c.pos.z);
     if (v.flame) { v.flame.visible = c.boosting; v.flame.scale.setScalar(0.8 + Math.random() * 0.4); }
@@ -597,16 +647,24 @@ function frame(now) {
     hctx.clearRect(0, 0, hud.width, hud.height); return;
   }
   syncScene(dt);
+  recordFrame(now);
   const split = humans.length === 2;
   views.forEach((v, i) => {
     if (!v.car) return;
     v.rect = split ? [0, i === 0 ? 0 : h / 2, w, h / 2] : [0, 0, w, h];
     updateCamera(v, dt);
+    if (replayActive(now)) applyReplay(now);
     const [x, y, vw, vh] = v.rect;
     renderer.setViewport(x, h - y - vh, vw, vh); renderer.setScissor(x, h - y - vh, vw, vh);
     renderer.render(scene, v.cam);
   });
   drawHUD();
+  if (replayActive(now)) { // replay badge
+    const g = hctx, sc = hud.width / innerWidth; g.save(); g.scale(sc, sc);
+    g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(20, 20, 150, 40); g.fillStyle = '#ff3b3b'; g.beginPath(); g.arc(42, 40, 7, 0, 7); g.fill();
+    text(g, 'REPLAY', 104, 41, 18, '#fff', 'center', 900); text(g, 'Space to skip', innerWidth / 2, innerHeight - 30, 14, 'rgba(255,255,255,0.75)', 'center', 700);
+    g.restore();
+  }
 }
 requestAnimationFrame(frame);
 
@@ -847,7 +905,7 @@ function guestTick(dt) {
 function startOnline(roster, minutes, diff) {
   const size = roster.length / 2;
   if (carViews.length) for (const v of carViews) scene.remove(v.outer, v.shadow, v.tag);
-  game = createGame({ mode: `${size}v${size}`, difficulty: diff, minutes, roster });
+  game = createGame({ mode: `${size}v${size}`, difficulty: diff, minutes, roster }); game.replays = settings.replays !== false;
   if (NET.role === 'guest') for (const c of game.cars) c.human = c.pid === NET.myId; // the host's screen drives every other car
   humans = game.cars.filter((c) => c.pid === NET.myId);
   views.forEach((v, i) => { v.car = humans[i] || null; v.ready = false; v.ballCam = i === 0 ? settings.ballCam : v.ballCam; });
