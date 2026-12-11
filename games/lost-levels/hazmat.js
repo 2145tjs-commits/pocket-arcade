@@ -91,6 +91,37 @@ export function poseHazmat(m, o) {
   // your own body: fold the head away so it never covers the camera
   const h = R.bones[bk(B('Head'))]; if (h && h.userData.hide) h.scale.setScalar(0.001);
 }
+// your own suit: 'first' draws nothing but still casts your shadow; 'third' draws all of it
+export function setBodyMode(m, mode) {
+  if (m.userData.mode === mode) return; m.userData.mode = mode;
+  const first = mode === 'first';
+  m.traverse((o) => {
+    if (!o.isMesh) return;
+    const mt = o.material, glass = mt.name === 'suit_nbc_glass';
+    o.visible = true;
+    mt.colorWrite = !first; mt.depthWrite = !first && !glass;
+    o.castShadow = !glass; o.receiveShadow = !first; o.userData.noShadow = true;
+  });
+  const h = m.rig.bones[bk(B('Head'))]; if (h) { h.userData.hide = false; h.scale.setScalar(1); }
+}
+// first person: keep only the right arm. Bones are folded away by scaling them to nothing, and each child that should stay
+// gets the opposite scale, so the chain from the hips to the right hand stays full size while everything else collapses
+export function makeArmOnly(m) {
+  const b = m.rig.bones, S = (n, k) => { const bn = b[bk(B(n))]; if (bn) { bn.scale.setScalar(k); bn.userData.keepScale = k; } };
+  S('Hips', 1e-3); S('Spine', 1e3); S('Spine2', 1e-3); S('RightShoulder', 1e3);
+  S('LeftUpLeg', 1e-3); S('RightUpLeg', 1e-3); S('LeftShoulder', 1e-3); S('Neck', 1e-3);
+  m.userData.armOnly = true;
+  m.traverse((o) => { if (o.isMesh) { o.userData.noShadow = true; o.castShadow = false; o.receiveShadow = false; if (o.material.name === 'suit_nbc_glass' || o.material.name === 'suit_nbc_gasmask') o.visible = false; } });
+}
+// the arm held out holding the light; lift: 0 lowered .. 1 raised
+export function poseArm(m, lift, t) {
+  const R = m.rig;
+  turn(R, 'RightArm', 0, HOLD_X * 1.3, 0.05 - lift * 0.25);
+  turn(R, 'RightForeArm', 0, HOLD_X * 0.25, -0.12);
+  turn(R, 'RightHand', 0.05 * Math.sin(t * 1.3), 0, 0);
+  for (const [n, k] of Object.entries(R.bones)) if (k.userData.keepScale) k.scale.setScalar(k.userData.keepScale);
+}
+export function shoulderPos(m, out) { const sb = m.rig.bones[bk(B('RightArm'))]; return sb ? sb.getWorldPosition(out) : null; }
 // where the hand holding the light is (for putting the light there)
 // tint the suit with the room's light (called when a level starts)
 export function setSuitAmbient(m, color, k) { m.traverse((o) => { if (o.isMesh && o.material.userData.ambientLit) o.material.emissive.copy(color).multiplyScalar(k); }); }

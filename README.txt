@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v6.0 (2026-12-10)
+- Lost Levels 3.7: you see your gloved hand holding a real flashlight model that bobs, sways, clicks and lowers when off. Press T for third person. Ceiling lights and the flashlight cast real shadows of you, monsters and things. Dust removed, and you no longer see inside your own suit.
+
 v5.9 (2026-12-10)
 - Lost Levels 3.6: new lighting (light bouncing off walls, shaded corners), flashlight shadows and beam, light beams under lamps, dust, color grading, smoother edges. You now wear a hazmat suit: see your body when you look down, and other players appear in suits online. The heavy effects are on the High graphics setting.
 

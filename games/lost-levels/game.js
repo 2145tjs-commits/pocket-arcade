@@ -9,13 +9,14 @@ import { UnrealBloomPass } from './vendor/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { createWater } from './water.js';
-import { GradeShader, setGrade, beamGeometry, beamMaterial, createDust, flashlightCookie, AOShader } from './fx.js';
+import { GradeShader, setGrade, beamGeometry, beamMaterial, flashlightCookie, AOShader } from './fx.js';
 // Level 1's monster: a loaded model, all black
 import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
 const monstrGeo = await new GLTFLoader().loadAsync('models/monstr_black.glb').then((gl) => gl.scene).catch((e) => { console.warn('monster model failed to load', e); return null; }); // the rigged scene
 // Level 3's swimmer: Emery's Bloop model (rigged; bent in code to swim)
-import { buildHazmat, poseHazmat, handPos, setSuitAmbient } from './hazmat.js';
+import { buildHazmat, poseHazmat, handPos, setSuitAmbient, setBodyMode, makeArmOnly, poseArm, shoulderPos } from './hazmat.js';
 const hazmatScene = await new GLTFLoader().loadAsync('models/hazmat.glb').then((gl) => gl.scene).catch((err) => { console.warn('hazmat model failed to load', err); return null; }); // the player model
+const flashScene = await new GLTFLoader().loadAsync('models/flashlight.glb').then((gl) => gl.scene).catch((err) => { console.warn('flashlight model failed to load', err); return null; });
 const bloopScene = await new GLTFLoader().loadAsync('models/bloop.glb').then((gl) => gl.scene).catch((err) => { console.warn('Bloop model failed to load', err); return null; });
 
 const $ = (id) => document.getElementById(id);
@@ -87,8 +88,7 @@ const film = new ShaderPass(FilmShader); composer.addPass(film);
 composer.addPass(new OutputPass());
 const grade = new ShaderPass(GradeShader); composer.addPass(grade); // edge smoothing, sharpening and each level's color grade
 renderer.shadowMap.type = THREE.PCFShadowMap;
-const dust = createDust(scene);
-let shadowsOn = false;
+let shadowsOn = false, lampShadows = false;
 function setShadows(on) { // only the flashlight casts real-time shadows (High), everything else is baked into the level
   if (on === shadowsOn) return; shadowsOn = on;
   renderer.shadowMap.enabled = on; flashlight.castShadow = on; flashlight.map = on ? (flashlight.map || flashlightCookie()) : null;
@@ -108,8 +108,7 @@ function applyQuality() {
   renderer.setPixelRatio(q === 0 ? 0.7 : q === 1 ? 1 : Math.min(devicePixelRatio, 1.6));
   bloom.enabled = q > 0;
   grade.uniforms.aa.value = q > 0 ? 1 : 0; grade.uniforms.sharp.value = q === 0 ? 0.35 : q === 1 ? 0.22 : 0.15;
-  dust.points.visible = q > 0;
-  setShadows(q >= 2);
+  setShadows(q >= 1); lampShadows = q >= 2;
   aoPass.enabled = q >= 2;
   resize();
 }
@@ -118,7 +117,7 @@ function resize() {
   renderer.setSize(w, h, false); composer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   hud.width = w; hud.height = h;
-  const pr = renderer.getPixelRatio(); grade.uniforms.texel.value.set(1 / (w * pr), 1 / (h * pr)); dust.material.uniforms.px.value = pr * h / 900;
+  const pr = renderer.getPixelRatio(); grade.uniforms.texel.value.set(1 / (w * pr), 1 / (h * pr));
 }
 addEventListener('resize', resize);
 
@@ -1583,8 +1582,82 @@ const flashlight = new THREE.SpotLight(0xfff2d8, 0, 32, 0.45, 0.45, 1.1);
 flashlight.position.set(0.12, -0.14, -0.5); flashlight.shadow.mapSize.set(1024, 1024); flashlight.shadow.bias = -0.0004; flashlight.shadow.normalBias = 0.03; flashlight.shadow.camera.near = 0.1; flashlight.shadow.camera.far = 32; camera.add(flashlight); camera.add(flashlight.target); flashlight.target.position.set(0.1, -0.15, -1);
 let myBody = null; const BODY_YAW = 0; const suitAmbient = new THREE.Color(1, 1, 1), _sa = new THREE.Color(), SUIT_AMB = [0.32, 0.2, 0.18, 0.26];
 if (hazmatScene) { myBody = buildHazmat(hazmatScene, { local: true }); myBody.visible = false; scene.add(myBody); }
+// the flashlight you hold: in first person it sits low on the right of the view, in third person it is in the suit's hand.
+// the beam comes out of its lens, so it bobs and sways with it
+const flashVM = new THREE.Group(); camera.add(flashVM);
+let flashModel = null; const FL_LEN = 0.16;
+if (flashScene) {
+  flashModel = flashScene.clone(true);
+  const box = new THREE.Box3().setFromObject(flashModel), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const k = FL_LEN / size.x; flashModel.position.copy(c).multiplyScalar(-k); flashModel.scale.setScalar(k);
+  const turn = new THREE.Group(); turn.rotation.y = -Math.PI / 2; turn.add(flashModel); // the lens points along -x in the file; forward here is -z
+  flashModel = turn;
+  flashModel.traverse((o) => {
+    if (!o.isMesh) return; o.userData.noShadow = true; o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
+    const m = o.material = o.material.clone();
+    if (m.name === 'Black' || m.name === 'Btn axis') { m.metalness = 0.35; m.roughness = 0.45; m.color.setRGB(0.05, 0.05, 0.055); }
+    if (m.name === 'Glass') { m.transparent = true; m.opacity = 0.35; m.depthWrite = false; }
+    if (m.name === 'lamps' || m.name === 'Middle') { m.emissive = new THREE.Color(1, 0.95, 0.82); m.emissiveIntensity = 0; m.userData.lamp = true; }
+    m.envMapIntensity = 0.3;
+  });
+  flashVM.add(flashModel);
+}
+// your gloved right arm in first person, holding the flashlight
+let armVM = null; const armOff = new THREE.Vector3();
+if (hazmatScene) {
+  armVM = buildHazmat(hazmatScene); makeArmOnly(armVM); camera.add(armVM); poseArm(armVM, 1, 0);
+  camera.updateMatrixWorld(true); armVM.updateMatrixWorld(true);
+  const sp = shoulderPos(armVM, new THREE.Vector3()); camera.worldToLocal(sp); armOff.copy(sp); // where its shoulder sits, to line it up below and right of the eyes
+}
+const ARM_AT = new THREE.Vector3(0.21, -0.15, -0.05); // where your right shoulder is, seen from your eyes
+const FV = { base: new THREE.Vector3(0.15, -0.16, -0.3), lag: new THREE.Vector2(), lastYaw: 0, lastPitch: 0, kick: 0, raise: 0, lens: new THREE.Vector3(), aim: new THREE.Vector3() };
+const _hw = new THREE.Vector3(), _cq = new THREE.Quaternion();
+function updateFlashModel(dt, moving, third, mon) {
+  const p = player, on = p.light && p.battery > 0;
+  if (!flashModel || mon || p.dead) { flashVM.visible = false; if (armVM) armVM.visible = false; flashlight.position.set(0.12, -0.14, -0.5); flashlight.target.position.set(0.1, -0.15, -1); return; }
+  flashVM.visible = true;
+  flashModel.traverse((o) => { if (o.isMesh && o.material.userData.lamp) o.material.emissiveIntensity = on ? 3 : 0; });
+  FV.kick = Math.max(0, FV.kick - dt * 5);
+  FV.raise = lerp(FV.raise, on ? 1 : 0, 1 - Math.exp(-7 * dt));
+  if (armVM) armVM.visible = !third;
+  if (third && myBody && handPos(myBody, _hw)) {
+    // in the suit's right hand, pointing where you look
+    camera.worldToLocal(flashVM.position.copy(_hw));
+    flashVM.quaternion.identity();
+    flashVM.position.addScaledVector(_hw.set(0, 0, -1), 0.05);
+  } else {
+    // first person: bob with your steps, lag behind fast turns, kick when clicked, drop when off, pull in near walls
+    const dyaw = wrapPi(p.yaw - FV.lastYaw), dpitch = p.pitch - FV.lastPitch; FV.lastYaw = p.yaw; FV.lastPitch = p.pitch;
+    FV.lag.x = lerp(FV.lag.x, clamp(dyaw / Math.max(dt, 1e-3) * 0.012, -0.08, 0.08), 1 - Math.exp(-10 * dt));
+    FV.lag.y = lerp(FV.lag.y, clamp(dpitch / Math.max(dt, 1e-3) * 0.012, -0.06, 0.06), 1 - Math.exp(-10 * dt));
+    const k = Math.min(1, moving / 3.5), bobX = Math.cos(p.bobT) * 0.012 * k, bobY = -Math.abs(Math.sin(p.bobT)) * 0.01 * k;
+    const near = !losFast(p.x, p.z, p.x - Math.sin(p.yaw) * 0.55, p.z - Math.cos(p.yaw) * 0.55) ? 1 : 0;
+    FV.pull = lerp(FV.pull || 0, near, 1 - Math.exp(-10 * dt));
+    const idle = Math.sin(levelTime * 1.4) * 0.003;
+    const ox = bobX + FV.lag.x * 0.4, oy = bobY + idle - (1 - FV.raise) * 0.07 - FV.lag.y * 0.3, oz = FV.kick * 0.025 + FV.pull * 0.12;
+    const rx = -(1 - FV.raise) * 0.35 + FV.lag.y * 1.2 + FV.kick * 0.12 + FV.pull * 0.35, ry = FV.lag.x * 1.5, rz = -FV.lag.x * 0.8;
+    if (armVM) {
+      // the shoulder sits low and to the right of the eyes; the whole arm sways and bobs, the flashlight rides in its hand
+      armVM.visible = true; poseArm(armVM, FV.raise, levelTime);
+      armVM.rotation.set(rx, ry, rz);
+      armVM.position.set(ARM_AT.x + ox, ARM_AT.y + oy, ARM_AT.z + oz).sub(_hw.copy(armOff).applyEuler(armVM.rotation));
+      armVM.updateMatrixWorld(true);
+      handPos(armVM, _hw); camera.worldToLocal(flashVM.position.copy(_hw));
+      flashVM.rotation.set(rx, ry + 0.04, rz);
+      flashVM.position.add(_hw.set(-0.012, 0.022, -0.035).applyEuler(flashVM.rotation)); // sits in the palm, lens forward
+    } else {
+      flashVM.position.set(FV.base.x + ox, FV.base.y + oy, FV.base.z + oz);
+      flashVM.rotation.set(rx, ry + 0.06, rz);
+    }
+  }
+  // the beam leaves the lens and follows the flashlight's aim (in third person, where you look)
+  FV.lens.set(0, 0, -FL_LEN / 2 - 0.01).applyEuler(flashVM.rotation).add(flashVM.position);
+  flashlight.position.copy(FV.lens);
+  if (third) flashlight.target.position.set(FV.lens.x * 0.2, FV.lens.y * 0.2, -6);
+  else flashlight.target.position.copy(FV.aim.set(0, 0, -4).applyEuler(flashVM.rotation).add(FV.lens));
+}
 const lightPool = [];
-for (let k = 0; k < 10; k++) { const pl = new THREE.PointLight(0xfff1c8, 0, 10, 1.6); scene.add(pl); lightPool.push(pl); }
+for (let k = 0; k < 10; k++) { const pl = new THREE.PointLight(0xfff1c8, 0, 10, 1.6); pl.shadow.mapSize.set(512, 512); pl.shadow.bias = -0.002; pl.shadow.normalBias = 0.04; pl.shadow.camera.near = 0.05; scene.add(pl); lightPool.push(pl); }
 let hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 0.5), ambient = new THREE.AmbientLight(0xffffff, 0.1);
 scene.add(hemi, ambient);
 function nearestLight(x, z) { let best = 1e9; for (const l of lightList) { if (l.off) continue; const d = Math.hypot(l.x - x, l.z - z); if (d < best) best = d; } return best; }
@@ -1641,18 +1714,28 @@ function updatePlayer(dt) {
   camera.position.set(p.x + rx * sway, p.y + p.h + bob, p.z + rz * sway);
   camera.rotation.set(p.pitch, p.yaw, sway * 0.4, 'YXZ');
   if (window.__camHold) { const h = window.__camHold; camera.position.set(h.x, h.y, h.z); camera.rotation.set(h.pitch, h.yaw, 0, 'YXZ'); }
-  // your own body under you: look down to see your suit, legs walking and the hand holding the light
+  // third person: pull the camera back over the right shoulder, stopping short of walls and the ceiling
+  const third = save.third && !mon && !p.dead && !window.__camHold && state === 'play';
+  if (third) {
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rxs = Math.cos(p.yaw), rzs = -Math.sin(p.yaw), cp = Math.cos(p.pitch);
+    const hx = p.x + rxs * 0.22, hz = p.z + rzs * 0.22, hy = p.y + p.h + 0.08;
+    let dist = 1.45;
+    for (let k = 0; k < 12 && dist > 0.2; k++) { const tx = hx - fx * cp * (dist + 0.15), tz = hz - fz * cp * (dist + 0.15); if (losFast(p.x, p.z, tx, tz)) break; dist *= 0.82; }
+    camera.position.set(hx - fx * cp * dist, Math.min(L.wh - 0.12, hy - Math.sin(p.pitch) * dist), hz - fz * cp * dist);
+  }
+  // your own suit: drawn in third person; in first person it is invisible but still casts your shadow
   if (myBody) {
     myBody.visible = !mon && !p.dead && !window.__camHold;
     if (myBody.visible) {
-      const back = window.__bodyBack ?? 0.07; // a hair behind the eyes, so looking down shows your chest and feet
-      myBody.position.set(p.x + Math.sin(p.yaw) * back, p.y, p.z + Math.cos(p.yaw) * back);
+      setBodyMode(myBody, third ? 'third' : 'first');
+      myBody.position.set(p.x, p.y, p.z);
       myBody.rotation.y = p.yaw + BODY_YAW;
       myBody.userData.walk = (myBody.userData.walk || 0) + moving * dt * 2.1;
       myBody.userData.amp = lerp(myBody.userData.amp || 0, Math.min(1, moving / 4), 1 - Math.exp(-8 * dt));
       poseHazmat(myBody, { phase: myBody.userData.walk, amp: myBody.userData.amp, crouch: smooth((0.95 - p.h) / 0.37), light: p.light, pitch: p.pitch * 0.6, t: levelTime });
     }
   }
+  updateFlashModel(dt, moving, third, mon);
   const targetFov = save.fov + (wantSprint && moving > 4 ? 6 : 0);
   camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-6 * dt)); camera.updateProjectionMatrix();
   // flashlight battery
@@ -1794,8 +1877,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null) {
   MAT.light.color.setRGB(LV === 2 ? 2.1 : 2.1, LV === 2 ? 0.95 : 2.0, LV === 2 ? 0.4 : 1.75); // level 2's bulbs hang right over your head, so they glow less
   bloom.strength = LV === 3 ? 0.22 : LV === 2 ? 0.5 : 0.35;
   setGrade(grade, LV);
-  suitAmbient.set(L.hemi[0]).lerp(_sa.set(L.light), 0.5); if (myBody) setSuitAmbient(myBody, suitAmbient, SUIT_AMB[LV]);
-  dust.material.uniforms.color.value.set(L.light); dust.material.uniforms.amount.value = [0.55, 0.4, 0.7, 0.25][LV]; dust.material.uniforms.ceil.value = L.wh; dust.material.uniforms.floorY.value = LV === 3 ? -0.1 : 0;
+  suitAmbient.set(L.hemi[0]).lerp(_sa.set(L.light), 0.5); if (myBody) setSuitAmbient(myBody, suitAmbient, SUIT_AMB[LV]); if (armVM) setSuitAmbient(armVM, suitAmbient, SUIT_AMB[LV]);
   renderer.toneMappingExposure = LV === 3 ? 0.72 : 1.2; // the Poolrooms' white tile washed everything out
   Object.assign(player, { x: L.cs / 2, z: L.cs / 2, y: 0, vx: 0, vz: 0, yaw: Math.random() * 6.28, pitch: 0, stamina: 100, mind: keepInventory ? Math.max(player.mind, 70) : 100, light: false, dead: false });
   if (LV === 3) player.mind = Math.max(player.mind, 80);
@@ -1928,7 +2010,8 @@ addEventListener('keydown', (e) => {
   }
   if (state !== 'play') return;
   if (e.code === 'KeyE') interact();
-  else if (e.code === 'KeyF') { if (player.battery > 0) { player.light = !player.light; sfxClick(); } else toast('The flashlight is dead'); }
+  else if (e.code === 'KeyF') { FV.kick = 1; if (player.battery > 0) { player.light = !player.light; sfxClick(); } else { sfxClick(); toast('The flashlight is dead'); } }
+  else if (e.code === 'KeyT') { save.third = !save.third; persist(); toast(save.third ? 'Third person (T)' : 'First person (T)'); }
   else if (e.code === 'KeyG') openDevPad();
   else if (e.code === 'KeyP' && DEV.on) devSpawnMonster();
   else if (e.code === 'KeyQ') { if (save.water > 0 && player.mind < 100) { save.water--; player.mind = Math.min(100, player.mind + 35); sfxDrink(); toast('Your thoughts settle'); } else if (!save.water) toast('No water left'); }
@@ -2014,7 +2097,7 @@ function lightsUpdate(t) {
     if (l.beam) l.beam.material.uniforms.level.value = lv * lv;
   }
   for (const c of touched) c.needsUpdate = true;
-  lightPool.forEach((pl, k) => { const e = near[k]; if (!e) { pl.intensity = 0; return; } const l = e[1]; pl.position.set(l.x, l.y, l.z); pl.intensity = L.lightI * 0.35 * l.level; });
+  lightPool.forEach((pl, k) => { const sh = lampShadows && shadowsOn && k < 2; if (pl.castShadow !== sh) { pl.castShadow = sh; } const e = near[k]; if (!e) { pl.intensity = 0; return; } const l = e[1]; pl.position.set(l.x, l.y - 0.05, l.z); pl.intensity = L.lightI * 0.35 * l.level * (sh ? 1.6 : 1); });
 }
 function frame(now) {
   requestAnimationFrame(frame);
@@ -2085,7 +2168,6 @@ function frame(now) {
   if (state === 'play' && levelTime < 1) { fade = 1 - levelTime; film.uniforms.fadeColor.value.set(0x000000); }
   if (state === 'play' && creature.active && creature.seen && creature.mesh && creature.mesh.userData.kind === 'hood') { const near = clamp(1 - Math.hypot(creature.x - player.x, creature.z - player.z) / 10, 0, 1); stat = Math.max(stat, near * 0.3); film.uniforms.grain.value += near * 0.12; film.uniforms.ab.value += near * 0.01; }
   film.uniforms.fade.value = fade; film.uniforms.stat.value = stat;
-  dust.material.uniforms.cam.value.copy(camera.position); dust.material.uniforms.time.value = t;
   if (shadowsOn && (shadowSweepT -= dt) <= 0) { shadowSweepT = 1.5; shadowSweep(); }
   composer.render(dt);
   drawHUD();
@@ -2439,7 +2521,7 @@ function leaveOnline() {
   $$('reQuit').onclick = leaveOnline;
 }
 
-window.__bk = { get myBody() { return myBody; }, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
+window.__bk = { get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
 
 // stir the Poolrooms water: a wake behind you as you wade, a big splash when you drop in, and drips from the ceiling far above
 function stirWater(dt) {
