@@ -10,8 +10,22 @@ import { RenderPass } from './vendor/postprocessing/RenderPass.js';
 import { ShaderPass } from './vendor/postprocessing/ShaderPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { GradeShader, AOShader } from '../lost-levels/fx.js';
+import { buildGun } from './guns.js';
+import { prepClips, buildSoldier, poseSoldier, setHeld, updateDebris, clearDebris } from './soldier.js';
+// the soldier: a rigged character with motion-capture moves, holding detailed guns with both hands
+const SOLDIER = await (async () => {
+  try {
+    const L = new GLTFLoader(), base = '../lost-levels/models/';
+    const src = (await L.loadAsync('models/soldier.glb')).scene;
+    const an = async (f) => { try { const g = await L.loadAsync(base + f); return { clip: g.animations[0], scene: g.scene }; } catch { return null; } };
+    const [idle, walk, run, jump] = await Promise.all([an('anim_idle.glb'), an('anim_walk.glb'), an('anim_run.glb'), an('anim_jump.glb')]);
+    const clips = prepClips({ idle, walk, run, jump }, src);
+    if (!clips.walk) throw new Error('no animations');
+    return { src, clips };
+  } catch (e) { console.warn('soldier failed to load; using the suit', e); return null; }
+})();
 // realistic characters: the suit model with motion-capture animation (shared with Lost Levels)
-const SUIT = await (async () => {
+const SUIT = SOLDIER ? null : await (async () => {
   try {
     const L = new GLTFLoader(), base = '../lost-levels/models/';
     const src = (await L.loadAsync(base + 'hazmat.glb')).scene;
@@ -916,9 +930,15 @@ function healMesh(id) {
 const heldKeyOf = (c) => { const it = c.slot >= 0 ? c.inv[c.slot] : null; return !it ? 'pick' : it.kind === 'weapon' ? it.id + ':' + it.rarity : 'h:' + it.id; };
 function setHeldMesh(c, key) {
   const u = c.mesh.userData; u.heldKey = key;
-  if (u.heldObj) u.heldObj.parent.remove(u.heldObj);
+  if (u.heldObj && u.heldObj.parent) u.heldObj.parent.remove(u.heldObj);
   let o;
-  if (c.holder) { // the suit carries it in its right hand
+  if (c.rig) { // the soldier: guns go in both hands (soldier.js), the pickaxe and heals in the right hand
+    if (key === 'pick') { o = pickaxeMesh(); o.scale.setScalar(0.86); o.rotation.x = -Math.PI / 2.4; o.position.set(0, 0.03, -0.04); c.holder.add(o); setHeld(c.rig, 'pick', null); }
+    else if (key.startsWith('h:')) { o = healMesh(key.slice(2)); o.scale.setScalar(0.8); o.position.set(0, -0.02, -0.06); c.holder.add(o); setHeld(c.rig, 'heal', null); }
+    else { const [id, r] = key.split(':'); setHeld(c.rig, key, buildGun(id, RAR[+r].color)); o = null; }
+    if (o) o.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+  }
+  else if (c.holder) { // the suit carries it in its right hand
     if (key === 'pick') { o = pickaxeMesh(); o.scale.setScalar(0.86); o.rotation.x = -Math.PI / 2.4; o.position.set(0, 0.05, -0.05); }
     else if (key.startsWith('h:')) { o = healMesh(key.slice(2)); o.scale.setScalar(0.8); o.position.set(0, -0.02, -0.08); }
     else { const [id, r] = key.split(':'); o = weaponMesh(id, +r); o.scale.setScalar(0.88); o.position.set(0.02, 0.02, -0.12); }
@@ -940,7 +960,13 @@ function makeChar({ id, name, look, ctl }) {
     inp: { fire: false, clickT: -9, interact: false, reload: false, slot: null, places: [], edits: [], aim: false, build: null, o: { x: 0, y: 0, z: 0 }, d: { x: 0, y: 0, z: -1 } },
   };
   c.mesh = charMesh(look); c.mesh.visible = false; c.mesh.traverse((o) => { if (o.isMesh && o.material !== blobMat) o.castShadow = true; }); scene.add(c.mesh);
-  if (SUIT) {
+  if (SOLDIER) {
+    const tint = new THREE.Color(look.shirt || '#8a8f70');
+    c.rig = buildSoldier(SOLDIER.src, SOLDIER.clips, { height: 1.85, tint });
+    scene.add(c.rig.root); c.holder = c.rig.holder; scene.add(c.holder); c.rig.root.visible = false;
+    const u = c.mesh.userData; if (u.glider) { u.glider.parent.remove(u.glider); u.glider.position.set(0, 2.4, 0); c.rig.root.add(u.glider); }
+  }
+  else if (SUIT) {
     const tint = new THREE.Color(look.shirt || '#c8b040').lerp(new THREE.Color('#d8d2b0'), 0.35); // each player's suit is dyed their own color
     c.suit = buildHazmat(SUIT, { height: 1.85, tint }); c.suit.visible = false;
     c.suit.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -1062,7 +1088,8 @@ function resetWorld(seed) {
   parts = [];
   for (const t of tracers) { scene.remove(t.l); t.l.geometry.dispose(); }
   tracers = [];
-  for (const c of chars) { scene.remove(c.mesh); if (c.suit) scene.remove(c.suit, c.holder); }
+  for (const c of chars) { scene.remove(c.mesh); if (c.suit) scene.remove(c.suit, c.holder); if (c.rig) { scene.remove(c.rig.root, c.rig.holder); if (c.rig.gun) scene.remove(c.rig.gun); } }
+  clearDebris();
   chars = []; bots = []; player = null;
   netQuiet = false;
 }
@@ -1135,6 +1162,8 @@ function startUse(c) {
   if ((H.hp && c.hp >= H.cap) || (H.sh && c.shield >= H.cap)) { if (c.ctl !== 'bot') privNote(c, H.hp ? 'Health is already full for this item' : 'Shield is already full for this item'); return; }
   c.using = { slot: c.slot, t: H.time, max: H.time };
 }
+const _mzv = new THREE.Vector3();
+function gunMuzzle(c) { const g = c.rig && c.rig.gun; if (!g || !c.rig.root.visible) return null; g.localToWorld(_mzv.fromArray(g.userData.pts.muzzle)); return { x: _mzv.x, y: _mzv.y, z: _mzv.z }; }
 function fireWeapon(c, o, d, aiming) {
   const it = c.slot >= 0 ? c.inv[c.slot] : null;
   if (!it || it.kind !== 'weapon') return false;
@@ -1142,7 +1171,8 @@ function fireWeapon(c, o, d, aiming) {
   if (c.fireCd > 0 || c.reloadT > 0 || c.using || c.state !== 'ground') return false;
   if (it.mag <= 0) { if (c.ammo[W.ammo] > 0) startReload(c); else { if (c.ctl === 'local') SFX.empty(); c.fireCd = 0.3; if (c.ctl !== 'bot') privNote(c, 'Out of ammo'); } return false; }
   it.mag--; c.fireCd = 1 / W.rate; if (c.ctl === 'bot') c.fireCd /= DIFFS[save.diff].fireMul;
-  const R = RAR[it.rarity], mz = muzzlePos(c);
+  const R = RAR[it.rarity], mz = gunMuzzle(c) || muzzlePos(c);
+  c.shotT = time;
   sound('shot', c.x, c.y + 1.3, c.z, W.sound);
   if (W.rocket) { spawnRocket(c, mz, d, W.dmg * R.mult); }
   else {
@@ -1844,6 +1874,21 @@ function footstep(c, run) {
   noise(0.06, hard ? 900 : 420, (hard ? 0.3 : 0.22) * v, 'lowpass', 1);
   if (hard) tone(140, 0.05, 'sine', 0.08 * v, 90);
 }
+// the soldier: everything is posed in soldier.js from what the character is doing
+function syncRig(c, dt, A, key) {
+  const m = c.mesh; m.visible = false; const rig = c.rig; rig.root.visible = true;
+  const sp = Math.min(12, Math.hypot(A.vx, A.vz)), air = c.state === 'sky' || c.state === 'glide' || (c.ctl === 'net' ? c.nair : !c.grounded);
+  A.jt = air ? Math.min((A.jt ?? 0) + dt, 0.35) : -1;
+  let reloadU = -1;
+  if (c.ctl === 'net') { if (c.nrl) { const id = key.split(':')[0], W = WEAPONS[id]; reloadU = W ? clamp((time - (c.nrlStart ?? time)) / W.reload, 0, 0.999) : -1; } }
+  else if (c.reloadT > 0) reloadU = clamp(1 - c.reloadT / c.reloadMax, 0, 0.999);
+  const swingK = c.ctl === 'net' ? (c.nswing ? (time / 0.45) % 1 : -1) : c.swingT > 0 ? 1 - c.swingT / 0.45 : -1;
+  if (rig.gun) rig.gun.visible = c.state !== 'sky' && c.state !== 'glide';
+  rig.shotAt = c.shotT ?? -9;
+  poseSoldier(rig, { x: c.x, y: c.y, z: c.z, yaw: A.ryaw, pitch: c.pitch || 0, dt, t: time, speed: sp, air, jumpT: A.jt, sprint: c.ctl === 'net' ? sp > 7.5 : !!c.sprint && sp > 5,
+    aiming: c.ctl === 'net' ? false : !!c.aiming, dead: !c.alive, deadT: c.alive ? 0 : (c.deadT += dt), reloadU, swingK, using: c.ctl === 'net' ? c.nuse : !!c.using, scene });
+  if (rig.gun && (c.state === 'sky' || c.state === 'glide')) rig.gun.visible = false;
+}
 // the suit: motion-capture idle / walk / run blended by speed, the jump pose in the air, the weapon held out in the right hand
 const _hp = new THREE.Vector3();
 function syncSuit(c, dt, A, key) {
@@ -1868,7 +1913,8 @@ let _k = 1;
 const R = (o, x, y, z) => { o.rotation.x += (x - o.rotation.x) * _k; o.rotation.y += (y - o.rotation.y) * _k; o.rotation.z += (z - o.rotation.z) * _k; };
 function syncChar(c, dt) {
   const m = c.mesh, u = m.userData;
-  if (c.state === 'ship' || (!c.alive && c.deadT > 2.6)) { m.visible = false; return; }
+  const hideRig = () => { if (c.rig) { c.rig.root.visible = false; c.rig.holder.visible = false; if (c.rig.gun) c.rig.gun.visible = false; } };
+  if (c.state === 'ship' || (!c.alive && c.deadT > 2.6)) { m.visible = false; hideRig(); return; }
   if (c.ctl === 'net') {
     const k = 1 - Math.exp(-14 * dt);
     c.x = lerp(c.x, c.nx, k); c.y = lerp(c.y, c.ny, k); c.z = lerp(c.z, c.nz, k); c.yaw += wrapA(c.nyaw - c.yaw) * k;
@@ -1876,7 +1922,7 @@ function syncChar(c, dt) {
   }
   const cd = Math.hypot(c.x - camera.position.x, c.z - camera.position.z);
   m.visible = cd < 300 || c === player;
-  if (!m.visible) return;
+  if (!m.visible) { hideRig(); return; }
   m.position.set(c.x, c.y, c.z);
   const A = c.anim || (c.anim = { ph: Math.random() * 6, low: 0, lean: 0, roll: 0, land: 0, wasAir: false, flinch: 0, vx: 0, vz: 0, lx: c.x, lz: c.z, ryaw: c.yaw, hpSeen: c.hp + c.shield });
   const idt = 1 / Math.max(dt, 1e-3);
@@ -1888,6 +1934,7 @@ function syncChar(c, dt) {
   const key = c.ctl === 'net' ? c.held || 'pick' : heldKeyOf(c);
   if (key !== u.heldKey) setHeldMesh(c, key);
   u.glider.visible = c.state === 'glide' && c.alive;
+  if (c.rig) { syncRig(c, dt, A, key); return; }
   if (c.suit) { syncSuit(c, dt, A, key); return; }
   const t = performance.now() / 1000;
   _k = 1 - Math.exp(-20 * dt);
@@ -2352,7 +2399,7 @@ function netHostTick(dt) {
   for (const pr of propDirty) if (pr.alive) emit(['xh', props.indexOf(pr), Math.round(pr.hp)]);
   propDirty.clear();
   hpDirty.clear();
-  const ch = chars.map((c) => [c.id, r2(c.x), r2(c.y), r2(c.z), r2(c.yaw), r2(c.pitch), c.state, Math.ceil(c.hp), Math.ceil(c.shield), c.alive ? 1 : 0, heldKeyOf(c), (c.swingT > 0 ? 1 : 0) | (c.using ? 2 : 0) | (c.grounded ? 0 : 4) | (c.emote ? 8 : 0) | (c.mantle ? 16 : 0), r2(Math.hypot(c.vx, c.vz))]);
+  const ch = chars.map((c) => [c.id, r2(c.x), r2(c.y), r2(c.z), r2(c.yaw), r2(c.pitch), c.state, Math.ceil(c.hp), Math.ceil(c.shield), c.alive ? 1 : 0, heldKeyOf(c), (c.swingT > 0 ? 1 : 0) | (c.using ? 2 : 0) | (c.grounded ? 0 : 4) | (c.emote ? 8 : 0) | (c.mantle ? 16 : 0) | (c.reloadT > 0 ? 32 : 0), r2(Math.hypot(c.vx, c.vz))]);
   const st = [r2(storm.cx), r2(storm.cz), r2(storm.r), r2(storm.tx), r2(storm.tz), r2(storm.tr), storm.mode, r2(storm.t), storm.phase];
   const sh = [r2(ship.prog), ship.active ? 1 : 0], al = aliveCount();
   for (const p of NET.peers) {
@@ -2395,6 +2442,7 @@ function guestSnapshot(m) {
     if (c.ctl === 'local') { if (a[6] === 'ship' && c.state !== 'ship' && ship.active) { /* keep local */ } if (wasAlive && !c.alive) c.deadT = 0; continue; }
     c.nx = a[1]; c.ny = a[2]; c.nz = a[3]; c.nyaw = a[4]; c.pitch = a[5]; c.state = a[6]; c.held = a[10];
     c.nswing = !!(a[11] & 1); c.nuse = !!(a[11] & 2); c.nair = !!(a[11] & 4); c.emote = !!(a[11] & 8); c.nmantle = !!(a[11] & 16); c.nsp = a[12];
+    const nrl = !!(a[11] & 32); if (nrl && !c.nrl) c.nrlStart = time; c.nrl = nrl;
     if (!c.seen) { c.seen = true; c.x = c.nx; c.y = c.ny; c.z = c.nz; c.yaw = c.nyaw; }
     if (wasAlive && !c.alive) c.deadT = 0;
   }
@@ -2426,7 +2474,9 @@ function guestEvent(ev) {
       case 'co': { const ch = chests[ev[1]]; if (ch) openChest(ch, null); break; }
       case 'tr': tracer({ x: ev[1], y: ev[2], z: ev[3] }, { x: ev[4], y: ev[5], z: ev[6] }, true); break;
       case 'pb': burst(ev[1], ev[2], ev[3], ev[4], ev[5], 4, 0.6, true); break;
-      case 'snd': sound(ev[1], ev[2], ev[3], ev[4], ev[5]); break;
+      case 'snd': sound(ev[1], ev[2], ev[3], ev[4], ev[5]);
+        if (ev[1] === 'shot') { let best = null, bd = 2.5; for (const c of chars) { const d = Math.hypot(c.x - ev[2], c.y + 1.3 - ev[3], c.z - ev[4]); if (d < bd) { bd = d; best = c; } } if (best) best.shotT = time; }
+        break;
       case 'rk': spawnRocket(null, { x: ev[2], y: ev[3], z: ev[4] }, { x: ev[5], y: ev[6], z: ev[7] }, 0, ev[1]); break;
       case 'bx': { rockets = rockets.filter((r) => { if (r.id === ev[4]) { scene.remove(r.mesh); return false; } return true; }); explodeFx(ev[1], ev[2], ev[3]); break; }
       case 'kf': pushFeed(ev[1]); break;
@@ -2467,6 +2517,7 @@ NET.slotWait = 0;
 /* ================= main update ================= */
 function update(dt) {
   time += dt;
+  updateDebris(dt);
   updateShip(dt);
   if (isSim()) {
     updateStorm(dt);

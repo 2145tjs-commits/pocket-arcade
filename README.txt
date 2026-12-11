@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v8.1 (2026-12-11)
+- Stormfall 1.9: a real soldier instead of the hazmat suit, holding detailed guns with both hands. Every gun has its own reload (mag swaps, shotgun shells one at a time, the sniper's bolt, loading a rocket), and firing kicks, flashes and throws out spent cases. Online play now has a relay fallback.
+
 v8.0 (2026-12-11)
 - Odd One Out 1.1: players are now detailed little robots, with screen faces and blinking eyes, chest lights, jointed arms and legs, a walk cycle, ghost robots and knocked-apart bodies.
 

@@ -17,3 +17,6 @@ Backrooms player model: "backrooms hazmat (mixamo rigged)" by cooklittlelambs on
 The creator says anyone can use it. Reduced in detail and resized for the game; the animation is done in code.
 
 Backrooms Level 1 monster: "Skin Stealer (The Backrooms)" Blender model, supplied by the player; source and license to be confirmed. Reduced in detail; Mixamo animations retargeted onto its skeleton.
+
+Stormfall soldier: the "Soldier" character from the three.js examples (a Mixamo character by Adobe, free to use in games),
+animated with Mixamo motion capture. Stormfall's guns are original models built in code.
