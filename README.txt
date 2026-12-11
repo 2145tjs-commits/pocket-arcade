@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v7.6 (2026-12-10)
+- Touch controls on phones and tablets for Backrooms, Odd One Out, Neon Bay 3D, Neon Bay Nights, Nitro Pitch Mini and Pocket Rumble: a floating joystick, look or aim by dragging, and buttons for each game's actions.
+
 v7.5 (2026-12-10)
 - Nitro Pitch 2.3: glossy reflective car paint, reflections on the ball and floor, and real shadows under the cars and ball.
 

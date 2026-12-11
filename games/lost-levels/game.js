@@ -2073,7 +2073,7 @@ document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (!locked && state === 'play' && !online()) { state = 'paused'; $('pause').hidden = false; }
 });
-addEventListener('mousemove', (e) => { if (locked || (freeLook && state === 'play')) { mouseDX += e.movementX; mouseDY += e.movementY; } });
+addEventListener('mousemove', (e) => { if (locked || window.__touchLook || (freeLook && state === 'play')) { mouseDX += e.movementX; mouseDY += e.movementY; } });
 canvas.addEventListener('click', () => { ensureAudio(); if (state === 'play' && !locked) lock(); });
 addEventListener('keydown', (e) => {
   if (['Tab', 'Space', 'ControlLeft'].includes(e.code)) e.preventDefault();
@@ -2162,14 +2162,14 @@ function drawHUD() {
   // items, bottom-right: count + the key that uses it
   if (!save.camcorder) {
     const items = [[save.water, 'ALMOND WATER', 'Q'], [save.batteries, 'BATTERIES', 'R'], [`${save.notes.length}/${NOTES.length}`, 'NOTES', 'TAB']];
-    let ix = W - 34;
+    let ix = W - (window.__touch ? 76 : 34); const iy = window.__touch ? 62 : vy; // on phones the items sit at the top, clear of the touch buttons
     for (const [cnt, name, key] of items.reverse()) {
       g.font = `600 11px ${UI}`; const kw = g.measureText(key).width + 12; g.font = `700 22px ${UI}`; const cw = g.measureText(String(cnt)).width;
       const w = Math.max(cw + 10 + kw, g.measureText(name).width * 0.5 + 40) + 18; ix -= w;
-      g.fillStyle = 'rgba(0,0,0,0.38)'; pill(ix, vy - 30, w - 10, 44, 8); g.fill();
-      g.fillStyle = '#fff'; g.font = `700 22px ${UI}`; g.textAlign = 'left'; g.fillText(String(cnt), ix + 10, vy - 13);
-      g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 1; pill(ix + 16 + cw, vy - 22, kw, 17, 3); g.stroke(); g.font = `600 11px ${UI}`; g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillText(key, ix + 22 + cw, vy - 13);
-      g.font = `600 10px ${UI}`; g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillText(name, ix + 10, vy + 6);
+      g.fillStyle = 'rgba(0,0,0,0.38)'; pill(ix, iy - 30, w - 10, 44, 8); g.fill();
+      g.fillStyle = '#fff'; g.font = `700 22px ${UI}`; g.textAlign = 'left'; g.fillText(String(cnt), ix + 10, iy - 13);
+      g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 1; pill(ix + 16 + cw, iy - 22, kw, 17, 3); g.stroke(); g.font = `600 11px ${UI}`; g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillText(key, ix + 22 + cw, iy - 13);
+      g.font = `600 10px ${UI}`; g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillText(name, ix + 10, iy + 6);
     }
   }
   if (player.stamina < 99) { const a = Math.min(1, (100 - player.stamina) / 20); g.fillStyle = `rgba(255,255,255,${0.12 * a})`; pill(W / 2 - 90, H - 22, 180, 3, 1.5); g.fill(); g.fillStyle = `rgba(255,255,255,${0.7 * a})`; pill(W / 2 - 90, H - 22, 180 * player.stamina / 100, 3, 1.5); g.fill(); }
@@ -2183,7 +2183,7 @@ function drawHUD() {
     g.textAlign = 'center'; g.fillStyle = `rgba(255,255,255,${a})`; g.font = `700 58px ${UI}`; g.fillText(L.name, W / 2, cy + 6);
     g.fillStyle = `rgba(232,210,122,${a * 0.8})`; g.fillRect(W / 2 - 40 * a, cy + 42, 80 * a, 2); g.textAlign = 'left';
   }
-  if (!locked && state === 'play') { g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,0.85)'; g.font = `600 16px ${UI}`; g.fillText('Click to look around', W / 2, H * 0.3); g.textAlign = 'left'; }
+  if (!locked && !window.__touchLook && state === 'play') { g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,0.85)'; g.font = `600 16px ${UI}`; g.fillText('Click to look around', W / 2, H * 0.3); g.textAlign = 'left'; }
 }
 
 /* ================= main loop ================= */
