@@ -51,7 +51,7 @@ let tab = 'bj';
 for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => {
   if (busy) return;
   tab = b.dataset.tab; for (const x of document.querySelectorAll('#tabs button')) x.classList.toggle('on', x === b);
-  for (const id of ['bj', 'slots', 'plinko', 'dice']) $(id).hidden = id !== tab;
+  for (const id of ['bj', 'slots', 'plinko', 'dice', 'poker']) $(id).hidden = id !== tab;
   save.tab = tab; persist(); refreshButtons();
 };
 
@@ -417,5 +417,9 @@ addEventListener('keydown', (e) => {
 });
 for (const id of ['sMinus', 'sPlus', 'pMinus', 'pPlus', 'dMinus', 'dPlus']) $(id).addEventListener('click', refreshButtons);
 newShoe(); drawBet(); setBal(bal); drawReels();
+// poker lives in its own file
+import { initPoker } from './poker.js';
+const poker = initPoker({ take, pay, tone, fmt, rnd, getBal: () => bal, setBusy: (d) => { busy += d; refreshButtons(); }, save, persist, $ });
 if (save.tab && save.tab !== 'bj') document.querySelector(`#tabs button[data-tab="${save.tab}"]`)?.click();
 window.__ll = { get bal() { return bal; }, setBal, BJ, STRIPS, PAY3, MULT, DBETS };
+window.__pk = poker;

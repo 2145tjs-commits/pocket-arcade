@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v8.4 (2026-12-11)
+- Lucky Lane 1.1: Texas Hold'em against five bots (each with its own style), and every table now fits phones and touch screens.
+
 v8.3 (2026-12-11)
 - New game: Lucky Lane, a play-chip casino lounge with Blackjack, Slots, Plinko and Dice. No real money and nothing to buy; free chips whenever you run low.
 

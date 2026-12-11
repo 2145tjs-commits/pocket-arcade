@@ -14,6 +14,7 @@
       <button data-tab="slots">Slots</button>
       <button data-tab="plinko">Plinko</button>
       <button data-tab="dice">Dice</button>
+      <button data-tab="poker">Poker</button>
     </nav>
     <div class="bank">
       <div class="chips"><i class="chip c100"></i><span id="bal">1,000</span></div>
@@ -88,6 +89,34 @@
       <div class="betPick"><button id="dMinus">−</button><span id="dBet">10</span><button id="dPlus">+</button><small>bet</small></div>
       <button id="roll" class="go big">ROLL <kbd>Space</kbd></button>
       <ol id="dHistory"></ol>
+    </div>
+  </section>
+
+  <!-- poker -->
+  <section id="poker" class="table" hidden>
+    <div class="pokerWrap">
+      <div id="pokerTable">
+        <div class="pfelt"></div>
+        <div class="pcenter"><div id="pPot"></div><div id="pBoard"></div><div class="prules">No-limit Hold'em · blinds 5 / 10</div></div>
+      </div>
+    </div>
+    <div id="pMsg" class="msg"></div>
+    <div class="pctl">
+      <div id="pSit" class="sitBox">
+        <span class="small">Buy in with</span>
+        <div class="seg" id="pBuy"><button data-v="200">200</button><button data-v="500" class="on">500</button><button data-v="1000">1,000</button></div>
+        <button id="pSitBtn" class="go">Sit down</button>
+      </div>
+      <div id="pAct" hidden>
+        <button id="pFold">Fold <kbd>F</kbd></button>
+        <button id="pCall" class="go">Check</button>
+        <div id="pRaiseBox">
+          <div id="pQuick"><button data-f="min">Min</button><button data-f="0.5">½ pot</button><button data-f="1">Pot</button><button data-f="all">All in</button></div>
+          <input type="range" id="pSlider">
+          <button id="pRaise">Raise</button>
+        </div>
+      </div>
+      <div class="pside"><span id="pStackInfo" class="small"></span><button id="pLeave" class="ghost" hidden>Leave table</button></div>
     </div>
   </section>
 

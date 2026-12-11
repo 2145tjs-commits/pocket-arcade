@@ -97,7 +97,7 @@ kbd { font: 600 10px system-ui; opacity: .55; border: 1px solid currentColor; bo
 .pays { width: 100%; border-collapse: collapse; font-size: 13px; }
 .pays td { padding: 4px 8px; border-top: 1px solid var(--line); }
 .pays td:last-child { text-align: right; font-weight: 700; color: var(--gold); }
-.pays .sym { font-size: 18px; letter-spacing: 4px; }
+.pays .sym { font-size: 18px; } .pays .sym .small { letter-spacing: 0; font-size: 12px; }
 
 /* plinko */
 #plinko { flex-direction: row; justify-content: center; align-items: flex-start; flex-wrap: wrap; }
@@ -129,10 +129,117 @@ kbd { font: 600 10px system-ui; opacity: .55; border: 1px solid currentColor; bo
 #dHistory li { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; font-weight: 800; background: #18262a; font-size: 13px; }
 #dHistory li.w { background: #12543c; color: #9dffcb; }
 @media (max-width: 700px) { .diceBets { grid-template-columns: repeat(2, 1fr); } }
+/* poker */
+@keyframes pdeal { from { transform: translateY(-26px) scale(.7); opacity: 0; } }
+.pokerWrap { width: min(1000px, 100%); }
+#pokerTable { position: relative; width: 100%; aspect-ratio: 2 / 1.05; }
+.pfelt { position: absolute; inset: 9% 6%; border-radius: 50% / 50%; background: radial-gradient(ellipse at 50% 40%, #17795f, #0d5a46 50%, #073826); box-shadow: inset 0 0 0 12px #3b2414, inset 0 0 0 15px #6b4426, inset 0 0 70px rgba(0,0,0,.55), 0 30px 60px rgba(0,0,0,.5); }
+.pcenter { position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+#pPot { min-height: 22px; color: #ffe9b0; font-size: 15px; } #pPot b { font-size: 18px; }
+#pBoard { display: flex; gap: 6px; }
+.prules { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: rgba(255,230,170,.45); }
+.pcard { width: 52px; height: 74px; border-radius: 7px; background: linear-gradient(160deg, #fff, #efeee8); color: #14161a; position: relative; box-shadow: 0 3px 8px rgba(0,0,0,.45); font-family: Georgia, serif; animation: pdeal .28s cubic-bezier(.2,.8,.3,1) both; transition: opacity .3s, transform .3s; }
+.pcard.red { color: #c71e2d; }
+.pcard b { position: absolute; left: 5px; top: 3px; font-size: 18px; }
+.pcard i { position: absolute; left: 6px; top: 23px; font-style: normal; font-size: 14px; }
+.pcard span { position: absolute; right: 5px; bottom: 2px; font-size: 30px; }
+.pcard.back { background: repeating-linear-gradient(45deg, #0f7d70 0 5px, #0b5f55 5px 10px); box-shadow: 0 3px 8px rgba(0,0,0,.45), inset 0 0 0 4px #f6f3ea, inset 0 0 0 6px #0b5f55; }
+.pcard.slot { background: rgba(0,0,0,.18); box-shadow: inset 0 0 0 2px rgba(255,255,255,.12); animation: none; }
+.pcard.dim { opacity: .45; transform: translateY(4px); }
+.pseat { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 4px; z-index: 2; transition: opacity .3s; }
+.pseat .pcards { display: flex; min-height: 74px; }
+.pseat .pcards .pcard + .pcard { margin-left: -20px; transform: rotate(6deg); }
+.pseat .pcards .pcard:first-child { transform: rotate(-4deg); }
+.pseat .pcards .pcard.dim { transform: translateY(5px); }
+.pseat.me .pcard { width: 62px; height: 88px; } .pseat.me .pcard span { font-size: 38px; }
+.plate { position: relative; min-width: 112px; padding: 6px 14px; border-radius: 12px; background: rgba(6,12,14,.92); border: 1px solid rgba(255,255,255,.14); text-align: center; box-shadow: 0 6px 16px rgba(0,0,0,.45); }
+.plate .nm { font-weight: 700; font-size: 14px; } .plate .nm small { display: block; font-size: 10px; opacity: .5; font-weight: 500; text-transform: uppercase; letter-spacing: .08em; }
+.plate .st { color: var(--gold); font-weight: 800; font-variant-numeric: tabular-nums; }
+.pseat.turn .plate { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(25,195,177,.35), 0 6px 16px rgba(0,0,0,.45); }
+.pseat.winner .plate { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(244,198,78,.45), 0 0 30px rgba(244,198,78,.35); }
+.pseat.folded { opacity: .45; } .pseat.folded .pcards { visibility: hidden; } .pseat.out { opacity: .3; }
+.dbtn { position: absolute; right: -12px; top: -10px; width: 24px; height: 24px; border-radius: 50%; background: #fff; color: #111; font-weight: 900; font-size: 12px; display: grid; place-items: center; box-shadow: 0 2px 4px rgba(0,0,0,.5); }
+.say { position: absolute; top: -13px; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 2px 9px; border-radius: 9px; background: #19c3b1; color: #021412; font-size: 12px; font-weight: 800; animation: sayIn .25s both; z-index: 3; }
+@keyframes sayIn { from { transform: translate(-50%, -8px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+
+.hname { font-size: 12px; font-weight: 700; color: #ffe9b0; background: rgba(0,0,0,.6); padding: 1px 8px; border-radius: 8px; white-space: nowrap; }
+.pbet { position: absolute; display: flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 800; color: #fff; font-size: 13px; text-shadow: 0 1px 2px #000; }
+.pbet em { font-style: normal; }
+.bstack { position: relative; width: 22px; height: 26px; display: inline-block; }
+.bstack .chip { position: absolute; left: 0; width: 22px; height: 22px; }
+/* bets sit towards the middle from each seat */
+.pseat:nth-of-type(1) .pbet {} 
+.pseat .pbet { top: 50%; }
+.pseat.me .pbet { top: -46px; left: 50%; transform: translateX(-50%); }
+.pctl { width: min(1000px, 100%); display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; min-height: 64px; }
+.sitBox { display: flex; align-items: center; gap: 10px; }
+.sitBox[hidden] { display: none; }
+#pAct { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#pAct[hidden] { display: none; }
+#pAct button { min-width: 96px; }
+#pRaiseBox { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } #pRaiseBox[hidden] { display: none; }
+#pQuick { display: flex; gap: 4px; } #pQuick button { min-width: 0; padding: 6px 9px; font-size: 12px; }
+#pSlider { width: 150px; accent-color: var(--teal); }
+#pRaise { background: linear-gradient(#f9d86d, #d8a62c); color: #2a1a00; border: 0; }
+.pside { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+@media (max-width: 700px) { #pokerTable { aspect-ratio: 1 / 1.25; } .pfelt { inset: 10% 4%; border-radius: 45% / 30%; } .pcard { width: 38px; height: 54px; } .pcard b { font-size: 14px; } .pcard span { font-size: 20px; } .pcard i { top: 18px; font-size: 11px; } .pseat.me .pcard { width: 50px; height: 70px; } .plate { min-width: 80px; padding: 4px 8px; } #pBoard { gap: 3px; } }
 footer { text-align: center; font-size: 12px; opacity: .45; padding: 10px 16px 16px; }
 @media (max-width: 700px) {
   .brand small { display: none; } #tabs { order: 3; width: 100%; } #tabs button { flex: 1; }
   .felt { border-radius: 120px 120px 20px 20px / 90px 90px 20px 20px; padding: 18px 10px 76px; min-height: 420px; }
   .card { width: 70px; height: 100px; margin-left: -40px; } .hand { padding-left: 40px; min-height: 102px; } .card .pip { font-size: 34px; } .card .face { font-size: 26px; }
   .chipRack button, .chipRack .chip { width: 46px; height: 46px; }
+}
+
+/* ---------- phones and touch screens ---------- */
+button, .chipRack button, input { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (hover: none) { kbd { display: none; } }
+html, body { overflow-x: clip; }
+body { padding-bottom: env(safe-area-inset-bottom); }
+@media (max-width: 700px) {
+  body { font-size: 14px; }
+  #top { padding: 8px 10px; gap: 8px; }
+  .brand b { font-size: 18px; }
+  .chips { font-size: 16px; padding: 4px 12px 4px 5px; } .chips .chip { width: 24px; height: 24px; }
+  #tabs { display: grid; grid-template-columns: repeat(5, 1fr); width: 100%; margin: 0; }
+  #tabs button { padding: 9px 2px; font-size: 13px; }
+  .table { padding: 10px 8px; gap: 10px; }
+  .msg { font-size: 16px; min-height: 24px; }
+  /* blackjack */
+  .controls { justify-content: center; } .chipRack { width: 100%; justify-content: center; }
+  .acts { width: 100%; } .acts button { flex: 1; min-width: 0; padding: 12px 6px; }
+  .rules { font-size: 10px; letter-spacing: .08em; text-align: center; }
+  /* slots */
+  .machine { padding: 12px; gap: 10px; border-radius: 18px; }
+  .slotBar { justify-content: center; } .slotBar #spin { order: -1; width: 100%; }
+  .pays .sym canvas { width: 44px; height: 27px; }
+  /* plinko */
+  #plinko { flex-direction: column; align-items: stretch; }
+  .side { width: 100%; }
+  .side #drop { width: 100%; }
+  /* dice */
+  .diceBar #roll { order: -1; width: 100%; } .diceBar { justify-content: center; }
+  .exactRow span { width: 100%; text-align: center; margin: 0; }
+  .exactRow button { width: calc(20% - 6px); }
+  /* poker: a tall table */
+  #pokerTable { aspect-ratio: 1 / 1.35; }
+  .pfelt { inset: 8% 12% 10%; border-radius: 48% / 34%; }
+  .pcenter { top: 46%; width: 70%; }
+  .pcard { width: 36px; height: 52px; border-radius: 5px; } .pcard b { font-size: 13px; left: 3px; top: 2px; } .pcard i { top: 17px; left: 4px; font-size: 10px; } .pcard span { font-size: 19px; right: 3px; }
+  .pseat .pcards { min-height: 40px; } .pseat:not(.me) .pcard { width: 26px; height: 38px; } .pseat:not(.me) .pcard span, .pseat:not(.me) .pcard i { display: none; } .pseat:not(.me) .pcard b { font-size: 11px; }
+  .pseat:not(.me) .pcards .pcard + .pcard { margin-left: -10px; }
+  .pseat.me .pcard { width: 52px; height: 74px; } .pseat.me .pcard b { font-size: 17px; } .pseat.me .pcard span { font-size: 28px; } .pseat.me .pcard i { top: 22px; font-size: 13px; }
+  .plate { min-width: 0; padding: 3px 8px; border-radius: 9px; } .plate .nm { font-size: 12px; } .plate .nm small { display: none; } .plate .st { font-size: 12px; }
+  .say { font-size: 10px; padding: 1px 6px; top: -11px; }
+  .hname { font-size: 10px; }
+  .pbet { font-size: 11px; } .bstack, .bstack .chip { width: 16px; height: 16px; }
+  .prules { display: none; } #pPot { font-size: 13px; }
+  .pctl { flex-direction: column; align-items: stretch; }
+  .sitBox { flex-wrap: wrap; justify-content: center; } .sitBox #pSitBtn { width: 100%; padding: 13px; }
+  #pAct { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #pAct[hidden] { display: none; }
+  #pAct > button { padding: 13px 6px; min-width: 0; }
+  #pRaiseBox { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr; gap: 8px; }
+  #pQuick { display: grid; grid-template-columns: repeat(4, 1fr); } #pQuick button { padding: 9px 4px; font-size: 13px; }
+  #pSlider { width: 100%; height: 28px; } #pRaise { padding: 13px; }
+  .pside { margin: 0; justify-content: space-between; }
 }
