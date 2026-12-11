@@ -21,6 +21,21 @@ const hazmatScene = await new GLTFLoader().loadAsync('models/hazmat.glb').then((
   const [idle, walk, run, cidle, cwalk, jump] = await Promise.all([ld('anim_idle.glb'), ld('anim_walk.glb'), ld('anim_run.glb'), ld('anim_cidle.glb'), ld('anim_cwalk.glb'), ld('anim_jump.glb')]);
   if (hazmatScene) setSuitClips({ idle, walk, run, cidle, cwalk, jump }, hazmatScene);
 }
+const bottleScene = await new GLTFLoader().loadAsync('models/almond_water.glb').then((gl) => gl.scene).catch(() => null);
+// our own label for the almond water bottle: white with a teal band, plain lettering and a drawn almond
+const bottleTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 1024; const g = c.getContext('2d');
+  g.fillStyle = '#d8dcdc'; g.fillRect(0, 0, 1024, 512);           // top half of the texture: the bare bottle and cap
+  g.fillStyle = '#f4f2ea'; g.fillRect(0, 512, 1024, 512);         // bottom half: the label, wrapped round the bottle
+  g.fillStyle = '#2f8f8a'; g.fillRect(0, 640, 1024, 120); g.fillStyle = '#1f5f5c'; g.fillRect(0, 760, 1024, 8);
+  for (const x0 of [180, 690]) {
+    g.fillStyle = '#ffffff'; g.font = '700 54px Arial, sans-serif'; g.textAlign = 'center'; g.fillText('ALMOND WATER', x0, 718);
+    g.fillStyle = '#3a3a34'; g.font = '600 26px Arial, sans-serif'; g.fillText('BOTTLED ON LEVEL 0', x0, 820);
+    g.font = '400 20px Arial, sans-serif'; g.fillStyle = '#6a6a60'; g.fillText('drink when your thoughts slide', x0, 860);
+    g.fillStyle = '#b07a46'; g.beginPath(); g.ellipse(x0, 590, 22, 34, 0.5, 0, 7); g.fill(); g.strokeStyle = '#7a5230'; g.lineWidth = 3; g.beginPath(); g.moveTo(x0 - 10, 570); g.quadraticCurveTo(x0 + 2, 590, x0 + 8, 616); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t;
+})();
 const flashScene = await new GLTFLoader().loadAsync('models/flashlight.glb').then((gl) => gl.scene).catch((err) => { console.warn('flashlight model failed to load', err); return null; });
 const bloopScene = await new GLTFLoader().loadAsync('models/bloop.glb').then((gl) => gl.scene).catch((err) => { console.warn('Bloop model failed to load', err); return null; });
 
@@ -289,7 +304,7 @@ function buildTextures() {
 /* ================= levels ================= */
 const NOTES = [
   'Day... I stopped counting. The lights never turn off. I walked four thousand steps in one direction and the hum never changed pitch. Someone painted red arrows on the walls. I\'m going to trust them.',
-  'The sealed bottles of water are the only thing here that tastes real. Drink one when your thoughts start to slide. You\'ll know what I mean when it happens.',
+  'The bottles of almond water are the only thing here that tastes real. Drink one when your thoughts start to slide. You\'ll know what I mean when it happens.',
   'There is something tall that walks where the lights flicker. It doesn\'t run unless it sees you. Break its line of sight. Never stare at it for long. The rooms that won\'t stay solid lead down.',
   'Below the yellow there\'s a garage with no cars, and puddles that never dry. I found batteries in the old crates. Save your light for when you really need it.',
   'Look for the green sign. I\'ve seen it twice. Both times I was too scared to walk through.',
@@ -760,7 +775,12 @@ const itemMat = {
 };
 function makeItem(type, x, y, z, key, note) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ihash(Math.floor(x * 10), Math.floor(z * 10), 3) * 6.28;
-  if (type === 'water') { const b = new THREE.Mesh(itemGeo.water, itemMat.water); b.position.y = 0.12; g.add(b); const c = new THREE.Mesh(itemGeo.cap, itemMat.cap); c.position.y = 0.26; g.add(c); const lb = new THREE.Mesh(new THREE.CylinderGeometry(0.051, 0.051, 0.07, 12), itemMat.label); lb.position.y = 0.12; g.add(lb); }
+  if (type === 'water' && bottleScene) { // an almond water bottle
+    itemMat.bottle = itemMat.bottle || new THREE.MeshStandardMaterial({ map: bottleTex, emissiveMap: bottleTex, emissive: new THREE.Color(0.32, 0.3, 0.26), roughness: 0.35, metalness: 0 });
+    const b = bottleScene.clone(true), box = new THREE.Box3().setFromObject(b), sz = box.getSize(new THREE.Vector3()), k = 0.27 / sz.y;
+    b.scale.setScalar(k); b.position.y = -box.min.y * k; b.traverse((o) => { if (o.isMesh) { o.material = itemMat.bottle; o.castShadow = true; } }); g.add(b);
+  }
+  else if (type === 'water') { const b = new THREE.Mesh(itemGeo.water, itemMat.water); b.position.y = 0.12; g.add(b); const c = new THREE.Mesh(itemGeo.cap, itemMat.cap); c.position.y = 0.26; g.add(c); const lb = new THREE.Mesh(new THREE.CylinderGeometry(0.051, 0.051, 0.07, 12), itemMat.label); lb.position.y = 0.12; g.add(lb); }
   else if (type === 'battery') { for (let k = 0; k < 2; k++) { const b = new THREE.Mesh(itemGeo.battery, itemMat.battery); b.rotation.z = Math.PI / 2; b.position.set(0, 0.02, k * 0.045); g.add(b); const tp = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.02, 10), itemMat.batteryTop); tp.rotation.z = Math.PI / 2; tp.position.set(0.04, 0.02, k * 0.045); g.add(tp); } }
   else { itemMat.note = itemMat.note || new THREE.MeshStandardMaterial({ map: TX.note, roughness: 0.9, side: THREE.DoubleSide }); const p = new THREE.Mesh(itemGeo.note, itemMat.note); p.rotation.x = -Math.PI / 2; p.position.y = 0.006; g.add(p); }
   return { type, mesh: g, key, note, x, y, z, taken: false };
@@ -1812,7 +1832,7 @@ let interactTarget = null;
 function interact() {
   const it = interactTarget; if (!it) return;
   it.taken = true; it.mesh.visible = false; picked.add(it.key);
-  if (it.type === 'water') { save.water++; toast('Picked up sealed water  [Q to drink]'); sfxPickup(); }
+  if (it.type === 'water') { save.water++; toast('Picked up almond water  [Q to drink]'); sfxPickup(); }
   else if (it.type === 'battery') { if (player.battery < 70) { player.battery = Math.min(100, player.battery + 55); toast('Flashlight recharged'); } else { save.batteries++; toast('Picked up batteries  [R to swap]'); } sfxPickup(); }
   else { if (!save.notes.includes(it.note)) save.notes.push(it.note); persist(); showNote(it.note); sfxPaper(); }
 }
@@ -2014,7 +2034,7 @@ function showNote(n) { $('noteText').textContent = NOTES[n]; $('noteNum').textCo
 function closeNote() { $('note').hidden = true; state = 'play'; lock(); }
 function showJournal() {
   $('journalList').innerHTML = save.notes.length ? [...save.notes].sort((a, b) => a - b).map((n) => `<div class="jn"><b>Note ${n + 1}</b><p>${NOTES[n]}</p></div>`).join('') : '<p class="dim">No notes found yet. Look on the floors.</p>';
-  $('journalInv').textContent = `Sealed water: ${save.water}    Spare batteries: ${save.batteries}    Notes: ${save.notes.length}/${NOTES.length}`;
+  $('journalInv').textContent = `Almond water: ${save.water}    Spare batteries: ${save.batteries}    Notes: ${save.notes.length}/${NOTES.length}`;
   $('journal').hidden = false; state = 'journal'; unlock();
 }
 function ending() {
@@ -2104,30 +2124,54 @@ function drawHUD() {
     g.fillText(fmt(save.elapsed), m + 16, H - m - 24);
     g.textAlign = 'right'; g.fillText(L.name, W - m - 16, m + 31); g.textAlign = 'left';
   }
-  // crosshair, prompts
+  // ---- redesigned HUD: slim vitals bottom-left, items bottom-right, a prompt pill, a thin stamina line
+  const UI = 'Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", "Segoe UI", sans-serif';
+  const pill = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
   if (state === 'play') {
-    g.fillStyle = interactTarget ? '#fff' : 'rgba(255,255,255,0.35)'; g.beginPath(); g.arc(W / 2, H / 2, interactTarget ? 3.5 : 2, 0, 7); g.fill();
-    if (interactTarget) { const n = { water: 'Sealed water', battery: 'Batteries', note: 'Note' }[interactTarget.type]; g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '600 16px "Courier New", monospace'; g.fillText(`[E] ${n}`, W / 2, H / 2 + 34); g.textAlign = 'left'; }
+    g.fillStyle = interactTarget ? '#fff' : 'rgba(255,255,255,0.4)'; g.beginPath(); g.arc(W / 2, H / 2, interactTarget ? 3 : 1.8, 0, 7); g.fill();
+    if (interactTarget) {
+      const n = { water: 'Pick up almond water', battery: 'Pick up batteries', note: 'Read note' }[interactTarget.type];
+      g.font = `600 15px ${UI}`; const tw = g.measureText(n).width + 50, px = W / 2 - tw / 2, py = H / 2 + 34;
+      g.fillStyle = 'rgba(0,0,0,0.55)'; pill(px, py, tw, 30, 15); g.fill(); g.strokeStyle = 'rgba(255,255,255,0.18)'; g.stroke();
+      g.fillStyle = '#e8d27a'; pill(px + 6, py + 5, 20, 20, 4); g.fill(); g.fillStyle = '#17140a'; g.font = `700 13px ${UI}`; g.textAlign = 'center'; g.fillText('E', px + 16, py + 15.5);
+      g.fillStyle = '#fff'; g.font = `600 15px ${UI}`; g.textAlign = 'left'; g.fillText(n, px + 34, py + 15.5);
+    }
   }
-  // meters
-  const bar = (x, y, w, v, col, label) => { g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, y, w, 6); g.fillStyle = col; g.fillRect(x, y, w * v / 100, 6); g.fillStyle = 'rgba(255,255,255,0.7)'; g.font = '600 11px "Courier New", monospace'; g.fillText(label, x, y - 9); };
-  const bx = save.camcorder ? W - 230 : 26, by = H - 40;
-  bar(bx, by, 170, player.mind, player.mind < 30 ? '#d65a5a' : '#cfd8c8', 'MIND');
-  if (LV === 1) { // the noise meter: on this level it is how the thing finds you
-    const nv = clamp((player.noiseShow || 0) / 28, 0, 1);
-    bar(bx, by - 60, 170, nv * 100, nv > 0.5 ? '#e0584a' : nv > 0.2 ? '#e2c25a' : '#9fd39a', `NOISE  ${nv > 0.5 ? 'LOUD' : nv > 0.2 ? 'WALKING' : 'QUIET'}`);
+  const vx = save.camcorder ? W - 290 : 34, vy = H - 46;
+  const vital = (y, v, col, label, sub) => {
+    g.font = `600 12px ${UI}`; g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,0.62)'; g.fillText(label, vx, y - 11);
+    if (sub) { g.textAlign = 'right'; g.fillText(sub, vx + 220, y - 11); g.textAlign = 'left'; }
+    g.fillStyle = 'rgba(255,255,255,0.12)'; pill(vx, y, 220, 5, 2.5); g.fill();
+    g.fillStyle = col; pill(vx, y, Math.max(5, 220 * clamp(v, 0, 100) / 100), 5, 2.5); g.fill();
+  };
+  vital(vy, player.mind, player.mind < 30 ? '#e0645a' : '#e9e4d0', 'MIND', player.mind < 30 ? 'SLIPPING' : `${Math.round(player.mind)}%`);
+  vital(vy - 40, player.battery, player.battery < 15 ? '#e2a35a' : '#e8d27a', player.light ? 'FLASHLIGHT  ON' : 'FLASHLIGHT  OFF', `${Math.round(player.battery)}%  ·  F`);
+  if (LV === 1) { const nv = clamp((player.noiseShow || 0) / 28, 0, 1); vital(vy - 80, nv * 100, nv > 0.5 ? '#e0584a' : nv > 0.2 ? '#e2c25a' : '#9fd39a', 'NOISE', nv > 0.5 ? 'LOUD' : nv > 0.2 ? 'WALKING' : 'QUIET'); }
+  // items, bottom-right: count + the key that uses it
+  if (!save.camcorder) {
+    const items = [[save.water, 'ALMOND WATER', 'Q'], [save.batteries, 'BATTERIES', 'R'], [`${save.notes.length}/${NOTES.length}`, 'NOTES', 'TAB']];
+    let ix = W - 34;
+    for (const [cnt, name, key] of items.reverse()) {
+      g.font = `600 11px ${UI}`; const kw = g.measureText(key).width + 12; g.font = `700 22px ${UI}`; const cw = g.measureText(String(cnt)).width;
+      const w = Math.max(cw + 10 + kw, g.measureText(name).width * 0.5 + 40) + 18; ix -= w;
+      g.fillStyle = 'rgba(0,0,0,0.38)'; pill(ix, vy - 30, w - 10, 44, 8); g.fill();
+      g.fillStyle = '#fff'; g.font = `700 22px ${UI}`; g.textAlign = 'left'; g.fillText(String(cnt), ix + 10, vy - 13);
+      g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 1; pill(ix + 16 + cw, vy - 22, kw, 17, 3); g.stroke(); g.font = `600 11px ${UI}`; g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillText(key, ix + 22 + cw, vy - 13);
+      g.font = `600 10px ${UI}`; g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillText(name, ix + 10, vy + 6);
+    }
   }
-  bar(bx, by - 30, 170, player.battery, player.battery < 15 ? '#d6a55a' : '#e8e2b0', `LIGHT ${player.light ? 'ON' : 'OFF'}  [F]`);
-  if (player.stamina < 99) { g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(W / 2 - 80, H - 30, 160, 4); g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillRect(W / 2 - 80, H - 30, 160 * player.stamina / 100, 4); }
-  g.fillStyle = 'rgba(255,255,255,0.6)'; g.font = '600 12px "Courier New", monospace';
-  g.fillText(`WATER ${save.water} [Q]   BATTERIES ${save.batteries} [R]   NOTES ${save.notes.length}/${NOTES.length} [TAB]`, bx, by + 22);
-  if (toastMsg && toastMsg.until > now) { g.textAlign = 'center'; g.fillStyle = `rgba(255,255,255,${Math.min(1, (toastMsg.until - now) / 400)})`; g.font = '600 17px "Courier New", monospace'; g.fillText(toastMsg.t, W / 2, H * 0.72); g.textAlign = 'left'; }
-  if (titleT > 0) {
-    const a = Math.min(1, titleT / 1.2, (4.5 - titleT) / 0.8);
-    g.textAlign = 'center'; g.fillStyle = `rgba(255,255,255,${a})`; g.font = '700 46px "Courier New", monospace'; g.fillText(L.name, W / 2, H * 0.4);
-    g.font = '500 20px "Courier New", monospace'; g.fillText(L.sub, W / 2, H * 0.4 + 44); g.textAlign = 'left';
+  if (player.stamina < 99) { const a = Math.min(1, (100 - player.stamina) / 20); g.fillStyle = `rgba(255,255,255,${0.12 * a})`; pill(W / 2 - 90, H - 22, 180, 3, 1.5); g.fill(); g.fillStyle = `rgba(255,255,255,${0.7 * a})`; pill(W / 2 - 90, H - 22, 180 * player.stamina / 100, 3, 1.5); g.fill(); }
+  if (toastMsg && toastMsg.until > now) {
+    const a = Math.min(1, (toastMsg.until - now) / 400); g.font = `600 16px ${UI}`; const tw = g.measureText(toastMsg.t).width + 36;
+    g.fillStyle = `rgba(0,0,0,${0.5 * a})`; pill(W / 2 - tw / 2, H * 0.72 - 17, tw, 34, 17); g.fill();
+    g.textAlign = 'center'; g.fillStyle = `rgba(255,255,255,${a})`; g.fillText(toastMsg.t, W / 2, H * 0.72); g.textAlign = 'left';
   }
-  if (!locked && state === 'play') { g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '600 16px "Courier New", monospace'; g.fillText('Click to look around', W / 2, H * 0.3); g.textAlign = 'left'; }
+  if (titleT > 0) { // level title card
+    const a = Math.min(1, titleT / 1.2, (4.5 - titleT) / 0.8), cy = H * 0.38;
+    g.textAlign = 'center'; g.fillStyle = `rgba(255,255,255,${a})`; g.font = `700 58px ${UI}`; g.fillText(L.name, W / 2, cy + 6);
+    g.fillStyle = `rgba(232,210,122,${a * 0.8})`; g.fillRect(W / 2 - 40 * a, cy + 42, 80 * a, 2); g.textAlign = 'left';
+  }
+  if (!locked && state === 'play') { g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,0.85)'; g.font = `600 16px ${UI}`; g.fillText('Click to look around', W / 2, H * 0.3); g.textAlign = 'left'; }
 }
 
 /* ================= main loop ================= */
@@ -2162,6 +2206,7 @@ function frame(now) {
   const t = now / 1000;
   if (state === 'menu') {
     if (myBody) myBody.visible = false;
+    flashVM.visible = false; if (armVM) armVM.visible = false;
     // drift slowly through the yellow rooms behind the title screen
     player.yaw += dt * 0.05; player.x += -Math.sin(player.yaw) * dt * 0.6; player.z += -Math.cos(player.yaw) * dt * 0.6;
     [player.x, player.z] = collide(player.x, player.z, 0.6);
@@ -2235,7 +2280,7 @@ function setupMenus() {
   $('newGame').onclick = () => { ensureAudio(); newGame(); };
   $('continue').onclick = () => { ensureAudio(); continueGame(); };
   $('continue').hidden = !(save.level >= 0);
-  if (save.level >= 0) $('continue').textContent = `CONTINUE  (${LEVELS[save.level].name})`;
+  if (save.level >= 0) $('continue').innerHTML = `<span>Continue</span><small>${LEVELS[save.level].name}</small>`;
   $('best').textContent = save.best ? `Fastest escape: ${fmt(save.best)}` : '';
   $('resume').onclick = () => { $('pause').hidden = true; state = 'play'; lock(); };
   $('quit').onclick = () => location.reload();

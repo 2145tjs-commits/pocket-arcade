@@ -1,7 +1,7 @@
 POCKET ARCADE: credits
 
 Games (all made for this collection)
-  Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Lost Levels, Neon Bay Nights.
+  Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Backrooms, Odd One Out, Neon Bay Nights.
   Their code, characters, maps, textures, sounds and icons were created for these games.
 
 Car models used in Nitro Pitch
@@ -13,5 +13,5 @@ Car models used in Nitro Pitch
 3D engine
   three.js, MIT License. See shared/three/THREE-LICENSE.txt.
 
-Lost Levels player model: "backrooms hazmat (mixamo rigged)" by cooklittlelambs on Sketchfab.
+Backrooms player model: "backrooms hazmat (mixamo rigged)" by cooklittlelambs on Sketchfab.
 The creator says anyone can use it. Reduced in detail and resized for the game; the animation is done in code.

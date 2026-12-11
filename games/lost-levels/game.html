@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Lost Levels</title>
+<title>Backrooms</title>
 <link rel="icon" href="icons/icon32.png">
 <link rel="stylesheet" href="game.css">
 </head>
@@ -11,29 +11,33 @@
 <canvas id="hud"></canvas>
 <div id="loading" class="overlay"><p class="mono">generating the rooms…</p></div>
 
-<div id="menu" class="overlay">
-  <div class="panel">
-    <h1>LOST LEVELS</h1>
+<div id="menu" class="overlay menu">
+  <div class="menuSide">
+    <p class="kicker">POCKET ARCADE PRESENTS</p>
+    <h1 class="title">BACKROOMS</h1>
     <p class="tag">You clipped out of reality. The rooms go on forever. Find the way out.</p>
-    <button id="continue" class="big" hidden>CONTINUE</button>
-    <button id="newGame" class="big">NEW GAME</button>
-    <button id="onlineBtn" class="big">PLAY ONLINE</button>
-    <p id="best" class="dim"></p>
-    <details><summary>Settings</summary><div class="optbox"></div></details>
-    <details><summary>How to play</summary>
+    <nav class="menuList">
+      <button id="continue" class="mi" hidden><span>Continue</span></button>
+      <button id="newGame" class="mi"><span>New game</span></button>
+      <button id="onlineBtn" class="mi"><span>Play online</span></button>
+      <details class="mi"><summary><span>Settings</span></summary><div class="drawer"><h2>Settings</h2><div class="optbox"></div></div></details>
+      <details class="mi"><summary><span>How to play</span></summary><div class="drawer"><h2>How to play</h2>
       <table>
-        <tr><td>Move / look</td><td>W A S D + mouse</td></tr>
-        <tr><td>Sprint / crouch</td><td>Shift / Ctrl or C</td></tr>
-        <tr><td>Pick up / read</td><td>E</td></tr>
-        <tr><td>Flashlight</td><td>F &nbsp; (R swaps in spare batteries)</td></tr>
-        <tr><td>Drink sealed water</td><td>Q &nbsp; (restores your mind)</td></tr>
-        <tr><td>Journal</td><td>Tab</td></tr>
-        <tr><td>Camcorder filter</td><td>V</td></tr>
-        <tr><td>Pause</td><td>Esc</td></tr>
+        <tr><td>Move / look</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> + mouse</td></tr>
+        <tr><td>Sprint / crouch / jump</td><td><kbd>Shift</kbd> / <kbd>Ctrl</kbd> or <kbd>C</kbd> / <kbd>Space</kbd></td></tr>
+        <tr><td>Pick up / read</td><td><kbd>E</kbd></td></tr>
+        <tr><td>Flashlight</td><td><kbd>F</kbd> · <kbd>R</kbd> swaps in spare batteries</td></tr>
+        <tr><td>Drink almond water</td><td><kbd>Q</kbd> restores your mind</td></tr>
+        <tr><td>Journal</td><td><kbd>Tab</kbd></td></tr>
+        <tr><td>Third person</td><td><kbd>T</kbd></td></tr>
+        <tr><td>Camcorder filter</td><td><kbd>V</kbd></td></tr>
+        <tr><td>Pause</td><td><kbd>Esc</kbd></td></tr>
       </table>
-      <p class="dim"><b>Play online:</b> one player is the tall one and hunts; everyone else has to reach the exit. The monster is taller, faster, has no flashlight and never loses its mind. Get caught and you drift along as a ghost until the round ends.</p>
-      <p class="dim">Follow the red arrows someone painted before you. Your mind wears down over time, faster in the dark. Something tall walks where the lights flicker: if it sees you, break its line of sight. Headphones recommended.</p>
-    </details>
+      <p class="dim"><b>Play online:</b> one player is the tall one and hunts; everyone else has to reach the exit. The monster is taller, faster, has no flashlight and never loses its mind.</p>
+      <p class="dim">Follow the red arrows someone painted before you. Your mind wears down over time, faster in the dark. Something tall walks where the lights flicker: if it sees you, break its line of sight.</p>
+      </div></details>
+    </nav>
+    <p id="best" class="dim best"></p>
   </div>
 </div>
 

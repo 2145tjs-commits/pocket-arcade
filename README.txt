@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v7.0 (2026-12-10)
+- Lost Levels is now called Backrooms (4.5): new title screen, settings and how-to-play panels, a cleaner HUD, levels named just Level 0 to 3, and almond water bottles.
+
 v6.9 (2026-12-10)
 - Stormfall 1.8: realistic look. Players are motion-captured suit characters in their own colors holding weapons in hand, leafy trees instead of cone pines, swaying grass, detailed ground, a real sky with sun glow, haze, shaded corners and natural color. Pretty graphics is now the default.
 

@@ -1,5 +1,6 @@
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #eee6c8; font-family: "Courier New", ui-monospace, monospace; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #ece6d2; font-family: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", "Segoe UI", sans-serif; }
+:root { --ink: #ece6d2; --dim: #a39c86; --line: rgba(236, 230, 210, .14); --accent: #e8d27a; }
 #view, #hud { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 #hud { pointer-events: none; }
 [hidden] { display: none !important; }
@@ -59,3 +60,38 @@ td:first-child { color: #c8bd8f; }
 #online input.roomcode:focus { border-color: #b8a466; }
 #online details { margin: 8px 0; }
 #online summary { cursor: pointer; color: #9a917a; font-size: 12px; }
+
+/* ================= redesigned UI ================= */
+.panel { background: rgba(8, 8, 6, .86); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 30px 80px rgba(0, 0, 0, .6); backdrop-filter: blur(10px); }
+h1, h2 { font-weight: 700; color: var(--ink); text-shadow: none; }
+h1 { letter-spacing: .12em; } h2 { letter-spacing: .1em; font-size: 22px; }
+button { font: 600 15px Bahnschrift, "Segoe UI", sans-serif; letter-spacing: .06em; text-transform: uppercase; border-radius: 6px; background: rgba(255, 255, 255, .06); border: 1px solid var(--line); color: var(--ink); transition: background .15s, border-color .15s; }
+button:hover { background: rgba(232, 210, 122, .14); border-color: rgba(232, 210, 122, .5); }
+button.big { background: var(--accent); color: #17140a; border-color: transparent; font-size: 16px; }
+button.big:hover { background: #f4e08e; }
+kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; margin: 0 2px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; font: 600 12px Bahnschrift, "Segoe UI", sans-serif; text-align: center; color: var(--ink); background: rgba(255, 255, 255, .05); }
+
+/* title screen: left column over the drifting rooms */
+.overlay.menu { justify-content: flex-start; align-items: stretch; padding: 0; background: linear-gradient(90deg, rgba(0, 0, 0, .82) 0%, rgba(0, 0, 0, .55) 38%, rgba(0, 0, 0, 0) 70%); }
+.menuSide { display: flex; flex-direction: column; justify-content: center; width: min(520px, 100%); padding: 6vh 0 6vh 7vw; }
+.kicker { margin: 0 0 6px; font-size: 12px; letter-spacing: .4em; color: var(--dim); }
+.title { margin: 0; font-size: clamp(54px, 8vw, 104px); line-height: .92; letter-spacing: .04em; font-weight: 700; color: #f3ecd2; }
+.menu .tag { margin: 16px 0 34px; max-width: 380px; font-size: 16px; line-height: 1.5; color: #cfc7ae; }
+.menuList { display: flex; flex-direction: column; gap: 2px; }
+.mi, .menuList summary { all: unset; display: flex; flex-direction: column; cursor: pointer; padding: 9px 0; font-size: 26px; letter-spacing: .04em; color: #d9d2b9; transition: color .12s, transform .12s; }
+.mi small { font-size: 13px; letter-spacing: .08em; color: var(--dim); margin-top: 2px; text-transform: uppercase; }
+.mi span::before, .menuList summary span::before { content: ''; display: inline-block; width: 0; height: 2px; margin-right: 0; vertical-align: middle; background: var(--accent); transition: width .15s, margin .15s; }
+.mi:hover, .mi:focus-visible, .menuList summary:hover, details[open] > summary { color: #fff; transform: translateX(4px); }
+.mi:hover span::before, .mi:focus-visible span::before, .menuList summary:hover span::before, details[open] > summary span::before { width: 22px; margin-right: 12px; }
+.menuList details { padding: 0; margin: 0; }
+.menuList summary::-webkit-details-marker { display: none; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(480px, 92vw); padding: 7vh 36px; overflow-y: auto; background: rgba(8, 8, 6, .9); border-left: 1px solid var(--line); backdrop-filter: blur(12px); font-size: 15px; color: var(--ink); text-transform: none; letter-spacing: 0; cursor: default; animation: slidein .2s ease-out; }
+@keyframes slidein { from { transform: translateX(30px); opacity: 0; } }
+.drawer table td { padding: 9px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.best { margin-top: 30px; }
+.optbox label { font-size: 14px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.optbox select { border-radius: 4px; background: #14130e; border-color: var(--line); padding: 5px 8px; }
+#loading p { letter-spacing: .3em; color: var(--dim); }
+.paper { border-radius: 2px; }
+
+details:not([open]) > .drawer { display: none; }

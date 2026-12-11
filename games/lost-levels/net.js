@@ -18,7 +18,7 @@ async function pack(desc) {
 }
 async function unpack(code) {
   code = (code || '').trim().replace(/\s+/g, '');
-  if (!code.startsWith('LL1.')) throw new Error('That is not a Lost Levels code');
+  if (!code.startsWith('LL1.')) throw new Error('That is not a Backrooms code');
   const bin = atob(code.slice(4));
   const buf = Uint8Array.from(bin, (c) => c.charCodeAt(0));
   const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
