@@ -23,14 +23,19 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 renderer.setScissorTest(true);
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x0a0f24, 140, 420);
-scene.add(new THREE.HemisphereLight(0xc8dcff, 0x1a2a20, 1.35));
-const sun = new THREE.DirectionalLight(0xfff6e8, 1.8); sun.position.set(6, 120, 4); scene.add(sun); scene.add(sun.target);
+scene.add(new THREE.HemisphereLight(0xc8dcff, 0x2a3a2c, 4.5)); // kept low so the overhead light's shadows read clearly
+const sun = new THREE.DirectionalLight(0xfff6e8, 5.0); sun.position.set(0, 120, 0); scene.add(sun); scene.add(sun.target);
 // reflections: a soft studio-like environment the car paint, ball and floor reflect (three.js RoomEnvironment, open source)
-{ const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55; pm.dispose(); }
+// reflections go on the cars, ball and goals only: on the pitch they filled in every shadow
+let envTex; { const pm = new THREE.PMREMGenerator(renderer); envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
+function applyEnv(obj, k = 0.55) { obj.traverse((o) => { if (!o.isMesh) return; for (const m of [].concat(o.material)) if (m.isMeshStandardMaterial && !m.envMap && !m.userData.noEnv) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }); }
 // real shadows from the stadium light under the cars and ball
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.04;
-Object.assign(sun.shadow.camera, { left: -44, right: 44, top: 64, bottom: -64, near: 60, far: 160 }); sun.shadow.camera.updateProjectionMatrix();
+// the light is straight overhead, so every shadow sits exactly under what casts it (the ball's shadow marks where it is above the pitch)
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+const SHADOW_RES = Math.min(4096, renderer.capabilities.maxTextureSize);
+sun.castShadow = true; sun.shadow.mapSize.set(SHADOW_RES, SHADOW_RES); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.02; sun.shadow.radius = 1.5;
+sun.shadow.camera.up.set(0, 0, -1); // looking straight down, so "up" for the shadow camera is along the pitch
+Object.assign(sun.shadow.camera, { left: -44, right: 44, top: 64, bottom: -64, near: 96, far: 124 }); sun.shadow.camera.updateProjectionMatrix();
 
 function canvasTex(w, h, draw, repeat) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
@@ -154,6 +159,7 @@ function buildArena() {
       '#include <map_fragment>\n\t{ vec3 b1 = texture2D(tBlade, vTurfW.xz * 0.9).rgb, b2 = texture2D(tBlade, vTurfW.xz * 0.13 + 0.37).rgb;\n\tdiffuseColor.rgb *= (0.55 + b1 * 0.9) * (0.8 + b2 * 0.4); }');
   };
   bladeTex.repeat.set(60, 75);
+  turf.userData.noEnv = true;
   const floor = new THREE.Mesh(fgeo, turf); floor.receiveShadow = true; scene.add(floor);
   // ceiling
   const cgeo = new THREE.ShapeGeometry(shape, 24); cgeo.rotateX(Math.PI / 2); cgeo.translate(0, H, 0);
@@ -167,10 +173,10 @@ function buildArena() {
     for (const sx of [-1, 1]) { const side = new THREE.Mesh(new THREE.PlaneGeometry(GD, GH), netMat(4, 3)); side.rotation.y = Math.PI / 2; side.position.set(sx * GW, GH / 2, sz * (L + GD / 2)); grp.add(side); }
     const roof = new THREE.Mesh(new THREE.PlaneGeometry(2 * GW, GD), netMat(9, 4)); roof.rotation.x = Math.PI / 2; roof.position.set(0, GH, sz * (L + GD / 2)); grp.add(roof);
     const gfloor = new THREE.Mesh(new THREE.PlaneGeometry(2 * GW, GD + RE), new THREE.MeshStandardMaterial({ color: 0x0f2a26, emissive: color, emissiveIntensity: 0.12 }));
-    gfloor.rotation.x = -Math.PI / 2; gfloor.position.set(0, 0.004, sz * (L + (GD - RE) / 2)); grp.add(gfloor);
+    gfloor.receiveShadow = true; gfloor.material.userData.noEnv = true; gfloor.rotation.x = -Math.PI / 2; gfloor.position.set(0, 0.004, sz * (L + (GD - RE) / 2)); grp.add(gfloor);
     const postMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.4, roughness: 0.3 });
-    for (const sx of [-1, 1]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, GH, 12), postMat); post.position.set(sx * GW, GH / 2, sz * L); grp.add(post); }
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 2 * GW, 12), postMat); bar.rotation.z = Math.PI / 2; bar.position.set(0, GH, sz * L); grp.add(bar);
+    for (const sx of [-1, 1]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, GH, 12), postMat); post.position.set(sx * GW, GH / 2, sz * L); post.castShadow = true; grp.add(post); }
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 2 * GW, 12), postMat); bar.rotation.z = Math.PI / 2; bar.position.set(0, GH, sz * L); bar.castShadow = true; grp.add(bar);
     const glow = new THREE.PointLight(color, 40, 30, 2); glow.position.set(0, GH * 0.6, sz * (L + GD * 0.6)); grp.add(glow);
     scene.add(grp);
   }
@@ -200,7 +206,7 @@ function buildArena() {
     const panel = new THREE.Mesh(new THREE.BoxGeometry(9, 5, 1), new THREE.MeshBasicMaterial({ color: 0xfff6d8 })); panel.position.set(x, 47, z); panel.lookAt(0, 0, 0); scene.add(panel);
   }
 }
-buildArena();
+buildArena(); scene.children.forEach((o) => { if (o.isGroup) applyEnv(o); });
 
 /* ---------- ball ---------- */
 const ballTex = canvasTex(1024, 512, (g, w, h) => {
@@ -211,9 +217,9 @@ const ballTex = canvasTex(1024, 512, (g, w, h) => {
   for (let k = 0; k < 18; k++) { const x = (k % 6) * (w / 6) + (k > 5 ? w / 12 : 0), y = h * (k < 6 ? 0.18 : k < 12 ? 0.5 : 0.82); g.beginPath(); for (let a = 0; a < 6; a++) { const t = (a / 6) * Math.PI * 2; g[a ? 'lineTo' : 'moveTo'](x + Math.cos(t) * 26, y + Math.sin(t) * 26 * 1.6); } g.closePath(); g.fill(); }
 });
 const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 24), new THREE.MeshStandardMaterial({ map: ballTex, roughness: 0.35, metalness: 0.1, emissive: 0x16303a, emissiveIntensity: 0.6 }));
-ballMesh.castShadow = true;
+applyEnv(ballMesh); ballMesh.castShadow = true; ballMesh.traverse((o) => { if (o.isMesh && !o.material.transparent) o.castShadow = true; });
 scene.add(ballMesh);
-const ballLight = new THREE.PointLight(0x9ff6ff, 6, 9, 2); scene.add(ballLight);
+const ballLight = new THREE.PointLight(0x9ff6ff, 0.8, 3.5, 2); // just a faint rim glow: a strong one lit up the ball's own shadow scene.add(ballLight);
 function blob(r, op = 0.5) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: op, depthWrite: false })); m.rotation.x = -Math.PI / 2; return m; }
 const ballShadow = blob(R * 1.05, 0.55); scene.add(ballShadow);
 
@@ -265,6 +271,8 @@ function makeCarView(car) {
   g.font = '800 30px system-ui'; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.7)'; g.strokeText(car.name, 128, 42); g.fillStyle = TEAM_CSS[car.team]; g.fillText(car.name, 128, 42);
   const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(tc), depthTest: false, transparent: true })); tag.scale.set(2.4, 0.6, 1); tag.renderOrder = 10; scene.add(tag);
   scene.add(outer);
+  applyEnv(model);
+  model.traverse((o) => { if (o.isMesh && o !== model.userData.flame && !o.material.transparent) o.castShadow = true; });
   return { car, outer, model, shadow, tag, flame: model.userData.flame };
 }
 function rebuildCars() { for (const v of carViews) { scene.remove(v.outer, v.shadow, v.tag); } carViews = game.cars.map(makeCarView); }
@@ -276,7 +284,7 @@ function buildPads() {
   padViews = game.pads.map((p) => {
     const g = new THREE.Group(); g.position.set(p.x, 0, p.z);
     const baseMat = new THREE.MeshStandardMaterial({ color: 0x333a48, emissive: 0xffb733, emissiveIntensity: 0.9 });
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(p.big ? 1.6 : 0.9, p.big ? 1.8 : 1.0, 0.12, 6), baseMat); base.position.y = 0.06; g.add(base);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(p.big ? 1.6 : 0.9, p.big ? 1.8 : 1.0, 0.12, 6), baseMat); base.position.y = 0.06; base.receiveShadow = true; g.add(base);
     let orb = null;
     if (p.big) { orb = new THREE.Mesh(new THREE.SphereGeometry(0.75, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffc94a, transparent: true, opacity: 0.9 })); orb.position.y = 1.3; g.add(orb); }
     else { orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), new THREE.MeshBasicMaterial({ color: 0xffe28a })); orb.position.y = 0.5; g.add(orb); }
@@ -687,7 +695,7 @@ function setupMenu() {
 }
 setupMenu();
 setupOnline();
-window.__np = { get game() { return game; }, get NET() { return NET; }, start, step: (n) => { for (let i = 0; i < n; i++) step(game, STEP, readInputs()); }, views };
+window.__np = { scene, sun, renderer, get game() { return game; }, get NET() { return NET; }, start, step: (n) => { for (let i = 0; i < n; i++) step(game, STEP, readInputs()); }, views };
 
 /* ================= online =================
    One player hosts: their screen runs the match and streams it to everyone else 30 times a second.

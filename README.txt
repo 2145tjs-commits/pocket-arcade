@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v7.9 (2026-12-11)
+- Nitro Pitch 2.6: accurate shadows. The stadium light is straight overhead, so shadows land right under the ball and cars, sharper and clearly dark. Reflections no longer wash them out.
+
 v7.8 (2026-12-11)
 - Nitro Pitch 2.5: landing out of a flip no longer locks the car to the ground. You keep your sideways momentum and some spin, and grip comes back over half a second.
 
