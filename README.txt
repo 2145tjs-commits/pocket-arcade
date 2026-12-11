@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v6.8 (2026-12-10)
+- Stormfall 1.7: edit your builds. Press T on a wall, click tiles to cut windows, doors and arches (you can walk and shoot through them), T to confirm, R to reset. T on a ramp turns it round. Edits sync online.
+
 v6.7 (2026-12-10)
 - Lost Levels 4.4: the hazmat suit is shaded by the room (lit from above, darker underneath), and stronger, wider bounce light.
 

@@ -2,6 +2,7 @@
 // Every model, name, texture and sound here is generated in code.
 import * as THREE from './vendor/three.module.js';
 import { Peer, NET_MAX } from './net.js';
+import { mergeGeometries } from './vendor/utils/BufferGeometryUtils.js';
 
 /* ================= helpers ================= */
 const $ = (id) => document.getElementById(id);
@@ -246,6 +247,7 @@ function addPiece(type, mat, i, j, k, dir, o = {}) {
 function removePiece(p, silent) {
   if (!pieces.has(p.key)) return;
   pieces.delete(p.key);
+  if (p.editMesh) { scene.remove(p.editMesh); p.editMesh.geometry.dispose(); p.editMesh = null; }
   for (const [a, b] of pieceCells(p)) { const s = cellIdx.get(cellKey(a, b)); if (s) s.delete(p); }
   p.pool.mesh.setMatrixAt(p.slot, ZERO); p.pool.mesh.instanceMatrix.needsUpdate = true;
   p.pool.mesh.setColorAt(p.slot, WHITE); p.pool.mesh.instanceColor.needsUpdate = true;
@@ -254,6 +256,50 @@ function removePiece(p, silent) {
     burst((p.min[0] + p.mx[0]) / 2, (p.min[1] + p.mx[1]) / 2, (p.min[2] + p.mx[2]) / 2, MATS[p.mat].color, 10, 5, 0.8, true);
     if (!netQuiet) emit(['pr', p.key]);
   }
+}
+/* ---------- editing walls: a 3x3 grid of tiles; cut ones are openings you can walk and shoot through ---------- */
+// mask bit (row * 3 + col) set = that tile is cut out. col runs along the wall, row from the bottom
+function wallTileBox(p, col, row, mn, mx) {
+  const t = G / 3, y0 = p.k * G + row * t;
+  if (p.dir === 0) { mn[0] = p.i * G + col * t; mx[0] = mn[0] + t; mn[2] = p.j * G - 0.15; mx[2] = p.j * G + 0.15; }
+  else { mn[2] = p.j * G + col * t; mx[2] = mn[2] + t; mn[0] = p.i * G - 0.15; mx[0] = p.i * G + 0.15; }
+  mn[1] = y0; mx[1] = y0 + t;
+}
+function pieceBoxes(p) { // the solid boxes of a piece
+  if (p.type !== 'wall' || !p.edit) return [[p.min, p.mx]];
+  if (p._boxes && p._boxesMask === p.edit) return p._boxes;
+  const out = [];
+  for (let row = 0; row < 3; row++) for (let col = 0; col < 3; col++) if (!(p.edit & (1 << (row * 3 + col)))) { const mn = [0, 0, 0], mx = [0, 0, 0]; wallTileBox(p, col, row, mn, mx); out.push([mn, mx]); }
+  p._boxes = out; p._boxesMask = p.edit; return out;
+}
+function drawEditedWall(p) {
+  if (p.editMesh) { scene.remove(p.editMesh); p.editMesh.geometry.dispose(); p.editMesh = null; }
+  if (!p.edit) { writePiece(p); return; }
+  p.pool.mesh.setMatrixAt(p.slot, ZERO); p.pool.mesh.instanceMatrix.needsUpdate = true;
+  const geos = [];
+  for (const [mn, mx] of pieceBoxes(p)) {
+    const g = new THREE.BoxGeometry(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]); g.translate((mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2);
+    // texture coordinates follow the wall, so the cut wall still looks like the same wall
+    const uv = g.attributes.uv, pos = g.attributes.position;
+    for (let v = 0; v < uv.count; v++) { const along = p.dir === 0 ? pos.getX(v) - p.i * G : pos.getZ(v) - p.j * G; uv.setXY(v, along / G, (pos.getY(v) - p.k * G) / G); }
+    geos.push(g);
+  }
+  if (!geos.length) return;
+  const merged = mergeGeometries(geos); geos.forEach((g) => g.dispose());
+  const m = new THREE.Mesh(merged, PMAT[p.mat]); m.castShadow = m.receiveShadow = true; scene.add(m); p.editMesh = m;
+}
+function editPiece(p, mask) {
+  if (!pieces.has(p.key)) return;
+  if (p.type === 'ramp') { // ramps: turn them round
+    const nd = (p.dir + 2) % 4, hp = p.hp, mat = p.mat;
+    removePiece(p, true); if (!netQuiet) emit(['pr', p.key]);
+    addPiece('ramp', mat, p.i, p.j, p.k, nd, { hp, instant: true });
+    return;
+  }
+  if (p.type !== 'wall') return;
+  mask &= 511; if (mask === 511) mask = 0; // cutting every tile isn't allowed: that resets it
+  p.edit = mask; drawEditedWall(p);
+  if (!netQuiet) emit(['pe', p.key, mask]);
 }
 function damagePiece(p, dmg) {
   if (!pieces.has(p.key)) return;
@@ -497,13 +543,15 @@ function collideWalls(c) {
     const set = cellIdx.get(cellKey(ci + di, cj + dj)); if (!set) continue;
     for (const p of set) {
       if (p.type !== 'wall' || p._s === stamp) continue; p._s = stamp;
-      if (p.mx[1] <= c.y + 0.4 || p.min[1] >= c.y + 1.8) continue;
-      const qx = clamp(c.x, p.min[0], p.mx[0]), qz = clamp(c.z, p.min[2], p.mx[2]);
-      const dx = c.x - qx, dz = c.z - qz, d2 = dx * dx + dz * dz;
-      if (d2 >= R * R) continue;
-      if (d2 > 1e-8) { const d = Math.sqrt(d2); c.x += (dx / d) * (R - d); c.z += (dz / d) * (R - d); }
-      else if (p.dir === 0) c.z = c.z < (p.min[2] + p.mx[2]) / 2 ? p.min[2] - R : p.mx[2] + R;
-      else c.x = c.x < (p.min[0] + p.mx[0]) / 2 ? p.min[0] - R : p.mx[0] + R;
+      for (const [mn, mx] of pieceBoxes(p)) {
+        if (mx[1] <= c.y + 0.4 || mn[1] >= c.y + 1.8) continue;
+        const qx = clamp(c.x, mn[0], mx[0]), qz = clamp(c.z, mn[2], mx[2]);
+        const dx = c.x - qx, dz = c.z - qz, d2 = dx * dx + dz * dz;
+        if (d2 >= R * R) continue;
+        if (d2 > 1e-8) { const d = Math.sqrt(d2); c.x += (dx / d) * (R - d); c.z += (dz / d) * (R - d); }
+        else if (p.dir === 0) c.z = c.z < (mn[2] + mx[2]) / 2 ? mn[2] - R : mx[2] + R;
+        else c.x = c.x < (mn[0] + mx[0]) / 2 ? mn[0] - R : mx[0] + R;
+      }
     }
   }
 }
@@ -549,8 +597,8 @@ function rayCast(o, d, maxD, opts = {}) {
   let best = maxD, hit = null;
   const O = [o.x, o.y, o.z], D = [d.x, d.y, d.z];
   for (const p of pieces.values()) {
-    const t = p.type === 'ramp' ? rayRamp(p, O, D, best) : rayBox(O, D, p.min, p.mx, best);
-    if (t >= 0 && t < best) { best = t; hit = { kind: 'piece', ref: p }; }
+    if (p.type === 'ramp') { const t = rayRamp(p, O, D, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'piece', ref: p }; } continue; }
+    for (const [mn, mx] of pieceBoxes(p)) { const t = rayBox(O, D, mn, mx, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'piece', ref: p }; } }
   }
   for (const pr of props) if (pr.alive) { const t = rayBox(O, D, pr.min, pr.mx, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'prop', ref: pr }; } }
   if (!opts.noChars) for (const c of chars) {
@@ -757,7 +805,7 @@ function makeChar({ id, name, look, ctl }) {
     inv: [null, null, null, null, null], slot: -1, ammo: { light: 0, medium: 0, heavy: 0, shells: 0, rockets: 0 }, mats: { wood: 0, brick: 0, metal: 0 },
     kills: 0, dmgDealt: 0, fireCd: 0, reloadT: 0, reloadMax: 1, using: null, swingT: 0, grounded: false, mx: 0, mz: 0, sprint: false, aiming: false,
     walkT: Math.random() * 6, deadT: 0, stormAcc: 0, lastHitT: -99, lastHitBy: null, gi: { p: null }, nx: 0, ny: 120, nz: 0, nyaw: 0,
-    inp: { fire: false, clickT: -9, interact: false, reload: false, slot: null, places: [], aim: false, build: null, o: { x: 0, y: 0, z: 0 }, d: { x: 0, y: 0, z: -1 } },
+    inp: { fire: false, clickT: -9, interact: false, reload: false, slot: null, places: [], edits: [], aim: false, build: null, o: { x: 0, y: 0, z: 0 }, d: { x: 0, y: 0, z: -1 } },
   };
   c.mesh = charMesh(look); c.mesh.visible = false; c.mesh.traverse((o) => { if (o.isMesh && o.material !== blobMat) o.castShadow = true; }); scene.add(c.mesh);
   setHeldMesh(c, 'pick');
@@ -1515,6 +1563,48 @@ function aimRay() {
   return { o: { x: camera.position.x + d.x * along, y: camera.position.y + d.y * along, z: camera.position.z + d.z * along }, d: { x: d.x, y: d.y, z: d.z } };
 }
 let ghostT = null, ghostOk = false;
+// editing: T on a wall shows its 3x3 grid; click tiles to cut them out, T (or E) to confirm, R to reset. T on a ramp turns it round
+let editing = null;
+const editGrid = new THREE.Group(); editGrid.visible = false; scene.add(editGrid);
+const editTiles = [];
+for (let n = 0; n < 9; n++) { const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x58c8ff, transparent: true, opacity: 0.28, depthWrite: false })); m.renderOrder = 10; editGrid.add(m); editTiles.push(m); }
+function startEdit() {
+  if (!player || !player.alive || player.state !== 'ground') return;
+  const ar = aimRay(), hit = rayCast(ar.o, ar.d, 7, { noChars: true, ignore: player });
+  if (!hit.hit || hit.hit.kind !== 'piece') { notify('Look at a wall or ramp to edit it', 1.2); return; }
+  const p = hit.hit.ref;
+  if (p.type === 'ramp') { player.inp.edits.push({ key: p.key, mask: 0 }); SFX.build(0.5); return; }
+  if (p.type !== 'wall') { notify('Only walls and ramps can be edited', 1.2); return; }
+  buildMode = null; editing = { key: p.key, mask: p.edit || 0, hover: -1 };
+}
+function editTileUnderAim(p) {
+  const ar = aimRay(), o = ar.o, d = ar.d, t = G / 3;
+  let tt, along;
+  if (p.dir === 0) { if (Math.abs(d.z) < 1e-4) return -1; tt = (p.j * G - o.z) / d.z; along = o.x + d.x * tt - p.i * G; }
+  else { if (Math.abs(d.x) < 1e-4) return -1; tt = (p.i * G - o.x) / d.x; along = o.z + d.z * tt - p.j * G; }
+  if (tt < 0 || tt > 9) return -1;
+  const up = o.y + d.y * tt - p.k * G, col = Math.floor(along / t), row = Math.floor(up / t);
+  return col >= 0 && col < 3 && row >= 0 && row < 3 ? row * 3 + col : -1;
+}
+function updateEdit() {
+  editGrid.visible = false;
+  if (!editing) return;
+  const p = pieces.get(editing.key);
+  if (!p || !player.alive || Math.hypot((p.min[0] + p.mx[0]) / 2 - player.x, (p.min[2] + p.mx[2]) / 2 - player.z) > 9) { editing = null; return; }
+  editing.hover = editTileUnderAim(p);
+  if (clickEdgeEdit) { if (editing.hover >= 0) { editing.mask ^= 1 << editing.hover; SFX.build(0.25); } clickEdgeEdit = false; }
+  const mn = [0, 0, 0], mx = [0, 0, 0];
+  for (let n = 0; n < 9; n++) {
+    wallTileBox(p, n % 3, Math.floor(n / 3), mn, mx);
+    const m = editTiles[n]; m.position.set((mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2);
+    m.scale.set(mx[0] - mn[0] - 0.08 + 0.06, mx[1] - mn[1] - 0.08, mx[2] - mn[2] + 0.12);
+    const cut = editing.mask & (1 << n);
+    m.material.color.set(cut ? 0xff4d4d : 0x58c8ff); m.material.opacity = (cut ? 0.5 : 0.22) + (n === editing.hover ? 0.2 : 0);
+  }
+  editGrid.visible = true;
+}
+function confirmEdit() { if (!editing) return; player.inp.edits.push({ key: editing.key, mask: editing.mask }); SFX.build(0.6); editing = null; }
+let clickEdgeEdit = false;
 function readLocalInput(c, dt) {
   const inp = c.inp;
   const ix = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0), iz = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
@@ -1535,8 +1625,9 @@ function readLocalInput(c, dt) {
   }
   jumpEdge = false;
   const ar = aimRay(); inp.o = ar.o; inp.d = ar.d;
-  inp.aim = c.aiming; inp.fire = mouseDown && !buildMode && !mapOpen; inp.build = buildMode;
-  if (clickEdge && !buildMode && !mapOpen) inp.clickT = time;
+  inp.aim = c.aiming; inp.fire = mouseDown && !buildMode && !mapOpen && !editing; inp.build = buildMode;
+  if (editing && clickEdge) clickEdgeEdit = true;
+  if (clickEdge && !buildMode && !mapOpen && !editing) inp.clickT = time;
   clickEdge = false;
   if (pendingSlot !== null) { inp.slot = pendingSlot; pendingSlot = null; }
   if (pendingInteract) { inp.interact = true; pendingInteract = false; }
@@ -1557,6 +1648,8 @@ function humanActions(c, inp) {
   if (inp.interact) { const it = nearestInteract(c); if (it) doInteract(c, it); inp.interact = false; }
   for (const pl of inp.places) placeBuild(c, pl, pl.mat);
   inp.places.length = 0;
+  for (const ed of inp.edits) { const p = pieces.get(ed.key); if (p && Math.hypot((p.min[0] + p.mx[0]) / 2 - c.x, (p.min[2] + p.mx[2]) / 2 - c.z) < 9) editPiece(p, ed.mask); }
+  inp.edits.length = 0;
   c.aiming = inp.aim;
   if (c.state !== 'ground' || inp.build) return;
   const it = c.slot >= 0 ? c.inv[c.slot] : null, clicked = time - inp.clickT < 0.22;
@@ -1754,6 +1847,7 @@ function syncWorld(dt) {
     const w = player.weak; weakMesh.position.set(w.x + w.nx * 0.05, w.y + w.ny * 0.05, w.z + w.nz * 0.05);
     weakMesh.lookAt(w.x + w.nx, w.y + w.ny, w.z + w.nz); weakMesh.scale.setScalar(1 + Math.sin(performance.now() / 120) * 0.12);
   }
+  updateEdit();
   for (const type of Object.keys(ghosts)) ghosts[type].visible = false;
   if (ghostT && player && player.alive) {
     const g = ghosts[ghostT.type]; pieceXform(ghostT.type, ghostT.i, ghostT.j, ghostT.k, ghostT.dir, g.position, g.rotation);
@@ -2076,6 +2170,7 @@ function hostOnMsg(e, m) {
     if (m.reload) inp.reload = true;
     if (m.interact) inp.interact = true;
     if (m.places) for (const p of m.places.slice(0, 6)) if (['wall', 'floor', 'ramp'].includes(p.type) && MAT_KEYS.includes(p.mat)) inp.places.push({ type: p.type, i: p.i | 0, j: p.j | 0, k: p.k | 0, dir: p.dir | 0, mat: p.mat });
+    if (m.edits) for (const ed of m.edits.slice(0, 4)) if (typeof ed.key === 'string') inp.edits.push({ key: ed.key.slice(0, 40), mask: ed.mask | 0 });
     if (m.fall > 0) damageChar(c, Math.min(200, +m.fall), null, false, 'fall');
   }
 }
@@ -2159,6 +2254,7 @@ function guestEvent(ev) {
     switch (ev[0]) {
       case 'pa': { const p = addPiece(ev[2], ev[3], ev[4], ev[5], ev[6], ev[7], { hp: ev[8], instant: !!ev[9] }); if (p && !ev[9]) SFX.build(vol3(p.min[0], p.min[1], p.min[2])); break; }
       case 'pr': { const p = pieces.get(ev[1]); if (p) removePiece(p); break; }
+      case 'pe': { const p = pieces.get(ev[1]); if (p) editPiece(p, ev[2] | 0); break; }
       case 'ph': { const p = pieces.get(ev[1]); if (p) { p.hp = ev[2]; tintPiece(p); } break; }
       case 'ws': player.weak = ev.length > 1 ? { x: ev[1], y: ev[2], z: ev[3], nx: ev[4], ny: ev[5], nz: ev[6], t: time } : null; break;
       case 'crit': critFx(); break;
@@ -2196,6 +2292,7 @@ function netGuestTick(dt) {
   if (inp.reload) { act.reload = 1; inp.reload = false; }
   if (inp.interact) { act.interact = 1; inp.interact = false; }
   if (inp.places.length) { act.places = inp.places.splice(0); }
+  if (inp.edits.length) { act.edits = inp.edits.splice(0); }
   if (NET.fall > 0) { act.fall = Math.round(NET.fall); NET.fall = 0; }
   if (Object.keys(act).length) NET.host.send({ t: 'act', ...act });
   NET.inT += dt;
@@ -2291,15 +2388,16 @@ addEventListener('wheel', (e) => {
 });
 addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-  if (phase === 'play' && ['Space', 'Tab', 'KeyQ', 'KeyF', 'KeyC'].includes(e.code)) e.preventDefault();
+  if (phase === 'play' && ['Space', 'Tab', 'KeyQ', 'KeyF', 'KeyC', 'KeyT'].includes(e.code)) e.preventDefault();
   if (e.repeat) { keys[e.code] = true; return; }
   keys[e.code] = true; ac();
   if (phase !== 'play' || !player) return;
   if (e.code === 'Space') jumpEdge = true;
   else if (/^Digit[1-6]$/.test(e.code)) { pendingSlot = +e.code.slice(5) - 2; buildMode = null; if (NET.role === 'guest') player.slot = pendingSlot; }
-  else if (e.code === 'KeyE') pendingInteract = true;
-  else if (e.code === 'KeyR') pendingReload = true;
-  else if (e.code === 'KeyQ' || e.code === 'KeyF' || e.code === 'KeyC') { const t = { KeyQ: 'wall', KeyF: 'floor', KeyC: 'ramp' }[e.code]; buildMode = buildMode === t ? null : t; }
+  else if (e.code === 'KeyT') { if (editing) confirmEdit(); else startEdit(); }
+  else if (e.code === 'KeyE') { if (editing) confirmEdit(); else pendingInteract = true; }
+  else if (e.code === 'KeyR') { if (editing) editing.mask = 0; else pendingReload = true; }
+  else if (e.code === 'KeyQ' || e.code === 'KeyF' || e.code === 'KeyC') { editing = null; const t = { KeyQ: 'wall', KeyF: 'floor', KeyC: 'ramp' }[e.code]; buildMode = buildMode === t ? null : t; }
   else if (e.code === 'KeyG') { buildMat = MAT_KEYS[(MAT_KEYS.indexOf(buildMat) + 1) % 3]; }
   else if (e.code === 'KeyM') mapOpen = !mapOpen;
   else if (e.code === 'KeyB' && player.alive && player.state === 'ground') { player.emote = !player.emote; }
@@ -2350,5 +2448,6 @@ window.__debug = {
   get player() { return player; }, get chars() { return chars; }, get bots() { return bots; }, storm, ship, pieces, get loot() { return loot; }, get chests() { return chests; },
   POIS, buildTarget, placeBuild, rayCast, props, rollWeapon, findLedge, ceilingAt, damagePiece, camera, startSolo, setCam: (y, p) => { camYaw = y; camPitch = p; }, setBuild: (m) => { buildMode = m; },
   get phase() { return phase; }, NET, leaveShip, groundAt, eliminate, aliveCount, hostOnMsg, guestOnMsg, startMatch, buildRoster, randomShipPath,
+  editPiece, startEdit, confirmEdit, get editing() { return editing; }, collideWalls, pieceBoxes,
   press: (code) => { keys[code] = true; }, release: (code) => { keys[code] = false; }, mouse: (down) => { mouseDown = down; if (down) clickEdge = true; },
 };
