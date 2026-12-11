@@ -114,7 +114,7 @@ function applyQuality() {
   bloom.enabled = q > 0;
   grade.uniforms.aa.value = q > 0 ? 1 : 0; grade.uniforms.sharp.value = q === 0 ? 0.35 : q === 1 ? 0.22 : 0.15;
   setShadows(q >= 1); lampShadows = q >= 1;
-  aoPass.enabled = q >= 2;
+  aoPass.enabled = q >= 1; aoPass.material.defines.LOW = q === 1 ? 1 : 0; aoPass.material.needsUpdate = true;
   resize();
 }
 function resize() {
@@ -435,10 +435,10 @@ function buildMaterials() {
     m.customProgramCacheKey = () => 'baked-light-3'; return m;
   };
   const std = (map, normal, opt = {}) => baked(new THREE.MeshStandardMaterial({ map, normalMap: normal, vertexColors: true, roughness: 0.92, metalness: 0, ...opt }));
-  MAT.wallpaper = std(TX.wallpaper, TX.wallpaperN, { normalScale: new THREE.Vector2(0.6, 0.6) });
+  MAT.wallpaper = std(TX.wallpaper, TX.wallpaperN, { normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.55 });
   MAT.carpet = std(TX.carpet, TX.carpetN, { roughness: 1, normalScale: new THREE.Vector2(0.9, 0.9) });
-  MAT.ceiling = std(TX.ceiling, TX.ceilingN, { roughness: 0.95 });
-  MAT.concrete = std(TX.concrete, TX.concreteN, { roughness: 0.95 });
+  MAT.ceiling = std(TX.ceiling, TX.ceilingN, { roughness: 0.78 });
+  MAT.concrete = std(TX.concrete, TX.concreteN, { roughness: 0.7 });
   MAT.floorConcrete = std(TX.floorConcrete, TX.floorConcreteN, { roughnessMap: TX.floorConcreteR, roughness: 1, metalness: 0.15 });
   MAT.metal = std(TX.metal, TX.metalN, { roughness: 0.7, metalness: 0.45 });
   MAT.grate = std(TX.grate, TX.grateN, { roughness: 0.6, metalness: 0.5 });
@@ -1895,7 +1895,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null) {
   for (const pl of lightPool) { pl.color.set(L.light); pl.distance = L.lightD * 0.6; }
   MAT.trim.color.set(L.trim);
   MAT.light.color.setRGB(LV === 2 ? 2.1 : 2.1, LV === 2 ? 0.95 : 2.0, LV === 2 ? 0.4 : 1.75); // level 2's bulbs hang right over your head, so they glow less
-  bloom.strength = LV === 3 ? 0.22 : LV === 2 ? 0.5 : 0.35;
+  bloom.strength = LV === 3 ? 0.25 : LV === 2 ? 0.55 : 0.5; bloom.radius = 0.6; bloom.threshold = 0.85;
   setGrade(grade, LV);
   suitAmbient.set(L.hemi[0]).lerp(_sa.set(L.light), 0.5); if (myBody) setSuitAmbient(myBody, suitAmbient, SUIT_AMB[LV]); if (armVM) setSuitAmbient(armVM, suitAmbient, SUIT_AMB[LV]);
   renderer.toneMappingExposure = LV === 3 ? 0.72 : LV === 0 ? 1.0 : 1.15; // the Poolrooms' white tile washed everything out

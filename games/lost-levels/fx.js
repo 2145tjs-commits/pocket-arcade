@@ -136,6 +136,11 @@ export const AOShader = {
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse, tDepth; uniform mat4 proj, projInv; uniform float radius, strength, maxDist, time, bounce, giRadius; varying vec2 vUv;
     vec3 viewPos(vec2 uv){ float d = texture2D(tDepth, uv).x; vec4 v = projInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
+    #if defined(LOW) && LOW == 1
+    #define GI_N 4
+    #else
+    #define GI_N 8
+    #endif
     float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
     void main(){
       vec4 col = texture2D(tDiffuse, vUv);
@@ -148,7 +153,11 @@ export const AOShader = {
       vec3 up = abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
       vec3 T = normalize(cross(up, N)), Bt = cross(N, T);
       float rot = hash(gl_FragCoord.xy) * 6.2832, occ = 0.0;
+      #ifdef LOW
+      const int S = LOW == 1 ? 6 : 12;
+      #else
       const int S = 12;
+      #endif
       for (int i = 0; i < S; i++) {
         float fi = (float(i) + 0.5) / float(S);
         float a = float(i) * 2.39996 + rot, rr = sqrt(fi), z = sqrt(1.0 - fi);
@@ -163,8 +172,8 @@ export const AOShader = {
       }
       // light bounce: nearby lit surfaces facing this point spill their color onto it (a screen-space take on global illumination)
       vec3 gi = vec3(0.0); float gw = 0.0;
-      for (int i = 0; i < 8; i++) {
-        float fi = (float(i) + 0.5) / 8.0, a = float(i) * 2.39996 + rot * 1.7, rr = sqrt(fi), z = sqrt(1.0 - fi);
+      for (int i = 0; i < GI_N; i++) {
+        float fi = (float(i) + 0.5) / float(GI_N), a = float(i) * 2.39996 + rot * 1.7, rr = sqrt(fi), z = sqrt(1.0 - fi);
         vec3 h = vec3(cos(a) * rr, sin(a) * rr, z);
         vec3 Sv = P + (T * h.x + Bt * h.y + N * h.z) * giRadius * mix(0.3, 1.0, fi);
         vec4 q = proj * vec4(Sv, 1.0); vec2 suv = q.xy / q.w * 0.5 + 0.5;

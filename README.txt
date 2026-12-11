@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v6.5 (2026-12-10)
+- Lost Levels 4.2: bounce light and shaded corners now also on Medium graphics, a satin sheen on walls and ceilings, stronger glow around the lights.
+
 v6.4 (2026-12-10)
 - Lost Levels 4.1: new lighting with bright pools under each lamp and darker gaps between, much less grain and haze, and a higher jump.
 
