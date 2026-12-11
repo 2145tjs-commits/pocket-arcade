@@ -303,3 +303,86 @@ export function casingMesh(kind) {
   return new THREE.Mesh(caseGeo[kind], MAT.brass);
 }
 export const GUN_MATS = MAT;
+
+/* ---------- the pickaxe: a hickory handle with a rubber grip, a forged steel head with a pick and a chisel blade ----------
+   Same layout as before: the handle runs up +y from the hand (y = 0) and the head sits across the top along z. */
+let pickTemplate = null;
+function canvasTex(w, h, draw, srgb = true) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
+function woodTex() {
+  return canvasTex(128, 512, (g, w, h) => {
+    g.fillStyle = '#86674a'; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 70; k++) { // long grain lines, wavering a little
+      const x0 = Math.random() * w, dark = Math.random() < 0.6;
+      g.strokeStyle = dark ? `rgba(70,38,16,${0.15 + Math.random() * 0.3})` : `rgba(220,170,110,${0.1 + Math.random() * 0.2})`; g.lineWidth = 0.6 + Math.random() * 1.6;
+      g.beginPath(); for (let y = 0; y <= h; y += 16) g.lineTo(x0 + Math.sin(y * 0.02 + k) * 3 + Math.sin(y * 0.07 + k * 3) * 1.2, y); g.stroke();
+    }
+    for (let k = 0; k < 5; k++) { const y = Math.random() * h, x = Math.random() * w; g.fillStyle = 'rgba(60,30,12,0.35)'; g.beginPath(); g.ellipse(x, y, 3, 9, 0, 0, 7); g.fill(); } // knots
+    for (let k = 0; k < 300; k++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`; g.fillRect(Math.random() * w, Math.random() * h, 1, 3); } // grime
+  });
+}
+function steelRough() { // brushed, scuffed steel: lighter marks are rougher
+  return canvasTex(256, 64, (g, w, h) => {
+    g.fillStyle = '#6a6a6a'; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 400; k++) { const v = 60 + Math.random() * 120 | 0; g.strokeStyle = `rgb(${v},${v},${v})`; g.globalAlpha = 0.25; g.beginPath(); const x = Math.random() * w, y = Math.random() * h; g.moveTo(x, y); g.lineTo(x + 6 + Math.random() * 30, y + (Math.random() - 0.5) * 2); g.stroke(); }
+    g.globalAlpha = 1;
+  }, false);
+}
+export function buildPickaxe() {
+  if (!pickTemplate) {
+    const g = new THREE.Group();
+    const wood = S({ map: woodTex(), color: 0xd8cbbb, roughness: 0.62, metalness: 0 });
+    const rough = steelRough();
+    const steel = S({ color: 0x5d636b, metalness: 0.85, roughness: 0.45, roughnessMap: rough });
+    const edge = S({ color: 0xc9ced4, metalness: 0.95, roughness: 0.22 }); // honed edges, worn bright
+    const black = S({ color: 0x23262a, metalness: 0.6, roughness: 0.5 });
+    const grip = S({ color: 0x1a1b1d, roughness: 0.88 });
+    const accentM = S({ color: 0xff8a00, roughness: 0.5, metalness: 0.2 });
+    // handle: a lathed shaft, a little thicker at the head and flared at the knob
+    const prof = [[0.0, -0.06], [0.024, -0.06], [0.03, -0.045], [0.026, -0.02], [0.02, 0.05], [0.0175, 0.3], [0.019, 0.6], [0.023, 0.8], [0.025, 0.9], [0.0, 0.9]];
+    const shaft = new THREE.Mesh(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 18), wood);
+    shaft.scale.set(1, 1, 1.35); shaft.castShadow = true; g.add(shaft); // oval, as real handles are
+    // rubber grip, wrapped in ridges, with a pommel cap
+    const gp = []; for (let k = 0; k <= 24; k++) { const y = -0.04 + k * 0.011; gp.push(new THREE.Vector2(0.0225 + (k % 2 ? 0.0025 : 0) + (k < 3 ? 0.004 : 0), y)); }
+    gp.unshift(new THREE.Vector2(0, -0.04)); gp.push(new THREE.Vector2(0, gp[gp.length - 1].y));
+    const gr = new THREE.Mesh(new THREE.LatheGeometry(gp, 18), grip); gr.scale.set(1, 1, 1.35); g.add(gr);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), black); cap.rotation.x = Math.PI; cap.position.y = -0.06; cap.scale.set(1, 0.55, 1.3); g.add(cap);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0255, 0.0255, 0.012, 18), accentM); band.position.y = 0.235; band.scale.z = 1.35; g.add(band);
+    // the head: a side profile with a long curved pick at -z and a flared chisel blade at +z, extruded, then tapered
+    const H = new THREE.Shape();
+    H.moveTo(0, 0.035); // top centre over the socket
+    H.quadraticCurveTo(-0.14, 0.04, -0.3, -0.03); // top of the pick, curving down
+    H.lineTo(-0.315, -0.045); // the point
+    H.quadraticCurveTo(-0.16, -0.005, -0.03, -0.035); // underside back to the socket
+    H.lineTo(0.03, -0.035);
+    H.quadraticCurveTo(0.12, -0.02, 0.2, -0.075); // underside of the blade
+    H.lineTo(0.212, -0.06); H.lineTo(0.205, -0.01); // the chisel edge
+    H.quadraticCurveTo(0.12, 0.04, 0.0, 0.035);
+    const hg = new THREE.ExtrudeGeometry(H, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2, curveSegments: 18 });
+    hg.translate(0, 0, -0.02);
+    { // taper: the pick narrows to a point, the blade thins towards its edge but widens across
+      const p = hg.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), z = p.getZ(i);
+        const k = x < 0 ? 1 - Math.min(1, -x / 0.32) * 0.88 : 1 - Math.min(1, x / 0.21) * 0.55 ;
+        const flare = x > 0 ? 1 + Math.pow(Math.min(1, x / 0.21), 2) * 0.9 : 1;
+        p.setZ(i, z * k * (x > 0 ? flare * 0.6 : 1));
+      }
+      hg.computeVertexNormals();
+    }
+    hg.rotateY(Math.PI / 2); // profile x -> along z (the pick points to +z after this; turn it to face forward)
+    hg.rotateY(Math.PI);
+    const head = new THREE.Mesh(hg, steel); head.position.y = 0.86; head.castShadow = true; g.add(head);
+    // bright worn tips
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.006, 0.05, 8), edge); tip.rotation.x = -Math.PI / 2 - 0.25; tip.position.set(0, 0.86 - 0.035, -0.29); g.add(tip);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.05, 0.006), edge); blade.position.set(0, 0.86 - 0.04, 0.206); blade.rotation.x = -0.12; g.add(blade);
+    // the eye/socket collar, a wedge in the top and two rivets each side
+    const collar = new THREE.Mesh(new RoundedBoxGeometry(0.06, 0.1, 0.075, 2, 0.008), black); collar.position.y = 0.85; g.add(collar);
+    const wedge = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 0.05), black); wedge.position.y = 0.903; g.add(wedge);
+    for (const sx of [-1, 1]) for (const z of [-0.02, 0.02]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.006, 10), edge); r.rotation.z = Math.PI / 2; r.position.set(sx * 0.031, 0.85, z); g.add(r); }
+    // langets: steel straps running down the handle below the head
+    for (const sx of [-1, 1]) { const l = new THREE.Mesh(new RoundedBoxGeometry(0.004, 0.14, 0.022, 2, 0.0015), black); l.position.set(sx * 0.0215, 0.75, 0); g.add(l); for (const y of [0.71, 0.79]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.004, 8), edge); r.rotation.z = Math.PI / 2; r.position.set(sx * 0.024, y, 0); g.add(r); } }
+    g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    pickTemplate = g;
+  }
+  return pickTemplate.clone(true);
+}

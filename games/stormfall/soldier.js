@@ -367,14 +367,14 @@ export function poseSoldier(R, o) {
 function poseHands(R, o, pitch) {
   const hp = (x, y, z, out) => out.set(x, y, z).applyQuaternion(_Qy).add(R.root.position);
   bone(R, 'RightArm').getWorldPosition(_sh);
-  let target = null, ang = -1.1;
+  let target = null, ang = -0.5;
   if (R.held === 'pick') {
     const k = o.swingK;
     if (k >= 0) { // wind up over the shoulder, then swing down and across
       const up = [0.32, 1.72, 0.12], hit = [0.05, 0.95, -0.62], rest = [0.26, 1.12, -0.32];
       const t1 = clamp(k / 0.35, 0, 1), t2 = clamp((k - 0.35) / 0.25, 0, 1), t3 = clamp((k - 0.6) / 0.4, 0, 1);
       const p = k < 0.35 ? lerp3(rest, up, smooth(t1)) : k < 0.6 ? lerp3(up, hit, t2 * t2) : lerp3(hit, rest, smooth(t3));
-      target = hp(p[0], p[1], p[2], _rt); ang = k < 0.35 ? -1.1 + smooth(t1) * 2.6 : k < 0.6 ? 1.5 - t2 * t2 * 3.4 : -1.9 + smooth(t3) * 0.8;
+      target = hp(p[0], p[1], p[2], _rt); ang = k < 0.35 ? -0.5 + smooth(t1) * 2.0 : k < 0.6 ? 1.5 - t2 * t2 * 3.4 : -1.9 + smooth(t3) * 1.4;
     } else target = hp(0.26, 1.08, -0.3, _rt);
   } else { target = hp(0.16, o.using ? 1.45 : 1.15, o.using ? -0.22 : -0.34, _rt); ang = 0; }
   if (target) {

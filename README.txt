@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v8.2 (2026-12-11)
+- Stormfall 2.0: a realistic pickaxe with a hickory handle, a rubber grip and a forged steel head, carried angled up and swung over the shoulder.
+
 v8.1 (2026-12-11)
 - Stormfall 1.9: a real soldier instead of the hazmat suit, holding detailed guns with both hands. Every gun has its own reload (mag swaps, shotgun shells one at a time, the sniper's bolt, loading a rocket), and firing kicks, flashes and throws out spent cases. Online play now has a relay fallback.
 

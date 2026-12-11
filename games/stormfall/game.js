@@ -10,7 +10,7 @@ import { RenderPass } from './vendor/postprocessing/RenderPass.js';
 import { ShaderPass } from './vendor/postprocessing/ShaderPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { GradeShader, AOShader } from '../lost-levels/fx.js';
-import { buildGun } from './guns.js';
+import { buildGun, buildPickaxe } from './guns.js';
 import { prepClips, buildSoldier, poseSoldier, setHeld, updateDebris, clearDebris } from './soldier.js';
 // the soldier: a rigged character with motion-capture moves, holding detailed guns with both hands
 const SOLDIER = await (async () => {
@@ -913,13 +913,7 @@ function weaponMesh(id, rarity) {
   else { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.2, 12), M('#5a6b30')); t.rotation.x = Math.PI / 2; t.position.z = -0.3; g.add(t); part(g, 0.08, 0.22, 0.1, dark, 0, -0.18, -0.1); const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.08, 12), acc); ring.rotation.x = Math.PI / 2; ring.position.z = -0.85; g.add(ring); }
   return g;
 }
-function pickaxeMesh() {
-  const g = new THREE.Group();
-  part(g, 0.06, 1.0, 0.06, M('#7a4a26'), 0, 0.35, 0);
-  const head = part(g, 0.08, 0.12, 0.7, M('#bfc7cf', { metalness: 0.7, roughness: 0.3 }), 0, 0.85, 0.05); head.rotation.x = 0.15;
-  part(g, 0.1, 0.16, 0.12, M('#ff8a00'), 0, 0.85, -0.3);
-  return g;
-}
+function pickaxeMesh() { return buildPickaxe(); }
 function healMesh(id) {
   const g = new THREE.Group();
   if (id === 'bandage') { part(g, 0.32, 0.14, 0.32, M('#f4f1ea'), 0, 0, 0); part(g, 0.34, 0.05, 0.08, M('#d63031'), 0, 0.05, 0); }
