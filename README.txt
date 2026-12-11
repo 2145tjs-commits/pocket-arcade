@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v8.7 (2026-12-11)
+- Neon Bay 3D 4.2: you're a sharp-dressed boss now. Navy pinstripe suit, open burgundy silk shirt, gold chain and medallion, gold watch, pinky ring, gold aviators, slicked-back hair, mustache and two-tone shoes.
+
 v8.6 (2026-12-11)
 - Neon Bay 3D 4.1: a whole new bay. The mainland now has an airport and a downtown tip, a north island, a long east island with a beach down its ocean side, and a bay with a round island in the middle, crossed by four long bridges. The police follow the roads and bridges to reach you.
 

@@ -942,8 +942,9 @@ const ppAt = (o, x, y, z) => o.position.set(-z, y, x); // joint offsets use the 
 function personMesh(L) {
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
   const st = L.style || "tee", skin = L.skin, shirt = L.shirt, pants = L.pants, shoe = L.shoes || "#222222", hairC = L.hairColor || "#222222", dark = "#1d1d24";
-  const jacket = st === "jacket" ? L.jacket || ppShade(shirt, 0.6) : null;
-  const longSleeve = st === "jacket" || st === "uniform", sleeve = st === "jacket" ? jacket : shirt;
+  const mob = st === "mobster", suit = L.suit || "#1c2436", gold = "#e6c15a", goldD = "#a8842c";
+  const jacket = st === "jacket" ? L.jacket || ppShade(shirt, 0.6) : mob ? suit : null;
+  const longSleeve = st === "jacket" || st === "uniform" || mob, sleeve = st === "jacket" || mob ? jacket : shirt;
   const depth = st === "jacket" ? 0.141 : 0.132;
   // hips
   const hips = new THREE.Group(); hips.position.y = 0.92; body.add(hips);
@@ -957,9 +958,18 @@ function personMesh(L) {
     const leg = new THREE.Group(); ppAt(leg, sd * 0.1, 0, 0); hips.add(leg);
     leg.add(ppMerge([{ g: pCap(0.088, 0.26), c: pants, p: [0, -0.21, 0] }]));
     const knee = new THREE.Group(); knee.position.y = -0.43; leg.add(knee);
-    knee.add(ppMerge([{ g: pCap(0.077, 0.27), c: pants, p: [0, -0.2, 0] }, { g: pCyl(0.083, 0.088, 0.05), c: ppShade(pants, 0.75), p: [0, -0.38, 0] }]));
+    const KN = [{ g: pCap(0.077, 0.27), c: pants, p: [0, -0.2, 0] }, { g: pCyl(0.083, 0.088, 0.05), c: ppShade(pants, 0.75), p: [0, -0.38, 0] }];
+    if (mob) { KN.push({ g: pBox(0.006, 0.4, 0.006), c: ppShade(pants, 1.6), p: [0, -0.18, -0.08] }, { g: pCyl(0.088, 0.09, 0.045), c: ppShade(pants, 1.25), p: [0, -0.37, 0] }); leg.children[0].geometry && leg.add(ppMerge([{ g: pBox(0.006, 0.36, 0.006), c: ppShade(pants, 1.6), p: [0, -0.2, -0.09] }])); }
+    knee.add(ppMerge(KN));
     const ankle = new THREE.Group(); ankle.position.y = -0.42; knee.add(ankle);
-    ankle.add(ppMerge([
+    if (mob) ankle.add(ppMerge([ // polished two-tone dress shoes: cream with a tan toe cap and heel, thin dark sole
+      { g: pSph(), c: shoe, p: [0, -0.01, -0.05], s: [0.082, 0.068, 0.165] },
+      { g: pSph(true), c: "#8a5a2b", p: [0, -0.012, -0.15], s: [0.074, 0.058, 0.07] },
+      { g: pSph(true), c: "#8a5a2b", p: [0, -0.01, 0.07], s: [0.075, 0.06, 0.05] },
+      { g: pBox(0.15, 0.022, 0.32), c: "#1a1410", p: [0, -0.068, -0.05] },
+      { g: pBox(0.045, 0.012, 0.06), c: "#1a1410", p: [0, 0.05, -0.07], r: [-0.45, 0, 0] },
+    ]));
+    else ankle.add(ppMerge([
       { g: pSph(), c: shoe, p: [0, -0.005, -0.045], s: [0.09, 0.075, 0.16] },
       { g: pBox(0.17, 0.03, 0.31), c: "#eeeeee", p: [0, -0.06, -0.045] },
       { g: pBox(0.1, 0.02, 0.07), c: ppShade(shoe, 1.8), p: [0, 0.05, -0.1], r: [-0.4, 0, 0] },
@@ -989,6 +999,31 @@ function personMesh(L) {
     for (const sd of [-1, 1]) T.push({ g: pBox(0.1, 0.025, 0.12), c: "#14213d", p: [sd * 0.18, 0.53, 0] });
   }
   if (L.acc === "chain") T.push({ g: pTor(0.1, 0.012, Math.PI * 2), c: "#ffd84f", p: [0, 0.5, -0.06], r: [1.2, 0, 0] }, { g: pSph(true), c: "#ffd84f", p: [0, 0.41, -0.13], s: [0.03, 0.03, 0.012] });
+  if (mob) {
+    const front = (x, depth = 0.143) => -depth * Math.sqrt(Math.max(0, 1 - (x / 0.226) ** 2)); // the jacket's front surface
+    T.push({ g: pCap(0.172, 0.25), c: suit, p: [0, 0.255, 0.008], s: [1.31, 1, 0.83] }); // the jacket
+    // silk shirt down the open front, with a small gold-and-cream pattern
+    T.push({ g: pBox(0.13, 0.44, 0.02), c: shirt, p: [0, 0.27, -0.143] });
+    for (let k = 0; k < 26; k++) { const x = ((k * 0.618) % 1 - 0.5) * 0.11, y = 0.07 + ((k * 0.381) % 1) * 0.36; T.push({ g: pSph(true), c: k % 3 ? "#c8a24a" : "#e8d6b0", p: [x, y, -0.154], s: [0.006, 0.009, 0.003], r: [0, 0, k] }); }
+    // open collar: skin in a V, collar points spread over the lapels
+    T.push({ g: pBox(0.1, 0.1, 0.02), c: skin, p: [0, 0.53, -0.147], r: [0, 0, Math.PI / 4] });
+    for (const sd of [-1, 1]) {
+      T.push({ g: pBox(0.09, 0.05, 0.012), c: ppShade(shirt, 1.15), p: [sd * 0.075, 0.535, -0.14], r: [0.3, 0, sd * 0.55] }); // collar point
+      T.push({ g: pBox(0.055, 0.3, 0.018), c: ppShade(suit, 0.7), p: [sd * 0.085, 0.36, -0.15], r: [0, sd * 0.1, -sd * 0.22] }); // lapel
+      T.push({ g: pBox(0.012, 0.3, 0.012), c: ppShade(suit, 1.6), p: [sd * 0.067, 0.355, -0.159], r: [0, 0, -sd * 0.22] }); // lapel edge
+    }
+    // pinstripes across the jacket front and back
+    for (let x = -0.2; x <= 0.2001; x += 0.033) { if (Math.abs(x) < 0.08) continue; T.push({ g: pBox(0.004, 0.42, 0.004), c: "#6d7894", p: [x, 0.26, front(x) - 0.004] }); }
+    for (let x = -0.2; x <= 0.2001; x += 0.033) T.push({ g: pBox(0.004, 0.42, 0.004), c: "#6d7894", p: [x, 0.26, -front(x) + 0.02] });
+    // buttons, a breast pocket with a gold pocket square, flap pockets
+    for (const y of [0.13, 0.05]) T.push({ g: pCyl(0.011, 0.011, 0.01), c: "#0d0d10", p: [0.09, y, -0.146], r: [Math.PI / 2, 0, 0] });
+    T.push({ g: pBox(0.07, 0.008, 0.012), c: ppShade(suit, 0.7), p: [-0.13, 0.37, front(-0.13) - 0.004] }, { g: pBox(0.055, 0.04, 0.012), c: gold, p: [-0.13, 0.39, front(-0.13) - 0.006], r: [0, 0, 0.35] });
+    for (const sd of [-1, 1]) T.push({ g: pBox(0.09, 0.022, 0.014), c: ppShade(suit, 0.75), p: [sd * 0.14, 0.08, front(sd * 0.14) - 0.004] });
+    // the chain: a heavy gold rope round the neck, down the V, and a medallion
+    T.push({ g: pTor(0.085, 0.011, Math.PI * 2), c: gold, p: [0, 0.535, -0.04], r: [1.15, 0, 0] });
+    for (let k = 0; k < 6; k++) { const t = k / 5; for (const sd of [-1, 1]) T.push({ g: pSph(true), c: k % 2 ? gold : goldD, p: [sd * 0.06 * (1 - t), 0.52 - t * 0.1, -0.135 - t * 0.02], s: [0.012, 0.012, 0.012] }); }
+    T.push({ g: pCyl(0.034, 0.034, 0.008), c: gold, p: [0, 0.39, -0.162], r: [Math.PI / 2, 0, 0] }, { g: pCyl(0.024, 0.024, 0.01), c: goldD, p: [0, 0.39, -0.165], r: [Math.PI / 2, 0, 0] }, { g: pSph(true), c: "#f7f0d0", p: [0, 0.39, -0.17], s: [0.01, 0.01, 0.006] });
+  }
   torso.add(ppMerge(T));
   // head and face
   const head = new THREE.Group(); head.position.y = 0.66; torso.add(head);
@@ -1002,27 +1037,47 @@ function personMesh(L) {
   ];
   for (const sd of [-1, 1]) {
     if (L.acc !== "shades") { F.push({ g: pSph(true), c: "#ffffff", p: [sd * 0.07, 0.1, -0.172], s: [0.042, 0.046, 0.025] }); F.push({ g: pSph(true), c: L.eyes || "#3a2414", p: [sd * 0.07, 0.097, -0.19], s: [0.023, 0.028, 0.012] }); }
-    F.push({ g: pBox(0.075, 0.018, 0.02), c: ppShade(hairC, 0.8), p: [sd * 0.072, 0.155, -0.172], r: [0, 0, sd * (mood ? 0.3 : -0.08)] });
+    F.push({ g: pBox(0.075, mob ? 0.026 : 0.018, 0.02), c: ppShade(hairC, 0.8), p: [sd * 0.072, 0.155, -0.172], r: [0, 0, sd * (mood ? 0.3 : mob ? 0.12 : -0.08)] });
     if (L.freckles) for (const [fx, fy] of [[0.1, 0.03], [0.125, 0.045], [0.115, 0.01]]) F.push({ g: pSph(true), c: ppShade(skin, 0.7), p: [sd * fx, fy, -0.162], s: [0.008, 0.008, 0.004] });
   }
   if (mood) F.push({ g: pBox(0.07, 0.014, 0.012), c: "#5a2420", p: [0, -0.04, -0.187] });
   else F.push({ g: pTor(0.04, 0.01, Math.PI), c: "#6a2a22", p: [0, -0.01, -0.186], r: [0, 0, Math.PI] });
   if (L.beard) F.push({ g: pSph(true), c: hairC, p: [0, -0.075, -0.095], s: [0.13, 0.075, 0.1] }, { g: pBox(0.09, 0.02, 0.02), c: hairC, p: [0, 0.0, -0.19] });
   if (L.acc === "shades") F.push({ g: pBox(0.3, 0.065, 0.03), c: "#050505", p: [0, 0.1, -0.19] }, { g: pBox(0.01, 0.015, 0.17), c: "#050505", p: [-0.17, 0.11, -0.1] }, { g: pBox(0.01, 0.015, 0.17), c: "#050505", p: [0.17, 0.11, -0.1] });
+  if (L.mustache) { // a full, groomed mustache over the lip, the ends turned down a little
+    F.push({ g: pCap(0.022, 0.07), c: hairC, p: [0, 0.008, -0.193], r: [0, 0, Math.PI / 2], s: [1, 1, 0.8] });
+    for (const sd of [-1, 1]) F.push({ g: pCap(0.019, 0.045), c: hairC, p: [sd * 0.058, -0.008, -0.185], r: [0, sd * 0.4, Math.PI / 2 - sd * 0.75], s: [1, 1, 0.8] });
+  }
+  if (L.stubble) F.push({ g: pSph(true), c: ppShade(skin, 0.78), p: [0, -0.055, -0.04], s: [0.148, 0.09, 0.155] });
+  if (L.acc === "aviators") { // gold-rimmed aviators with tinted teardrop lenses
+    for (const sd of [-1, 1]) {
+      F.push({ g: pSph(true), c: "#3a2a1a", p: [sd * 0.072, 0.092, -0.195], s: [0.052, 0.043, 0.012] });
+      F.push({ g: pTor(0.05, 0.005, Math.PI * 2), c: gold, p: [sd * 0.072, 0.092, -0.197], s: [1.05, 0.85, 1] });
+      F.push({ g: pBox(0.008, 0.008, 0.14), c: gold, p: [sd * 0.192, 0.105, -0.075] });
+      F.push({ g: pSph(true), c: "#c99a5a", p: [sd * 0.088, 0.106, -0.206], s: [0.012, 0.008, 0.003] }); // a glint
+    }
+    F.push({ g: pBox(0.05, 0.007, 0.008), c: gold, p: [0, 0.122, -0.2] }, { g: pBox(0.03, 0.006, 0.008), c: gold, p: [0, 0.098, -0.205] });
+  }
   if (L.acc === "bandana") {
     const bc = L.bandana || "#ffd84f";
     F.push({ g: pSph(true), c: bc, p: [0, -0.035, -0.045], s: [0.16, 0.115, 0.165] }, { g: pCone(0.05, 0.08), c: bc, p: [0, -0.13, -0.17], r: [Math.PI, 0, 0] });
   }
   // hair and hats
   const tilt = hs === "slick" ? 0.9 : 0.7;
-  if (hs !== "bald") F.push({ g: pHair, c: hs === "mohawk" ? ppShade(hairC, 0.5) : hairC, p: [0, 0.075, 0.005], s: [0.205, 0.235, 0.212], r: [tilt, 0, 0] });
-  if (hs === "short" || hs === "curly" || hs === "slick") for (const sd of [-1, 1]) F.push({ g: pBox(0.03, 0.09, 0.06), c: hairC, p: [sd * 0.185, 0.08, -0.03] });
+  if (hs !== "bald" && !(mob && hs === "slick")) F.push({ g: pHair, c: hs === "mohawk" ? ppShade(hairC, 0.5) : hairC, p: [0, 0.075, 0.005], s: [0.205, 0.235, 0.212], r: [tilt, 0, 0] });
+  if (hs === "short" || hs === "curly" || (hs === "slick" && !mob)) for (const sd of [-1, 1]) F.push({ g: pBox(0.03, 0.09, 0.06), c: hairC, p: [sd * 0.185, 0.08, -0.03] });
   if (hs === "long") F.push({ g: pCap(0.14, 0.22), c: hairC, p: [0, -0.08, 0.1], s: [1.35, 1, 0.55] }, { g: pCap(0.04, 0.18), c: hairC, p: [-0.17, -0.04, -0.04] }, { g: pCap(0.04, 0.18), c: hairC, p: [0.17, -0.04, -0.04] });
   if (hs === "pony") F.push({ g: pSph(true), c: L.acc === "chain" ? "#ff4fd8" : ppShade(hairC, 0.7), p: [0, 0.14, 0.2], s: [0.04, 0.04, 0.03] }, { g: pCap(0.05, 0.2), c: hairC, p: [0, 0.0, 0.24], r: [0.35, 0, 0] });
   if (hs === "bun") F.push({ g: pSph(true), c: hairC, p: [0, 0.26, 0.1], s: [0.085, 0.08, 0.085] });
   if (hs === "curly") [[0, 0.27, 0], [-0.1, 0.24, 0.04], [0.1, 0.24, 0.04], [0, 0.22, 0.13], [-0.13, 0.15, 0.1], [0.13, 0.15, 0.1], [-0.08, 0.25, -0.09], [0.08, 0.25, -0.09]].forEach(([x, y, z]) => F.push({ g: pSph(true), c: hairC, p: [x, y, z], s: [0.075, 0.07, 0.075] }));
   if (hs === "mohawk") for (const z of [-0.1, -0.03, 0.05, 0.12, 0.17]) F.push({ g: pCone(0.035, 0.17), c: hairC, p: [0, 0.3 - z * z * 3, z], r: [z * 3, 0, 0] });
-  if (hs === "slick") F.push({ g: pCap(0.08, 0.12), c: hairC, p: [0, 0.12, 0.16], r: [1.1, 0, 0], s: [1.6, 1, 0.8] });
+  if (hs === "slick" && !mob) F.push({ g: pCap(0.08, 0.12), c: hairC, p: [0, 0.12, 0.16], r: [1.1, 0, 0], s: [1.6, 1, 0.8] });
+  if (hs === "slick" && mob) { // combed straight back from a clean hairline, with a shine, short sideburns and a touch of grey
+    F.push({ g: pHair, c: hairC, p: [0, 0.085, 0.012], s: [0.212, 0.245, 0.222], r: [0.32, 0, 0] });
+    F.push({ g: pSph(true), c: hairC, p: [0, 0.07, 0.12], s: [0.19, 0.17, 0.1] }); // the back, down to the collar
+    for (let k = 0; k < 7; k++) F.push({ g: pBox(0.005, 0.005, 0.2), c: ppShade(hairC, 2.6), p: [-0.09 + k * 0.03, 0.3 - Math.abs(k - 3) * 0.014, 0.02], r: [-0.42, 0, 0] });
+    for (const sd of [-1, 1]) { F.push({ g: pBox(0.016, 0.1, 0.04), c: hairC, p: [sd * 0.192, 0.05, -0.03] }); F.push({ g: pBox(0.012, 0.045, 0.06), c: "#8d8a86", p: [sd * 0.196, 0.13, -0.01] }); }
+  }
   if (L.acc === "bandana") F.push({ g: pTor(0.2, 0.025, Math.PI * 2), c: L.bandana || "#ffd84f", p: [0, 0.15, 0.0], r: [Math.PI / 2 + 0.5, 0, 0] }, { g: pSph(true), c: L.bandana || "#ffd84f", p: [0, 0.12, 0.21], s: [0.04, 0.04, 0.03] });
   const hatC = L.hatColor || "#222222";
   if (L.hat === "cap") F.push({ g: pHair, c: hatC, p: [0, 0.09, 0.005], s: [0.212, 0.23, 0.218], r: [0.55, 0, 0] }, { g: pCyl(0.15, 0.15, 0.02), c: ppShade(hatC, 0.8), p: [0, 0.19, -0.25], s: [1, 1, 0.75] }, { g: pSph(true), c: ppShade(hatC, 0.7), p: [0, 0.31, 0.03], s: [0.025, 0.02, 0.025] });
@@ -1042,6 +1097,17 @@ function personMesh(L) {
     const lo = [{ g: pCap(0.057, 0.15), c: longSleeve ? sleeve : skin, p: [0, -0.12, 0] }];
     if (longSleeve) lo.push({ g: pCyl(0.062, 0.062, 0.04), c: ppShade(sleeve, 0.7), p: [0, -0.22, 0] });
     if (L.acc === "chain" && sd > 0) lo.push({ g: pTor(0.06, 0.012, Math.PI * 2), c: "#ffd84f", p: [0, -0.22, 0], r: [Math.PI / 2, 0, 0] });
+    if (mob) {
+      lo.push({ g: pCyl(0.061, 0.06, 0.035), c: ppShade(shirt, 1.2), p: [0, -0.245, 0] }, { g: pBox(0.018, 0.018, 0.01), c: gold, p: [sd * 0.062, -0.245, 0], r: [0, Math.PI / 2, 0] }); // cuff and cufflink
+      for (let k = 0; k < 7; k++) lo.push({ g: pBox(0.012, 0.004, 0.004), c: "#6d7894", p: [Math.cos(k) * 0.055, -0.12 + (k - 3) * 0.02, -0.03 + Math.sin(k) * 0.02] });
+      if (sd < 0) { // the watch: a gold bracelet, a fluted bezel, a deep blue dial with gold hands
+        lo.push({ g: pTor(0.05, 0.011, Math.PI * 2), c: gold, p: [0, -0.268, 0], r: [Math.PI / 2, 0, 0] }, { g: pTor(0.05, 0.006, Math.PI * 2), c: goldD, p: [0, -0.276, 0], r: [Math.PI / 2, 0, 0] });
+        lo.push({ g: pCyl(0.027, 0.027, 0.016), c: gold, p: [-0.055, -0.27, 0], r: [0, 0, Math.PI / 2] }, { g: pCyl(0.02, 0.02, 0.018), c: "#0d2a5a", p: [-0.057, -0.27, 0], r: [0, 0, Math.PI / 2] });
+        for (const [a2, len] of [[0.5, 0.014], [2.2, 0.01]]) lo.push({ g: pBox(0.003, len, 0.003), c: gold, p: [-0.067, -0.27 + Math.cos(a2) * len / 2, Math.sin(a2) * len / 2], r: [a2, 0, 0] });
+        for (let k = 0; k < 4; k++) lo.push({ g: pBox(0.004, 0.004, 0.004), c: "#f7f0d0", p: [-0.067, -0.27 + Math.cos(k * Math.PI / 2) * 0.016, Math.sin(k * Math.PI / 2) * 0.016] });
+        lo.push({ g: pBox(0.008, 0.01, 0.008), c: gold, p: [-0.05, -0.27, -0.03] }); // the crown
+      } else lo.push({ g: pTor(0.013, 0.005, Math.PI * 2), c: gold, p: [-sd * 0.012, -0.335, -0.02], r: [0, Math.PI / 2, 0] }, { g: pSph(true), c: "#d8263a", p: [-sd * 0.012, -0.335, -0.033], s: [0.007, 0.007, 0.005] }); // pinky ring with a ruby
+    }
     lo.push({ g: pSph(), c: skin, p: [0, -0.29, -0.005], s: [0.058, 0.072, 0.05] }, { g: pSph(true), c: skin, p: [-sd * 0.04, -0.27, -0.035], s: [0.022, 0.035, 0.022] });
     elbow.add(ppMerge(lo));
     arm.userData.elbow = elbow; arms.push(arm); elbows.push(elbow);
@@ -1209,7 +1275,9 @@ const copLook = () => ({ skin: pick(SKIN), shirt: "#2c4f9e", style: "uniform", p
 const gangLook = () => ({ skin: pick(SKIN), shirt: "#1e7a46", style: pick(["tank", "tee", "jacket"]), jacket: "#14532d", pants: pick(["#2b2f3a", "#1a1a1a", "#3d3d3d"]),
   shoes: pick(["#f2f2f2", "#111111"]), hair: pick(["short", "bald", "mohawk", "curly"]), hairColor: "#111111", acc: "bandana", bandana: "#ffd84f", mood: 1,
   w: 1 + Math.random() * 0.15, h: 0.98 + Math.random() * 0.08 });
-const PLAYER_LOOK = { skin: "#e0ac69", shirt: "#ff4f9a", style: "hawaii", pants: "#e8e1d0", shoes: "#f2f2f2", belt: "#6b4f2a", hair: "slick", hairColor: "#3a2412", acc: "shades", w: 1.02, h: 1.03 };
+// you: a sharp-dressed boss. Navy pinstripe suit, open burgundy silk shirt, gold chain and medallion,
+// a gold watch, a pinky ring, two-tone shoes, gold aviators, slicked-back hair and a full mustache
+const PLAYER_LOOK = { mood: 1, skin: "#d9a26a", shirt: "#7a1430", style: "mobster", suit: "#1c2436", pants: "#1c2436", shoes: "#efe8da", belt: "#15110d", hair: "slick", hairColor: "#1b130d", acc: "aviators", mustache: true, stubble: true, w: 1.05, h: 1.03 };
 const MARISOL_LOOK = { skin: "#c68642", shirt: "#ff8a4f", style: "tank", pants: "#3d5a80", shoes: "#6b4f2a", belt: "#2b2b2b", hair: "pony", hairColor: "#1a0f08", acc: "chain", w: 0.95, h: 0.99 };
 const VANCE_LOOK = { skin: "#f1c27d", shirt: "#6b2fa0", style: "jacket", jacket: "#f2f2f2", pants: "#f2f2f2", shoes: "#111111", hair: "slick", hairColor: "#e8c26b", acc: "shades", w: 1.1, h: 1.07, mood: 1, beard: true };
 const MARISOL_FRECKLES = (MARISOL_LOOK.freckles = true);
