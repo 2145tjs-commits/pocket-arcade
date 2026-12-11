@@ -5,7 +5,7 @@ import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
 
 const bk = (n) => n.replace(/[^A-Za-z0-9_]/g, '');
 const B = (n) => 'mixamorig' + n;
-const HOLD_X = 1;
+const HOLD_X = 1, CURL = 1, THUMB = 1;
 export const SUIT_H = 1.08; // the game's scale: eyes at 0.95
 
 export function buildHazmat(src, { local = false } = {}) {
@@ -82,6 +82,7 @@ export function poseHazmat(m, o) {
       turn(R, side + 'Arm', 0, HOLD_X * 1.3, -sd * (0.3 - (o.pitch || 0) * 0.9)); // forward and in, aimed where they look
       turn(R, side + 'ForeArm', 0, HOLD_X * 0.35, 0);
       turn(R, side + 'Hand', 0, 0, 0);
+      curlRightHand(R);
     } else {
       turn(R, side + 'Arm', swing, 0, -sd * 1.22);
       turn(R, side + 'ForeArm', 0, -sd * (0.25 + Math.max(0, swing * sd) * 0.6), 0);
@@ -94,14 +95,16 @@ export function poseHazmat(m, o) {
 // your own suit: 'first' draws nothing but still casts your shadow; 'third' draws all of it
 export function setBodyMode(m, mode) {
   if (m.userData.mode === mode) return; m.userData.mode = mode;
+  // first person: the torso and legs stay, the head and arms fold away (your arm in view is drawn on its own)
   const first = mode === 'first';
   m.traverse((o) => {
     if (!o.isMesh) return;
     const mt = o.material, glass = mt.name === 'suit_nbc_glass';
-    o.visible = true;
-    mt.colorWrite = !first; mt.depthWrite = !first && !glass;
-    o.castShadow = !glass; o.receiveShadow = !first; o.userData.noShadow = true;
+    o.visible = !(first && (glass || mt.name === 'suit_nbc_gasmask'));
+    mt.colorWrite = true; mt.depthWrite = !glass;
+    o.castShadow = !glass; o.receiveShadow = true; o.userData.noShadow = true;
   });
+  for (const n of ['Neck', 'LeftShoulder', 'RightShoulder']) { const bn = m.rig.bones[bk(B(n))]; if (bn) bn.scale.setScalar(first ? 1e-3 : 1); }
   const h = m.rig.bones[bk(B('Head'))]; if (h) { h.userData.hide = false; h.scale.setScalar(1); }
 }
 // first person: keep only the right arm. Bones are folded away by scaling them to nothing, and each child that should stay
@@ -119,7 +122,20 @@ export function poseArm(m, lift, t) {
   turn(R, 'RightArm', 0, HOLD_X * 1.3, 0.05 - lift * 0.25);
   turn(R, 'RightForeArm', 0, HOLD_X * 0.25, -0.12);
   turn(R, 'RightHand', 0.05 * Math.sin(t * 1.3), 0, 0);
+  curlRightHand(R);
   for (const [n, k] of Object.entries(R.bones)) if (k.userData.keepScale) k.scale.setScalar(k.userData.keepScale);
+}
+// fingers wrapped round the flashlight's grip, thumb across the top
+export function curlRightHand(R, k = 1) {
+  for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) {
+    const spread = { Index: -0.08, Middle: 0, Ring: 0.06, Pinky: 0.12 }[f];
+    turn(R, 'RightHand' + f + '1', 0, spread, CURL * 1.0 * k);
+    turn(R, 'RightHand' + f + '2', 0, 0, CURL * 1.25 * k);
+    turn(R, 'RightHand' + f + '3', 0, 0, CURL * 0.9 * k);
+  }
+  turn(R, 'RightHandThumb1', 0, THUMB * 0.5 * k, CURL * 0.3 * k);
+  turn(R, 'RightHandThumb2', 0, THUMB * 0.45 * k, 0);
+  turn(R, 'RightHandThumb3', 0, THUMB * 0.4 * k, 0);
 }
 export function shoulderPos(m, out) { const sb = m.rig.bones[bk(B('RightArm'))]; return sb ? sb.getWorldPosition(out) : null; }
 // where the hand holding the light is (for putting the light there)

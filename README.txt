@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v6.1 (2026-12-10)
+- Lost Levels 3.8: fingers wrap around the flashlight, the flashlight is no longer black, your torso and legs show in first person, and lamp shadows (you, monsters, walls, things) are much stronger and now work on Medium graphics.
+
 v6.0 (2026-12-10)
 - Lost Levels 3.7: you see your gloved hand holding a real flashlight model that bobs, sways, clicks and lowers when off. Press T for third person. Ceiling lights and the flashlight cast real shadows of you, monsters and things. Dust removed, and you no longer see inside your own suit.
 

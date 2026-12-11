@@ -8,7 +8,7 @@ const GAMES = [
   { id: 'nitro-pitch-mini', ver: '1.5', name: 'Nitro Pitch Mini', tag: 'Top-down car soccer', blurb: 'Steer toward your pointer and boost. Hoops, hockey and power-up modes, a garage and online play.', color: '#ffb733', badges: ['2D', 'Online', 'Modes'] },
   { id: 'pocket-rumble', ver: '1.1', name: 'Pocket Rumble', tag: 'Hero brawler', blurb: 'Pick a hero and brawl in gem grab or showdown across six maps against bots you can tune.', color: '#5fd35f', badges: ['2D', 'Heroes'] },
   { id: 'odd-one-out', ver: '1.0', name: 'Odd One Out', tag: 'Social deduction', blurb: 'Do your tasks and watch your back: one of you is secretly taking the crew out. Call meetings, vote, and pick from four maps. Solo with bots or online with a code.', color: '#e8433f', badges: ['2D', 'Online', 'New'] },
-  { id: 'lost-levels', ver: '3.7', name: 'Lost Levels', tag: 'First-person horror', blurb: 'Lost in endless humming yellow rooms. Follow the red arrows through four levels, past something tall that stalks the flickering lights, to the Poolrooms and the giant in the deep.', color: '#d8c878', badges: ['3D', 'Horror', 'Story'] },
+  { id: 'lost-levels', ver: '3.8', name: 'Lost Levels', tag: 'First-person horror', blurb: 'Lost in endless humming yellow rooms. Follow the red arrows through four levels, past something tall that stalks the flickering lights, to the Poolrooms and the giant in the deep.', color: '#d8c878', badges: ['3D', 'Horror', 'Story'] },
   { id: 'neon-bay-nights', ver: '1.0', name: 'Neon Bay Nights', tag: 'Classic top-down city', blurb: 'The original 2D Neon Bay: drive, explore and cause trouble from above.', color: '#22d3ee', badges: ['2D', 'Classic'] },
 ];
 const STATS_KEY = 'pocket-arcade';
@@ -114,7 +114,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '6.0'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '6.1'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

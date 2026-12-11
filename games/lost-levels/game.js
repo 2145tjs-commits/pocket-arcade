@@ -108,7 +108,7 @@ function applyQuality() {
   renderer.setPixelRatio(q === 0 ? 0.7 : q === 1 ? 1 : Math.min(devicePixelRatio, 1.6));
   bloom.enabled = q > 0;
   grade.uniforms.aa.value = q > 0 ? 1 : 0; grade.uniforms.sharp.value = q === 0 ? 0.35 : q === 1 ? 0.22 : 0.15;
-  setShadows(q >= 1); lampShadows = q >= 2;
+  setShadows(q >= 1); lampShadows = q >= 1;
   aoPass.enabled = q >= 2;
   resize();
 }
@@ -418,10 +418,16 @@ function lightIn(i, j) {
 
 /* ================= materials ================= */
 const MAT = {};
+const LAMP_U = { lampA: { value: new THREE.Vector4(0, -99, 0, 0) }, lampB: { value: new THREE.Vector4(0, -99, 0, 0) } };
 function buildMaterials() {
   const baked = (m) => {
-    m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '').replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.indirectDiffuse += diffuseColor.rgb * vColor.rgb;'); };
-    m.customProgramCacheKey = () => 'baked-light-2'; return m;
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.lampA = LAMP_U.lampA; sh.uniforms.lampB = LAMP_U.lampB;
+      sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n\tvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'uniform vec4 lampA, lampB; varying vec3 vWP;\n' + sh.fragmentShader.replace('#include <color_fragment>', '').replace('#include <lights_fragment_end>',
+        '#include <lights_fragment_end>\n\tfloat handA = lampA.w * (1.0 - smoothstep(0.5, 5.5, distance(vWP.xz, lampA.xz)));\n\tfloat handB = lampB.w * (1.0 - smoothstep(0.5, 5.5, distance(vWP.xz, lampB.xz)));\n\treflectedLight.indirectDiffuse += diffuseColor.rgb * vColor.rgb * (1.0 - 0.62 * max(handA, handB));');
+    };
+    m.customProgramCacheKey = () => 'baked-light-3'; return m;
   };
   const std = (map, normal, opt = {}) => baked(new THREE.MeshStandardMaterial({ map, normalMap: normal, vertexColors: true, roughness: 0.92, metalness: 0, ...opt }));
   MAT.wallpaper = std(TX.wallpaper, TX.wallpaperN, { normalScale: new THREE.Vector2(0.6, 0.6) });
@@ -1595,7 +1601,9 @@ if (flashScene) {
   flashModel.traverse((o) => {
     if (!o.isMesh) return; o.userData.noShadow = true; o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
     const m = o.material = o.material.clone();
-    if (m.name === 'Black' || m.name === 'Btn axis') { m.metalness = 0.35; m.roughness = 0.45; m.color.setRGB(0.05, 0.05, 0.055); }
+    if (m.name === 'Black' || m.name === 'Btn axis') { m.metalness = 0.1; m.roughness = 0.42; m.color.setRGB(0.16, 0.16, 0.17); }
+    if (m.name === 'Number' || m.name === 'Label' || m.name === 'Rubber' || m.name === 'Tape') { m.metalness = Math.min(m.metalness, 0.2); m.roughness = Math.max(m.roughness, 0.4); }
+    if (!m.userData.lamp && m.name !== 'Glass') { m.emissive = m.color.clone().multiplyScalar(0.45); if (m.map) m.emissiveMap = m.map; } // the room's light reaches it too (that light is baked into the walls, not real lamps)
     if (m.name === 'Glass') { m.transparent = true; m.opacity = 0.35; m.depthWrite = false; }
     if (m.name === 'lamps' || m.name === 'Middle') { m.emissive = new THREE.Color(1, 0.95, 0.82); m.emissiveIntensity = 0; m.userData.lamp = true; }
     m.envMapIntensity = 0.3;
@@ -1644,7 +1652,7 @@ function updateFlashModel(dt, moving, third, mon) {
       armVM.updateMatrixWorld(true);
       handPos(armVM, _hw); camera.worldToLocal(flashVM.position.copy(_hw));
       flashVM.rotation.set(rx, ry + 0.04, rz);
-      flashVM.position.add(_hw.set(-0.012, 0.022, -0.035).applyEuler(flashVM.rotation)); // sits in the palm, lens forward
+      flashVM.position.add(_hw.set(-0.006, -0.026, -0.1).applyEuler(flashVM.rotation)); // sits in the palm, lens forward
     } else {
       flashVM.position.set(FV.base.x + ox, FV.base.y + oy, FV.base.z + oz);
       flashVM.rotation.set(rx, ry + 0.06, rz);
@@ -1728,7 +1736,8 @@ function updatePlayer(dt) {
     myBody.visible = !mon && !p.dead && !window.__camHold;
     if (myBody.visible) {
       setBodyMode(myBody, third ? 'third' : 'first');
-      myBody.position.set(p.x, p.y, p.z);
+      const back = third ? 0 : 0.11; // in first person, stand a little behind your eyes so looking down shows your chest and feet
+      myBody.position.set(p.x + Math.sin(p.yaw) * back, p.y, p.z + Math.cos(p.yaw) * back);
       myBody.rotation.y = p.yaw + BODY_YAW;
       myBody.userData.walk = (myBody.userData.walk || 0) + moving * dt * 2.1;
       myBody.userData.amp = lerp(myBody.userData.amp || 0, Math.min(1, moving / 4), 1 - Math.exp(-8 * dt));
@@ -2097,7 +2106,16 @@ function lightsUpdate(t) {
     if (l.beam) l.beam.material.uniforms.level.value = lv * lv;
   }
   for (const c of touched) c.needsUpdate = true;
-  lightPool.forEach((pl, k) => { const sh = lampShadows && shadowsOn && k < 2; if (pl.castShadow !== sh) { pl.castShadow = sh; } const e = near[k]; if (!e) { pl.intensity = 0; return; } const l = e[1]; pl.position.set(l.x, l.y - 0.05, l.z); pl.intensity = L.lightI * 0.35 * l.level * (sh ? 1.6 : 1); });
+  lightPool.forEach((pl, k) => {
+    const sh = lampShadows && shadowsOn && k < 2; if (pl.castShadow !== sh) pl.castShadow = sh;
+    const e = near[k], U = k === 0 ? LAMP_U.lampA : k === 1 ? LAMP_U.lampB : null;
+    if (!e) { pl.intensity = 0; if (U) U.value.w = 0; return; }
+    const l = e[1]; pl.position.set(l.x, l.y - 0.05, l.z);
+    if (U) { if (Math.hypot(U.value.x - l.x, U.value.z - l.z) > 0.1) { U.value.set(l.x, l.y, l.z, 0); } U.value.w = sh ? Math.min(1, U.value.w + 0.05) * l.level : 0; }
+    // a shadow-casting lamp takes over most of the light around it from the baked light, so its shadows are strong
+    pl.intensity = L.lightI * 0.35 * l.level * (sh ? 1 + 4.2 * (U ? U.value.w : 0) : 1);
+    if (sh) pl.distance = L.lightD * 0.75;
+  });
 }
 function frame(now) {
   requestAnimationFrame(frame);
@@ -2521,7 +2539,7 @@ function leaveOnline() {
   $$('reQuit').onclick = leaveOnline;
 }
 
-window.__bk = { get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
+window.__bk = { renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
 
 // stir the Poolrooms water: a wake behind you as you wade, a big splash when you drop in, and drips from the ceiling far above
 function stirWater(dt) {
