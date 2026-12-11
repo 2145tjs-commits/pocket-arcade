@@ -525,19 +525,28 @@ function cylinder(b, ax, ay, az, bx, by, bz, r, col = 0.9) {
 }
 
 /* ================= baked lighting ================= */
+// light bounced off the floor (k: how much comes back) and the walls' color that tints the light filling the room
+const BOUNCE = [
+  { k: 0.5, floor: [0.75, 0.62, 0.32], wall: [1.0, 0.92, 0.55], fill: 0.18 },
+  { k: 0.35, floor: [0.6, 0.62, 0.64], wall: [0.7, 0.74, 0.78], fill: 0.1 },
+  { k: 0.4, floor: [0.55, 0.32, 0.16], wall: [0.7, 0.42, 0.24], fill: 0.12 },
+  { k: 0.45, floor: [0.85, 0.95, 0.97], wall: [0.85, 0.95, 0.97], fill: 0.15 },
+];
 function lightsForBake(i, j) {
   const cs = L.cs, P = L.bake, cx = (i + 0.5) * cs, cz = (j + 0.5) * cs;
   if (abyss(i, j)) return mod(i, 3) === 0 && mod(j, 3) === 0 ? [{ x: cx, y: HIGH - 0.3, z: cz, I: 1.1, R: 32, r0: 11, noLos: true, col: P.col }] : [];
   const li = lightIn(i, j); if (!li || li.off) return [];
   const v = 0.55 + 0.9 * chash(37, i, j), warm = (chash(38, i, j) - 0.5) * 0.16;
-  return [{ x: cx, y: (LV === 1 ? L.wh - 0.45 : L.wh - 0.05), z: cz, I: P.I * v * (li.flicker ? 0.6 : 1), R: P.R, r0: P.r0, col: [P.col[0] * (1 + warm), P.col[1], P.col[2] * (1 - warm)] }];
+  const lamp = { x: cx, y: (LV === 1 ? L.wh - 0.45 : L.wh - 0.05), z: cz, I: P.I * v * (li.flicker ? 0.6 : 1), R: P.R, r0: P.r0, col: [P.col[0] * (1 + warm), P.col[1], P.col[2] * (1 - warm)] };
+  const fa = BOUNCE[LV].floor, bounce = { x: cx, y: 0.04, z: cz, I: lamp.I * BOUNCE[LV].k, R: P.R * 0.8, r0: P.r0 * 1.6, col: [lamp.col[0] * fa[0], lamp.col[1] * fa[1], lamp.col[2] * fa[2]], bounce: true };
+  return [lamp, bounce];
 }
 function makeBaker(i0, j0) {
   const cs = L.cs, P = L.bake, m = Math.ceil(Math.max(P.R, LV === 3 ? 38 : 0) / cs) + 1, bucket = new Map();
   for (let i = i0 - m; i < i0 + N + m; i++) for (let j = j0 - m; j < j0 + N + m; j++) { const ls = lightsForBake(i, j); if (ls.length) bucket.set(i * 100003 + j, ls); }
   const mm = Math.ceil(Math.max(P.R, LV === 3 ? 38 : 0) / cs);
   return (px, py, pz, nx, ny, nz) => {
-    let r = P.amb * P.col[0], g = P.amb * P.col[1], b = P.amb * P.col[2];
+    let r = P.amb * P.col[0], g = P.amb * P.col[1], b = P.amb * P.col[2], fr = 0, fg = 0, fb = 0;
     const ci = Math.floor(px / cs), cj = Math.floor(pz / cs);
     for (let i = ci - mm; i <= ci + mm; i++) for (let j = cj - mm; j <= cj + mm; j++) {
       const ls = bucket.get(i * 100003 + j); if (!ls) continue;
@@ -546,12 +555,31 @@ function makeBaker(i0, j0) {
         if (d > l.R) continue;
         const wrap = 0.3 + 0.7 * Math.max(0, (dx * nx + dy * ny + dz * nz) / (d || 1));
         if (!l.noLos && !losFast(px, pz, l.x, l.z)) continue;
+        if (l.bounce && ny > 0.5) continue; // the floor doesn't light itself
         const k = (l.I / (1 + (d / l.r0) * (d / l.r0))) * smooth(1 - d / l.R) * wrap;
         r += k * l.col[0]; g += k * l.col[1]; b += k * l.col[2];
+        if (!l.bounce) { const f = k * BOUNCE[LV].fill; fr += f * BOUNCE[LV].wall[0]; fg += f * BOUNCE[LV].wall[1]; fb += f * BOUNCE[LV].wall[2]; }
       }
     }
+    // light that has bounced off the walls fills in the room, tinted their color; corners get less of everything
+    const ao = cornerShade(px, py, pz, nx, ny, nz);
+    r = (r + fr) * ao; g = (g + fg) * ao; b = (b + fb) * ao;
     return [Math.min(r, 1.8), Math.min(g, 1.8), Math.min(b, 1.8)];
   };
+}
+// darker where walls meet each other, the floor and the ceiling (light has fewer ways to reach a corner)
+function cornerShade(px, py, pz, nx, ny, nz) {
+  if (LV === 3 && py < -0.2) return 1;
+  const cs = L.cs, t = LV === 2 ? 0.16 : 0.11, ci = Math.floor(px / cs), cj = Math.floor(pz / cs);
+  let near = 99;
+  const walls = [];
+  if (edge(0, ci, cj)) walls.push(Math.abs((ci + 1) * cs - t - px)); if (edge(0, ci - 1, cj)) walls.push(Math.abs(px - (ci * cs + t)));
+  if (edge(1, ci, cj)) walls.push(Math.abs((cj + 1) * cs - t - pz)); if (edge(1, ci, cj - 1)) walls.push(Math.abs(pz - (cj * cs + t)));
+  let k = 1;
+  for (const d of walls) { if (d > 0.02) { k *= 0.72 + 0.28 * smooth(d / 1.1); near = Math.min(near, d); } } // a wall the vertex isn't on
+  const toFloor = py - floorAt(px, pz), toCeil = L.wh - py;
+  if (Math.abs(ny) < 0.5) { k *= 0.78 + 0.22 * smooth(toFloor / 0.7); k *= 0.8 + 0.2 * smooth(toCeil / 0.6); } // walls: darker at the bottom and top edge
+  return k;
 }
 
 /* ================= chunks ================= */

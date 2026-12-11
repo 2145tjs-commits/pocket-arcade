@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v6.6 (2026-12-10)
+- Lost Levels 4.3: baked bounce lighting. Light bouncing off the floor and walls now tints and fills the rooms, and corners and wall edges are shaded.
+
 v6.5 (2026-12-10)
 - Lost Levels 4.2: bounce light and shaded corners now also on Medium graphics, a satin sheen on walls and ceilings, stronger glow around the lights.
 
