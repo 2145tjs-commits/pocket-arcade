@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Odd One Out</title>
+  <link rel="stylesheet" href="game.css">
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <!-- in-game HUD -->
+  <div id="hud" hidden>
+    <div id="taskBox"><div id="taskBar"><i id="taskFill"></i><span>TASKS</span></div><ul id="taskList"></ul></div>
+    <div id="roomName"></div>
+    <div id="alert" hidden></div>
+    <div id="actions">
+      <button id="bSab" class="act imp" title="Sabotage the lights (X)"><b>LIGHTS</b><small>X</small><i></i></button>
+      <button id="bVent" class="act imp" title="Vent (V)"><b>VENT</b><small>V</small></button>
+      <button id="bKill" class="act imp kill" title="Take someone out (Q)"><b>TAKE OUT</b><small>Q</small><i></i></button>
+      <button id="bReport" class="act" title="Report a body (R)"><b>REPORT</b><small>R</small></button>
+      <button id="bUse" class="act use" title="Use (E)"><b>USE</b><small>E</small></button>
+    </div>
+    <canvas id="mini" width="220" height="160" hidden></canvas>
+    <div id="hint">WASD move · E use · R report · M map</div>
+  </div>
+
+  <!-- task mini-game -->
+  <div id="task" class="overlay" hidden><div class="card taskCard"><h3 id="taskTitle"></h3><div id="taskBody"></div><p class="small">Esc to close</p></div></div>
+
+  <!-- role reveal / ejections / game over -->
+  <div id="banner" class="overlay" hidden><div class="bannerIn"><h1 id="bannerTitle"></h1><p id="bannerSub"></p><div id="bannerPeople"></div><div id="bannerBtns"></div></div></div>
+
+  <!-- meeting -->
+  <div id="meeting" class="overlay" hidden>
+    <div class="card meetCard">
+      <div class="meetHead"><h2 id="meetTitle"></h2><span id="meetTimer"></span></div>
+      <p id="meetSub" class="small"></p>
+      <div class="meetBody">
+        <div id="voteGrid"></div>
+        <div class="chat"><div id="chatLog"></div><form id="chatForm"><input id="chatIn" maxlength="80" placeholder="Say something..." autocomplete="off"><button>Send</button></form></div>
+      </div>
+      <button id="skipVote" class="ghost">Skip vote</button>
+    </div>
+  </div>
+
+  <!-- main menu -->
+  <div id="menu" class="overlay">
+    <div class="card menuCard">
+      <h1 class="logo">ODD <em>ONE</em> OUT</h1>
+      <p class="tag">Do your tasks. Watch your back. One of you isn't who they seem.</p>
+      <div class="row"><label for="nameIn">Your name</label><input id="nameIn" maxlength="12" placeholder="Player" autocomplete="off"></div>
+      <div class="row"><label>Color</label><div id="colorPick"></div></div>
+      <h3>Map</h3>
+      <div id="mapPick"></div>
+      <div class="row two">
+        <div><label for="countIn">Players</label><select id="countIn"></select></div>
+        <div><label for="impIn">Odd ones out</label><select id="impIn"><option>1</option><option>2</option><option>3</option></select></div>
+      </div>
+      <div class="btns"><button id="soloBtn" class="big">PLAY WITH BOTS</button><button id="onlineBtn" class="big alt">PLAY ONLINE</button></div>
+      <details class="how"><summary>How to play</summary>
+        <p><b>Crew:</b> walk to the yellow-marked tasks and finish them (E). When every task is done, the crew wins. Find a body? Report it (R). Something fishy? Hit the emergency button in the middle room (E).</p>
+        <p><b>Odd one out:</b> blend in, pretend to do tasks, take people out (Q) when nobody's watching, slip through vents (V) and cut the lights (X). Win when there are as many of you as crew left.</p>
+        <p><b>Meetings:</b> talk it over and vote. Whoever gets the most votes is thrown out.</p>
+      </details>
+    </div>
+  </div>
+
+  <!-- online lobby -->
+  <div id="online" class="overlay" hidden>
+    <div class="card menuCard">
+      <h2>Play online</h2>
+      <div class="tabs"><button id="tabHost" class="on">Host</button><button id="tabJoin">Join</button></div>
+      <div id="hostBox">
+        <p class="small">Your game code - send it to friends:</p>
+        <div class="roomrow"><span id="roomCode" class="roomcode">.....</span><button id="roomCopy">Copy</button></div>
+        <p id="roomStatus" class="small">Making a game code...</p>
+        <p class="small">Map, player count and odd ones out come from the main menu. Empty spots get bots.</p>
+      </div>
+      <div id="joinBox" hidden>
+        <p class="small">Type the host's game code:</p>
+        <div class="roomrow"><input id="joinCode" class="roomcode" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false"><button id="joinBtn" class="big">Join</button></div>
+        <p id="joinStatus" class="small"></p>
+      </div>
+      <ul id="lobbyList"></ul>
+      <button id="netStart" class="big" hidden>START</button>
+      <p id="netWait" class="small" hidden>Waiting for the host to start...</p>
+      <button id="netBack" class="ghost">Back</button>
+    </div>
+  </div>
+
+  <script type="module" src="game.js"></script>
+<a href="../../index.html" style="position:fixed;left:10px;bottom:38px;z-index:99999;font:700 13px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 10px;text-decoration:none">&#9664; Arcade</a>
+</body>
+</html>

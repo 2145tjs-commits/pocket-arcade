@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v5.6 (2026-12-10)
+- New game: Odd One Out, a social-deduction game. Do tasks, find the odd one out, call meetings and vote. Four maps (Deep-Sea Station, Haunted Mansion, The Backrooms, Robot Factory), solo with bots or online with a code.
+
 v5.5 (2026-12-09)
 - Lost Levels Level 3: back to the original ripples from v4.7 (without the splash particles)
 
