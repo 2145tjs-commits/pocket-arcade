@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v7.2 (2026-12-10)
+- Backrooms 4.7: the Level 1 monster is now the Skin Stealer, moving with the Mixamo animations (idle, walk, run, crouch) retargeted onto its own skeleton.
+
 v7.1 (2026-12-10)
 - Backrooms 4.6: Ultra graphics (full resolution, SMAA anti-aliasing, full bounce light and corner shading, four shadow-casting lamps, sharper shadows) and the water surface is now a real MLS-MPM fluid simulation instead of ripples.
 

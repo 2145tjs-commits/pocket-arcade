@@ -15,3 +15,5 @@ Car models used in Nitro Pitch
 
 Backrooms player model: "backrooms hazmat (mixamo rigged)" by cooklittlelambs on Sketchfab.
 The creator says anyone can use it. Reduced in detail and resized for the game; the animation is done in code.
+
+Backrooms Level 1 monster: "Skin Stealer (The Backrooms)" Blender model, supplied by the player; source and license to be confirmed. Reduced in detail; Mixamo animations retargeted onto its skeleton.

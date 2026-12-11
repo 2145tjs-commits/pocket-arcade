@@ -81,6 +81,7 @@ export function setSuitClips(clips, suitSrc) {
     CLIPS[k] = new THREE.AnimationClip(k, v.clip.duration, tracks);
   }
 }
+export function getSuitClips() { return CLIPS; }
 function ensureMixer(m) {
   if (m.mixer || !CLIPS || !CLIPS.walk) return m.mixer;
   m.mixer = new THREE.AnimationMixer(m.rig.root);

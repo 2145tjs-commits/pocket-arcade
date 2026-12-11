@@ -15,13 +15,18 @@ import { GradeShader, setGrade, beamGeometry, beamMaterial, flashlightCookie, AO
 import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
 const monstrGeo = await new GLTFLoader().loadAsync('models/monstr_black.glb').then((gl) => gl.scene).catch((e) => { console.warn('monster model failed to load', e); return null; }); // the rigged scene
 // Level 3's swimmer: Emery's Bloop model (rigged; bent in code to swim)
-import { buildHazmat, poseHazmat, handPos, setSuitAmbient, setBodyMode, makeArmOnly, poseArm, shoulderPos, setSuitClips } from './hazmat.js';
+import { buildHazmat, poseHazmat, handPos, setSuitAmbient, setBodyMode, makeArmOnly, poseArm, shoulderPos, setSuitClips, getSuitClips } from './hazmat.js';
+import { retargetClips, buildSkinStealer, poseSkinStealer } from './skinstealer.js';
 const hazmatScene = await new GLTFLoader().loadAsync('models/hazmat.glb').then((gl) => gl.scene).catch((err) => { console.warn('hazmat model failed to load', err); return null; }); // the player model
 { // Mixamo animations for the suit
   const ld = (f) => new GLTFLoader().loadAsync('models/' + f).then((g) => ({ clip: g.animations[0], scene: g.scene })).catch(() => null);
   const [idle, walk, run, cidle, cwalk, jump] = await Promise.all([ld('anim_idle.glb'), ld('anim_walk.glb'), ld('anim_run.glb'), ld('anim_cidle.glb'), ld('anim_cwalk.glb'), ld('anim_jump.glb')]);
   if (hazmatScene) setSuitClips({ idle, walk, run, cidle, cwalk, jump }, hazmatScene);
 }
+// the Level 1 monster: the Skin Stealer, with the Mixamo moves copied onto its skeleton
+const skinScene = await new GLTFLoader().loadAsync('models/skinstealer.glb').then((gl) => gl.scene).catch(() => null);
+let skinClips = null;
+if (skinScene && hazmatScene && getSuitClips()) { const c = getSuitClips(); skinClips = retargetClips(skinScene, hazmatScene, { idle: c.idle, walk: c.walk, run: c.run, cidle: c.cidle }); }
 const bottleScene = await new GLTFLoader().loadAsync('models/almond_water.glb').then((gl) => gl.scene).catch(() => null);
 // our own label for the almond water bottle: white with a teal band, plain lettering and a drawn almond
 const bottleTex = (() => {
@@ -1514,6 +1519,7 @@ function poseMonstr(m, o) {
 }
 // any monster: pose it, and size it to the room
 function poseMonster(m, o) {
+  if (m.userData.skin) { const now = performance.now(), dt = m.userData.lastT ? (now - m.userData.lastT) / 1000 : 1 / 60; m.userData.lastT = now; return poseSkinStealer(m, { ...o, dt }); }
   if (m.userData.glb) return poseMonstr(m, o);
   if (m.userData.kind === 'hood') poseHood(m.rig || (m.rig = hoodRigOf(m)), o);
   else poseTall(m.rig || (m.rig = rigOf(m)), o);
@@ -1958,7 +1964,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null) {
   seatTheSitter = LV === 1 && !online();
   if (!tallMesh) tallMesh = monstrGeo ? buildMonstr('tall') : buildCreature();
   if (LV === 2 && !hoodMesh) hoodMesh = buildHooded();
-  if (LV === 1 && !sitterMesh) sitterMesh = buildCreature({ kind: 'sitter', legScale: 1.4, armScale: 1.2, thick: 1.22, head: 'cone', tilt: 0.6 });
+  if (LV === 1 && !sitterMesh) { if (skinClips) { sitterMesh = buildSkinStealer(skinScene, skinClips); scene.add(sitterMesh); } else sitterMesh = buildCreature({ kind: 'sitter', legScale: 1.4, armScale: 1.2, thick: 1.22, head: 'cone', tilt: 0.6 }); }
   for (const mm of [tallMesh, hoodMesh, sitterMesh]) if (mm) mm.visible = false;
   creatureMesh = LV === 2 ? hoodMesh : LV === 1 ? sitterMesh : tallMesh;
   Object.assign(creature, { mesh: creatureMesh, active: false, state: 'idle', path: [], spawnT: online() ? 1e9 : L.spawn * (0.8 + Math.random() * 0.4), lastSeen: null });
@@ -2011,7 +2017,7 @@ function devSpawnMonster() {
   c.x = (spot[0] + 0.5) * L.cs; c.z = (spot[1] + 0.5) * L.cs;
   Object.assign(c, { active: true, state: 'wander', path: [], repath: 0, sit: 0, lastSeen: null, lostT: 0, amp: 0, chaseK: 0 });
   c.mesh.visible = true; c.mesh.rotation.y = Math.atan2(player.x - c.x, player.z - c.z);
-  sfxClick(); toast('Spawned the ' + (c.mesh.userData.kind === 'hood' ? 'hooded one' : c.mesh.userData.kind === 'sitter' ? 'long-legged one' : 'tall one'));
+  sfxClick(); toast('Spawned the ' + (c.mesh.userData.kind === 'hood' ? 'hooded one' : c.mesh.userData.kind === 'sitter' ? (c.mesh.userData.skin ? 'skin stealer' : 'long-legged one') : 'tall one'));
 }
 function drawDevPad() { [...$('devDigits').children].forEach((el, k) => { el.textContent = DEV.code[k] ? '•' : ''; el.classList.toggle('on', k < DEV.code.length); }); }
 function closeDevPad() { $('devPad').hidden = true; state = 'play'; DEV.code = ''; lock(); }
