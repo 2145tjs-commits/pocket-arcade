@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v7.8 (2026-12-11)
+- Nitro Pitch 2.5: landing out of a flip no longer locks the car to the ground. You keep your sideways momentum and some spin, and grip comes back over half a second.
+
 v7.7 (2026-12-11)
 - Nitro Pitch 2.4: real-looking mown turf, accurate shadows from an overhead stadium light (no more fake blobs), flip cancels, side flips that scale with speed, smoother flips, and goal replays (Space to skip).
 

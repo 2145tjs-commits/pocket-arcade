@@ -114,7 +114,7 @@ export function createGame({ mode = '1v1', difficulty = 1, minutes = 5, humans =
 function placeCar(c, x, z, faceX, faceZ) {
   c.pos.set(x, CAR.rest, z); c.vel.set(0, 0, 0); c.ang.set(0, 0, 0);
   c.q.setFromAxisAngle(UP, Math.atan2(faceX - x, faceZ - z));
-  c.rightT = 0; c.upsideT = 0; c.onGround = true; c.normal.copy(UP); c.jumped = c.dodged = false; c.flipT = 0; c.jumpHoldT = 0; c.canFlip = false;
+  c.rightT = 0; c.upsideT = 0; c.onGround = true; c.normal.copy(UP); c.jumped = c.dodged = false; c.flipT = 0; c.jumpHoldT = 0; c.canFlip = false; c.landT = 0; c.spinYaw = 0;
 }
 function kickoff(g) {
   const b = g.ball; b.exploded = false; b.pos.set(0, F.R, 0); b.vel.set(0, 0, 0); b.ang.set(0, 0, 0); b.lastTouch = null; b.touches = []; b.shotOn = -1;
@@ -175,7 +175,7 @@ function updateCar(g, c, inp, dt) {
   const boosting = inp.boost && (c.boost > 0 || g.unlimited);
   c.boosting = boosting;
   if (boosting && !g.unlimited) c.boost = Math.max(0, c.boost - BOOST_USE * dt);
-  c.noGroundT -= dt;
+  c.noGroundT -= dt; c.landT = Math.max(0, (c.landT || 0) - dt);
 
   if (c.onGround) {
     const n = c.normal;
@@ -187,9 +187,11 @@ function updateCar(g, c, inp, dt) {
     else acc = -Math.sign(vf) * Math.min(COAST, Math.abs(vf) / dt);
     c.vel.addScaledVector(_f, acc * dt);
     // steering follows real turning circles that widen with speed
-    const yawRate = -inp.steer * lerpTable(STEER_CURVE, Math.abs(vf)) * vf * (inp.slide ? 1.25 : 1);
+    c.spinYaw = (c.spinYaw || 0) * Math.exp(-5 * dt);
+    const yawRate = -inp.steer * lerpTable(STEER_CURVE, Math.abs(vf)) * vf * (inp.slide ? 1.25 : 1) + c.spinYaw;
     _q.setFromAxisAngle(n, yawRate * dt); c.q.premultiply(_q); axes(c);
-    const lat = c.vel.dot(_r); c.vel.addScaledVector(_r, -lat * (1 - Math.exp(-(inp.slide ? 2.2 : 15) * dt)));
+    const grip = inp.slide ? 2.2 : 15 - 13 * Math.min(1, c.landT / 0.45) ** 1.5; // grip comes back over ~0.45 s after landing, so you slide out of a flip
+    const lat = c.vel.dot(_r); c.vel.addScaledVector(_r, -lat * (1 - Math.exp(-grip * dt)));
     c.ang.copy(n).multiplyScalar(yawRate);
     // gravity, and a sticky pull toward the surface (stronger on walls and ceiling while you drive)
     c.vel.y -= GRAV * dt;
@@ -255,10 +257,10 @@ function updateCar(g, c, inp, dt) {
   axes(c);
   const wheelsDown = _u.dot(_n) > 0.55;
   if (wheelsDown && _n.y > -0.3 && c.noGroundT <= 0 && d < CAR.rest + (c.onGround ? 0.35 : 0.08) && (c.onGround || c.vel.dot(_n) < 3)) {
-    if (!c.onGround) { c.jumped = c.dodged = false; c.flipT = 0; c.canFlip = false; c.ang.set(0, 0, 0); g.events.push({ type: 'land', car: c }); }
+    if (!c.onGround) { c.jumped = c.dodged = false; c.flipT = 0; c.canFlip = false; c.spinYaw = Math.max(-4, Math.min(4, c.ang.dot(_n))); c.ang.set(0, 0, 0); c.landT = 0.45; g.events.push({ type: 'land', car: c }); }
     c.onGround = true; c.normal.copy(_n);
     c.pos.addScaledVector(_n, CAR.rest - d);
-    _q2.setFromUnitVectors(_u, _n); _q.identity().slerp(_q2, 1 - Math.exp(-28 * dt)); c.q.premultiply(_q).normalize();
+    _q2.setFromUnitVectors(_u, _n); _q.identity().slerp(_q2, 1 - Math.exp(-(c.landT > 0.2 ? 12 : 28) * dt)); c.q.premultiply(_q).normalize();
     const vn = c.vel.dot(_n); if (vn < 0) c.vel.addScaledVector(_n, -vn);
     // the ceiling only holds you while you drive
     if (_n.y < -0.7 && Math.abs(inp.throttle) < 0.1 && !boosting) { c.onGround = false; c.noGroundT = 0.2; }
