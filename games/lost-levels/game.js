@@ -7,6 +7,7 @@ import { RenderPass } from './vendor/postprocessing/RenderPass.js';
 import { ShaderPass } from './vendor/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from './vendor/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
+import { SMAAPass } from './vendor/postprocessing/SMAAPass.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { createWater } from './water.js';
 import { GradeShader, setGrade, beamGeometry, beamMaterial, flashlightCookie, AOShader } from './fx.js';
@@ -106,7 +107,8 @@ const FilmShader = {
 };
 const film = new ShaderPass(FilmShader); composer.addPass(film);
 composer.addPass(new OutputPass());
-const grade = new ShaderPass(GradeShader); composer.addPass(grade); // edge smoothing, sharpening and each level's color grade
+const grade = new ShaderPass(GradeShader); composer.addPass(grade);
+const smaa = new SMAAPass(); smaa.enabled = false; composer.addPass(smaa); // Ultra: SMAA anti-aliasing (three.js, open source) // edge smoothing, sharpening and each level's color grade
 renderer.shadowMap.type = THREE.PCFShadowMap;
 let shadowsOn = false, lampShadows = false;
 function setShadows(on) { // only the flashlight casts real-time shadows (High), everything else is baked into the level
@@ -125,11 +127,15 @@ function shadowSweep() { // monsters and props join the shadow pass as they appe
 }
 function applyQuality() {
   const q = save.quality; // 0 low, 1 medium, 2 high
-  renderer.setPixelRatio(q === 0 ? 0.7 : q === 1 ? 1 : Math.min(devicePixelRatio, 1.6));
+  renderer.setPixelRatio(q === 0 ? 0.7 : q === 1 ? 1 : q === 2 ? Math.min(devicePixelRatio, 1.6) : Math.min(devicePixelRatio, 2));
   bloom.enabled = q > 0;
-  grade.uniforms.aa.value = q > 0 ? 1 : 0; grade.uniforms.sharp.value = q === 0 ? 0.35 : q === 1 ? 0.22 : 0.15;
+  grade.uniforms.aa.value = q > 0 && q < 3 ? 1 : 0; grade.uniforms.sharp.value = q === 0 ? 0.35 : q === 1 ? 0.22 : q === 2 ? 0.15 : 0.1;
+  smaa.enabled = q >= 3;
+  flashlight.shadow.mapSize.set(q >= 3 ? 2048 : 1024, q >= 3 ? 2048 : 1024); if (flashlight.shadow.map) { flashlight.shadow.map.dispose(); flashlight.shadow.map = null; }
+  for (const pl of lightPool) { const sz = q >= 3 ? 1024 : 512; if (pl.shadow.mapSize.x !== sz) { pl.shadow.mapSize.set(sz, sz); if (pl.shadow.map) { pl.shadow.map.dispose(); pl.shadow.map = null; } } }
+  aoPass.uniforms.bounce.value = q >= 3 ? 1.3 : 1.1;
   setShadows(q >= 1); lampShadows = q >= 1;
-  aoPass.enabled = q >= 1; aoPass.material.defines.LOW = q === 1 ? 1 : 0; aoPass.material.needsUpdate = true;
+  aoPass.enabled = q >= 1; aoPass.material.defines.LOW = q === 1 ? 1 : 0; aoPass.material.defines.ULTRA = q >= 3 ? 1 : 0; aoPass.material.needsUpdate = true;
   resize();
 }
 function resize() {
@@ -2190,8 +2196,8 @@ function lightsUpdate(t) {
   }
   for (const c of touched) c.needsUpdate = true;
   lightPool.forEach((pl, k) => {
-    const sh = lampShadows && shadowsOn && k < 2; if (pl.castShadow !== sh) pl.castShadow = sh;
-    const e = near[k], U = k === 0 ? LAMP_U.lampA : k === 1 ? LAMP_U.lampB : null;
+    const sh = lampShadows && shadowsOn && k < (save.quality >= 3 ? 4 : 2); if (pl.castShadow !== sh) pl.castShadow = sh;
+    const e = near[k], U = k === 0 ? LAMP_U.lampA : k === 1 ? LAMP_U.lampB : null; // (lamps 3 and 4 add shadows on Ultra without taking over the baked light)
     if (!e) { pl.intensity = 0; if (U) U.value.w = 0; return; }
     const l = e[1]; pl.position.set(l.x, l.y - 0.05, l.z);
     if (U) { if (Math.hypot(U.value.x - l.x, U.value.z - l.z) > 0.1) { U.value.set(l.x, l.y, l.z, 0); } U.value.w = sh ? Math.min(1, U.value.w + 0.05) * l.level : 0; }
@@ -2296,7 +2302,7 @@ function setupMenus() {
       <label>Mouse sensitivity <input type="range" min="0.3" max="3" step="0.1" data-k="sens" value="${save.sens}"></label>
       <label>Field of view <input type="range" min="60" max="100" step="1" data-k="fov" value="${save.fov}"></label>
       <label>Volume <input type="range" min="0" max="1" step="0.05" data-k="volume" value="${save.volume}"></label>
-      <label>Graphics <select data-k="quality"><option value="0">Low (faster)</option><option value="1">Medium</option><option value="2">High</option></select></label>
+      <label>Graphics <select data-k="quality"><option value="0">Low (faster)</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra (strong PC)</option></select></label>
       <label class="chk"><input type="checkbox" data-k="camcorder" ${save.camcorder ? 'checked' : ''}> Camcorder filter [V]</label>
       <label class="chk"><input type="checkbox" data-k="bob" ${save.bob ? 'checked' : ''}> Head bob</label>`;
       el.querySelector('select').value = String(save.quality);

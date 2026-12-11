@@ -134,10 +134,18 @@ export const AOShader = {
     radius: { value: 0.55 }, strength: { value: 1.1 }, maxDist: { value: 22 }, time: { value: 0 }, bounce: { value: 1.1 }, giRadius: { value: 2.4 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse, tDepth; uniform mat4 proj, projInv; uniform float radius, strength, maxDist, time, bounce, giRadius; varying vec2 vUv;
+  fragmentShader: `#ifndef LOW
+    #define LOW 0
+    #endif
+    #ifndef ULTRA
+    #define ULTRA 0
+    #endif
+    uniform sampler2D tDiffuse, tDepth; uniform mat4 proj, projInv; uniform float radius, strength, maxDist, time, bounce, giRadius; varying vec2 vUv;
     vec3 viewPos(vec2 uv){ float d = texture2D(tDepth, uv).x; vec4 v = projInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
     #if defined(LOW) && LOW == 1
     #define GI_N 4
+    #elif defined(ULTRA) && ULTRA == 1
+    #define GI_N 20
     #else
     #define GI_N 12
     #endif
@@ -154,7 +162,7 @@ export const AOShader = {
       vec3 T = normalize(cross(up, N)), Bt = cross(N, T);
       float rot = hash(gl_FragCoord.xy) * 6.2832, occ = 0.0;
       #ifdef LOW
-      const int S = LOW == 1 ? 6 : 12;
+      const int S = LOW == 1 ? 6 : (ULTRA == 1 ? 20 : 12);
       #else
       const int S = 12;
       #endif

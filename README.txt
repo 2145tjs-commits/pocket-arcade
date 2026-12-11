@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v7.1 (2026-12-10)
+- Backrooms 4.6: Ultra graphics (full resolution, SMAA anti-aliasing, full bounce light and corner shading, four shadow-casting lamps, sharper shadows) and the water surface is now a real MLS-MPM fluid simulation instead of ripples.
+
 v7.0 (2026-12-10)
 - Lost Levels is now called Backrooms (4.5): new title screen, settings and how-to-play panels, a cleaner HUD, levels named just Level 0 to 3, and almond water bottles.
 
