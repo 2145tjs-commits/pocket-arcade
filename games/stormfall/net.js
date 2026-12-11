@@ -1,6 +1,10 @@
 // Peer-to-peer connections for Stormfall using WebRTC data channels.
 // There is no game server: players swap two short codes (copy and paste) to connect.
-const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] };
+// STUN finds a direct route; the free PeerJS TURN relays carry the game when routers block direct connections
+const ICE = { iceServers: [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+] };
 export const NET_MAX = 7; // guests per host
 
 async function pack(desc) {
@@ -24,7 +28,7 @@ function waitIce(pc) {
   return new Promise((res) => {
     if (pc.iceGatheringState === 'complete') return res();
     pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') res(); });
-    setTimeout(res, 3500);
+    setTimeout(res, 5000); // relay candidates can take a little longer
   });
 }
 
