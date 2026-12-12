@@ -20,3 +20,9 @@ Backrooms Level 1 monster: "Skin Stealer (The Backrooms)" Blender model, supplie
 
 Stormfall soldier: the "Soldier" character from the three.js examples (a Mixamo character by Adobe, free to use in games),
 animated with Mixamo motion capture. Stormfall's guns are original models built in code.
+
+Frostline
+  Original game code, 3D environment, drone and equipment models, effects and synthesized audio.
+  Title art, icon source, mountain panoramas and material textures generated with OpenAI image generation.
+  Barlow Condensed Bold, Copyright 2017 The Barlow Project Authors. SIL OFL 1.1, see games/frostline/assets/OFL.txt.
+

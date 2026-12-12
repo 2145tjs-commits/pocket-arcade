@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v10.1
+- Restored Frostline alongside the latest Backrooms build.
+
 v9.7 (2026-12-11)
 - Hacker-terminal lock: matrix rain, CRT and glitch transitions. G = puzzles, O = code box, Esc = back to 'Site down'. ACCESS GRANTED sequence into the arcade.
 

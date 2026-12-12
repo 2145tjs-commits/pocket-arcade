@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Frostline · Pocket Arcade</title>
+<link rel="icon" href="icons/icon32.png">
+<link rel="stylesheet" href="game.css">
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+ <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6m3-9q6 6 0 12"/></symbol>
+ <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></symbol>
+ <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+ <symbol id="gear" viewBox="0 0 24 24"><path d="M3 6h4m5 0h9M3 12h10m5 0h3M3 18h3m5 0h10"/><circle cx="9.5" cy="6" r="2.2"/><circle cx="15.5" cy="12" r="2.2"/><circle cx="8.5" cy="18" r="2.2"/></symbol>
+ <symbol id="keyboard" viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="2"/><path d="M5 9h.1M8.5 9h.1M12 9h.1M15.5 9h.1M19 9h.1M5 12h.1M8.5 12h.1M12 12h.1M15.5 12h.1M19 12h.1M8 15.5h8"/></symbol>
+ <symbol id="trophy" viewBox="0 0 24 24"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3q0 6 4 6m10-6h4q0 6-4 6m-5 3v6m-4 1h8"/></symbol>
+ <symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r=".8"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+</svg>
+<div id="arena" hidden>
+ <canvas id="sky"></canvas><canvas id="world"></canvas><canvas id="effects"></canvas>
+ <div id="shade"></div><canvas id="hud"></canvas>
+ <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path stroke-width="4" d="M8 4v16M16 4v16"/></svg></button>
+ <div id="touch" hidden>
+  <div id="stick"><i></i></div>
+  <button data-action="fire"><svg><use href="#target"/></svg></button><button data-action="aim">Aim</button><button data-action="jump">Jump</button><button data-action="reload">Reload</button><button data-action="swap">Swap</button>
+ </div>
+</div>
+<main id="menu">
+ <div id="art"></div><canvas id="flurry"></canvas>
+ <header>
+  <a id="home" href="../../index.html" aria-label="Pocket Arcade home">
+  <svg viewBox="0 0 44 30" class="peak"><path fill="currentColor" d="M0 28 16 3l5 8-4 6-1-2-8 13zm13 0L30 1l14 27h-9l-6-13-8 13z"/></svg>Pocket Arcade</a>
+  <div class="utility">
+   <button id="audio" title="Toggle sound" aria-label="Toggle sound"><svg><use href="#volume"/></svg></button>
+   <button id="full" title="Toggle fullscreen" aria-label="Toggle fullscreen"><svg><use href="#expand"/></svg></button>
+  </div>
+ </header>
+ <section id="mainPanel">
+  <div class="eyebrow"><i></i><span id="chapter">Outpost 07</span><b></b><span id="mode">Survival FPS</span></div>
+  <h1 id="title" aria-label="Frostline">
+   <svg viewBox="0 0 617 108" role="img" aria-label="Frostline">
+    <g fill="currentColor" fill-rule="evenodd">
+     <path d="M0 0h63v21H24v25h32v20H24v42H0z"/>
+     <path transform="translate(70)" d="M0 0h55l13 13v42L55 67l16 41H45L31 70h-7v38H0zM24 21v29h20V21z"/>
+     <path transform="translate(147)" d="M14 0h44l14 14v80l-14 14H14L0 94V14zM25 21v66h22V21z"/>
+     <path transform="translate(228)" d="M13 0h55v21H24v19l44 16v39l-13 13H0V87h43V70L0 54V13z"/>
+     <path transform="translate(303)" d="M0 0h70v21H47v87H23V21H0z"/>
+     <path transform="translate(380)" d="M0 0h24v87h34v21H0z"/>
+     <path d="M445 0h24v108h-24z"/>
+     <path transform="translate(480)" d="M0 0h23l26 57V0h22v108H48L22 51v57H0z"/>
+     <path transform="translate(561)" d="M0 0h56v21H24v22h29v21H24v23h32v21H0z"/>
+    </g>
+   </svg>
+  </h1>
+  <h2 id="result" hidden></h2>
+  <p id="brief">Survive five waves of rogue drones and take down the carrier at a remote alpine outpost.</p>
+  <div id="summary" hidden></div>
+  <button class="primary" id="deploy"><svg><use href="#target"/></svg><span>Deploy</span><span class="slashes"></span></button>
+  <div class="sub">
+   <button id="controls"><svg><use href="#keyboard"/></svg>Controls</button>
+   <button id="options"><svg><use href="#gear"/></svg>Settings</button>
+   <button id="quit" hidden>Main menu</button>
+  </div>
+  <div id="status" role="status"></div>
+ </section>
+ <section class="panel" id="modal" hidden>
+  <div class="heading"><h2 id="heading">Settings</h2><button id="close" aria-label="Close"><svg><use href="#close"/></svg></button></div>
+  <div id="keys" hidden>
+   <div class="desktop">
+   <p>Move <b>W A S D</b></p><p>Look <b>Mouse / Arrows</b></p>
+   <p>Fire <b>Left click / F</b></p><p>Aim <b>Right click / E</b></p><p>Sprint / Jump / Crouch <b>Shift / Space / C</b></p>
+   <p>Reload <b>R</b></p><p>Switch weapon <b>Q / 1 / 2</b></p><p>Pause <b>Esc / P</b></p>
+   </div>
+   <div class="mobile" hidden><p>Move and sprint <b>Left stick</b></p><p>Look <b>Swipe right side</b></p><p>Fire and look <b>Drag fire button</b></p><p>Zoom <b>Tap Aim</b></p><p>Switch weapon <b>Tap Swap</b></p></div>
+   <small>Watch for red flashes before drones fire. White supply cases restore health. You also recover between waves.</small>
+  </div>
+  <div id="prefs">
+   <label>Difficulty<select id="level"><option value="0">Recruit</option><option value="1">Standard</option><option value="2">Veteran</option></select></label>
+   <label>Graphics<select id="quality"><option value="0">Performance</option><option value="1">Balanced</option><option value="2">Ultra</option></select></label>
+   <label>Look sensitivity<input type="range" id="sens" min="20" max="220" step="5"><output for="sens"></output></label>
+   <label>Volume<input type="range" id="vol" min="0" max="100" step="5"><output for="vol"></output></label>
+   <label>Camera shake<input type="checkbox" id="shake"></label>
+   <small id="renderInfo"></small>
+  </div>
+  <button class="primary" id="done">Done</button>
+ </section>
+ <footer>
+  <div class="record"><svg><use href="#trophy"/></svg>Best score <strong id="best">0</strong></div>
+  <div class="location"><span></span>Alpine relay &nbsp; / &nbsp; 3,840 m</div>
+ </footer>
+</main>
+<script src="renderer.js"></script><script src="art.js"></script><script src="models.js"></script><script src="audio.js"></script><script src="simulation.js"></script><script src="display.js"></script><script src="game.js"></script>
+</body>
+</html>

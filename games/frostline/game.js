@@ -1,0 +1,168 @@
+'use strict';
+let touchMode=matchMedia('(pointer:coarse)').matches;
+const prefsKey='pocket-frostline-v1';
+let settings={vol:65,level:1,quality:2,sens:100,shake:true,best:[0,0,0]},lastVolume=65;
+try{Object.assign(settings,JSON.parse(localStorage.getItem(prefsKey))||{})}catch{}
+function save(){
+ try{localStorage.setItem(prefsKey,JSON.stringify(settings))}catch{}
+ $('best').textContent=settings.best[settings.level].toLocaleString();
+ $('audio').querySelector('use').setAttribute('href',settings.vol?'#volume':'#mute');
+ $('audio').setAttribute('aria-label',settings.vol?'Mute sound':'Enable sound');
+}
+for(let k of ['level','quality','sens','vol','shake']){
+ let el=$(k);
+ if(k==='shake')el.checked=settings[k];else el.value=settings[k];
+ const update=()=>{
+  settings[k]=k==='shake'?el.checked:+el.value;
+  if(k==='sens'||k==='vol')el.nextElementSibling.textContent=el.value+'%';
+  if(k==='vol')sound.volume();
+  if(k==='quality')resize();
+  save();
+ };
+ el.oninput=update;update();
+}
+$('renderInfo').textContent=Screen.gpu?'WebGL 2 active. Ultra increases render resolution.':'Software 3D active. Use Performance for smoother play or Ultra for a sharper image.';
+$('audio').onclick=()=>{
+ if(settings.vol)lastVolume=settings.vol;
+ $('vol').value=settings.vol?0:lastVolume;$('vol').oninput();sound.start();sound.fx('click')
+};
+if(!document.fullscreenEnabled)$('full').hidden=true;
+$('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{$('status').textContent='Fullscreen is unavailable in this window.'}};
+$('home').onclick=e=>{
+ if(window.parent!==window){e.preventDefault();try{parent.document.getElementById('playerBack').click()}catch{}}
+ else if(document.referrer.startsWith(location.origin+'/')&&history.length>1){e.preventDefault();history.back()}
+};
+function panel(type){
+ let open=!!type;
+ $('modal').hidden=!open;$('mainPanel').hidden=open;$('menu').classList.toggle('modal',open);
+ $('keys').hidden=type!=='controls';$('prefs').hidden=type!=='settings';
+ $('heading').textContent=type==='controls'?'Controls':'Settings';
+ $('level').disabled=state==='pause';
+ $('keys').querySelector('.mobile').hidden=!touchMode;
+ $('keys').querySelector('.desktop').hidden=touchMode;
+ if(open)$('close').focus({preventScroll:true})
+}
+$('options').onclick=()=>panel('settings');$('controls').onclick=()=>panel('controls');
+$('close').onclick=$('done').onclick=()=>panel(null);
+let pointers=new Map(),dragging=false;
+function resetInputs(){
+ input.keys={};input.jump=input.fire=input.aim=false;input.stickX=input.stickY=input.swipeX=input.swipeY=0;
+ $('stick').firstElementChild.style.transform='';pointers.clear();dragging=false;
+ document.querySelectorAll('#touch .active').forEach(el=>el.classList.remove('active'))
+}
+function menu(next){
+ state=next;resetInputs();sound.ambience(false);if(document.pointerLockElement)document.exitPointerLock();
+ const title=next==='title',paused=next==='pause',win=next==='win';
+ $('menu').hidden=false;$('arena').hidden=title;$('menu').classList.toggle('dim',!title);$('title').hidden=!title;
+ $('result').hidden=title;$('result').textContent=paused?'Paused':win?'Outpost secured':'Signal lost';
+ $('brief').hidden=!title;$('quit').hidden=title;$('summary').hidden=title;
+ $('mode').textContent=title?'Survival FPS':['Recruit','Standard','Veteran'][settings.level];
+ $('deploy').querySelector('span').textContent=title?'Deploy':paused?'Resume':'Play again';
+ $('status').textContent='';
+ if(!title)$('summary').innerHTML='<div>Wave<b>0'+wave+' / 05</b></div><div>Score<b>'+score+'</b></div><div>Drones<b>'+kills+'</b></div><div>Accuracy<b>'+Math.round(100*hits/max(1,shots))+'%</b></div>';
+ panel(null);save()
+}
+function finish(win){
+ settings.best[settings.level]=max(score,settings.best[settings.level]);menu(win?'win':'lost');sound.fx('end',win)
+}
+function pause(){if(state==='play')menu('pause')}
+$('pause').onclick=pause;
+$('quit').onclick=()=>menu('title');
+function lockMouse(){
+ if(touchMode||document.pointerLockElement||!$('arena').requestPointerLock)return;
+ try{const req=$('arena').requestPointerLock();req?.catch(()=>{})}catch{}
+}
+function play(){
+ if(!ready||state==='play')return;
+ sound.start();resetInputs();if(state!=='pause')startMission();
+ state='play';$('menu').hidden=true;$('arena').hidden=false;$('touch').hidden=!touchMode;
+ document.activeElement?.blur();lockMouse();sound.ambience(true);frameClock=performance.now();display()
+}
+$('deploy').onclick=play;
+document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement)pause();else if(state!=='play')document.exitPointerLock()});
+addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!$('modal').hidden){panel(null);return}
+ if(state!=='play'){
+  if(!e.repeat&&$('modal').hidden&&(e.code==='Enter'||(e.code==='KeyP'&&state==='pause'))&&!e.target.closest('button,select,input,a')){e.preventDefault();play()}
+  return;
+ }
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
+ if(['Space','ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Tab'].includes(e.code))e.preventDefault();
+ input.keys[e.code]=true;if(e.repeat)return;
+ if(e.code==='KeyP'||e.code==='Escape')pause();
+ if(e.code==='KeyR')recharge();
+ if(e.code==='KeyQ')switchWeapon();
+ if(e.code==='Digit1'||e.code==='Digit2')switchWeapon(e.code==='Digit1'?0:1);
+ if(e.code==='Space')input.jump=true;
+ if(e.code==='KeyF')fire()
+});
+addEventListener('keyup',e=>{input.keys[e.code]=false});
+addEventListener('blur',pause);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+addEventListener('contextmenu',e=>{if(state==='play')e.preventDefault()});
+addEventListener('wheel',e=>{if(state==='play'&&player.switching===0&&abs(e.deltaY)>0)switchWeapon()},{passive:true});
+function stick(e){
+ const b=$('stick').getBoundingClientRect(),dx=e.clientX-(b.left+b.width/2),dy=e.clientY-(b.top+b.height/2),r=max(hypot(dx,dy),b.width*.38);
+ input.stickX=dx/r;input.stickY=-dy/r;
+ $('stick').firstElementChild.style.transform='translate('+(input.stickX*34)+'px,'+(-input.stickY*34)+'px)'
+}
+$('arena').addEventListener('pointerdown',e=>{
+ if(state!=='play'||e.target.closest('#pause'))return;
+ if(e.pointerType==='mouse'){
+  dragging=true;if(e.button===2)input.aim=true;
+  if(e.button===0){input.fire=true;fire()}
+  if(!document.pointerLockElement){try{$('arena').setPointerCapture(e.pointerId)}catch{}}
+  return
+ }
+ e.preventDefault();touchMode=true;$('touch').hidden=false;
+ const el=e.target.closest('button'),act=el?.dataset.action||(e.clientX<W*.42?'stick':'look');
+ pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,act,el});
+ try{$('arena').setPointerCapture(e.pointerId)}catch{}
+ if(act==='fire'){input.fire=true;fire()}
+ if(act==='aim'){input.aim=!input.aim;el.classList.toggle('active',input.aim)}
+ if(act==='swap')switchWeapon();if(act==='reload')recharge();if(act==='jump')input.jump=true;
+ if(act==='stick')stick(e)
+});
+addEventListener('mousemove',e=>{if(document.pointerLockElement||dragging)look(e.movementX,e.movementY)});
+addEventListener('pointermove',e=>{
+ const d=pointers.get(e.pointerId);if(!d)return;
+ if(d.act==='stick')stick(e);
+ if(d.act==='look'||d.act==='fire')look((e.clientX-d.x)*2,(e.clientY-d.y)*2);
+ d.x=e.clientX;d.y=e.clientY
+});
+function release(e){
+ if(e.pointerType==='mouse'){
+  dragging=e.buttons!==0;
+  if(!(e.buttons&1))input.fire=false;
+  if(!(e.buttons&2))input.aim=false;
+ }
+ const d=pointers.get(e.pointerId);if(!d)return;
+ if(d.act==='fire')input.fire=false;
+ if(d.act==='stick'){input.stickX=input.stickY=0;$('stick').firstElementChild.style.transform=''}
+ pointers.delete(e.pointerId)
+}
+addEventListener('pointerup',release);addEventListener('pointercancel',release);
+addEventListener('resize',resize);resize();save();
+function frame(now){
+ if(state==='play'){
+  let dt=clamp((now-frameClock)/1000,0,.105);frameClock=now;
+  while(dt>0){let delta=min(.012,dt);tick(delta);dt-=delta}
+  if(state==='play')display();
+ }else if(state==='title'&&now-menuClock>35){
+  menuClock=now;flurry.clearRect(0,0,W,H);snowDust(flurry,now/1300,125,true)
+ }
+ requestAnimationFrame(frame)
+}
+async function boot(){
+ $('deploy').disabled=true;$('deploy').querySelector('span').textContent='Loading';
+ try{
+  if(location.protocol==='file:'){
+   await new Promise((ok,fail)=>{let tag=document.createElement('script');tag.src='assets/sky-local.js';tag.onload=ok;tag.onerror=fail;document.head.appendChild(tag)})
+  }
+  const skies={alps:ridgeImg,base:skyImg,atlas:atlasImg,finishes:finishImg};
+  for(const [key,image] of Object.entries(skies))image.src=window.offlineMaps?.[key]||'assets/'+key+'.webp';
+  await Promise.all([document.fonts.load('700 20px Barlow'),...Object.values(skies).map(img=>img.decode())]);
+  prepareSky();models();ready=true;$('deploy').disabled=false;$('deploy').querySelector('span').textContent='Deploy'
+ }catch(e){$('status').textContent='Unable to load the outpost. '+e.message;console.error(e)}
+}
+requestAnimationFrame(frame);boot();
