@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Redline Rally</title>
+  <link rel="stylesheet" href="game.css">
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <div id="hud" hidden>
+    <div class="hl">
+      <div class="big"><span id="pos">1</span><small id="posOf">/6</small></div>
+      <div class="lab">POSITION</div>
+      <div class="mid"><span id="lap">1</span><small id="lapOf">/3</small> <em>LAP</em></div>
+    </div>
+    <div class="hr">
+      <div class="time" id="time">0:00.000</div>
+      <div class="lab">LAP <span id="lapTime">0:00.000</span></div>
+      <div class="lab">BEST <span id="bestLap">-</span></div>
+    </div>
+    <canvas id="map" width="220" height="220"></canvas>
+    <div class="speedo"><span id="kmh">0</span><small>km/h</small><div class="gear" id="gear">1</div><div class="bar"><i id="rev"></i></div></div>
+    <div id="banner" class="banner"></div>
+    <div id="wrong" class="wrong" hidden>WRONG WAY</div>
+    <div class="keys">W/S or ↑/↓ drive · A/D or ←/→ steer · Space handbrake · C camera · R reset · Esc pause</div>
+  </div>
+
+  <div id="menu" class="overlay">
+    <div class="garage">
+      <h1>REDLINE <em>RALLY</em></h1>
+      <p class="tag">Six cars. One twisting circuit. Drift the hairpins and take the win.</p>
+      <div class="pick">
+        <button id="prev" class="arrow" aria-label="Previous car">‹</button>
+        <div class="carInfo">
+          <div class="carName" id="carName">Coupe GT</div>
+          <div class="carNote" id="carNote"></div>
+          <div class="stat"><span>Top speed</span><b><i id="stSpeed"></i></b></div>
+          <div class="stat"><span>Acceleration</span><b><i id="stAcc"></i></b></div>
+          <div class="stat"><span>Handling</span><b><i id="stGrip"></i></b></div>
+          <div class="paints" id="paints"></div>
+        </div>
+        <button id="next" class="arrow" aria-label="Next car">›</button>
+      </div>
+      <div class="row"><span>Laps</span><div class="seg" id="lapsSeg"><button data-v="3">3</button><button data-v="5">5</button><button data-v="8">8</button></div></div>
+      <div class="row"><span>Rivals</span><div class="seg" id="diffSeg"><button data-v="0">Easy</button><button data-v="1">Normal</button><button data-v="2">Hard</button></div></div>
+      <button id="go" class="go">RACE <small>Enter</small></button>
+      <p class="rec" id="rec"></p>
+    </div>
+  </div>
+
+  <div id="pause" class="overlay" hidden>
+    <div class="card"><h2>PAUSED</h2>
+      <button id="resume" class="btn">Resume</button><button id="restart" class="btn">Restart race</button><button id="quit" class="btn ghost">Garage</button>
+    </div>
+  </div>
+
+  <div id="results" class="overlay" hidden>
+    <div class="card wide"><h2 id="resTitle">RESULTS</h2>
+      <table id="resTable"></table>
+      <p class="rec" id="resRec"></p>
+      <button id="again" class="btn">Race again</button><button id="toGarage" class="btn ghost">Garage</button>
+    </div>
+  </div>
+
+  <div id="loading" class="overlay"><div class="card"><h2>Loading cars…</h2></div></div>
+
+  <script>window.TOUCH = { joy: true, buttons: [{ t: 'Drift', c: 'Space' }, { t: 'Cam', c: 'KeyC' }], pause: 'Escape' };</script>
+  <script src="../../shared/touch.js"></script>
+  <script type="module" src="game.js"></script>
+<a href="../../index.html" style="position:fixed;left:10px;bottom:10px;z-index:99999;font:700 13px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 10px;text-decoration:none">&#9664; Arcade</a>
+</body>
+</html>

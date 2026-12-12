@@ -1,7 +1,7 @@
 POCKET ARCADE: credits
 
 Games (all made for this collection)
-  Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Backrooms, Odd One Out, Lucky Lane, Frostline.
+  Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Backrooms, Odd One Out, Lucky Lane, Frostline, Redline Rally.
   Their code, characters, maps, textures, sounds and icons were created for these games.
 
 Car models used in Nitro Pitch
@@ -31,3 +31,5 @@ Bebas Neue by Dharma Type, copyright 2010. SIL Open Font License 1.1 in games/lo
 Original generated artwork for the title screen.
 
 PeerJS 1.5.5 (shared/peerjs.min.js), used by the home-page chat: Copyright (c) 2015 Michelle Bu and Eric Zhang, MIT License. https://peerjs.com
+
+Redline Rally cars: "LowPoly Cars 01" 3D model pack (FBX), supplied by the player; source and license to be confirmed. Converted to glTF, scaled to metres and painted by shape until the pack's colour texture is added.

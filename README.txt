@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v11.0 (2026-12-12)
+- New game: Redline Rally. 3D circuit racing against five rivals on a mountain track, with Theo's low-poly cars (and a tractor). Pick a car and paint, 3/5/8 laps, three rival levels, handbrake drifts, skid marks, lap records.
+
 v10.9 (2026-12-12)
 - Backrooms 5.1: new Level 94 'Motion' after the Poolrooms. An outdoor clay town with houses you can walk into, a floating castle over the exit, a day that turns to night (and something that comes out after dark), stop-motion effects and realistic grass that sways in the wind and parts as you walk through it.
 

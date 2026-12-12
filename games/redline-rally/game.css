@@ -1,0 +1,74 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d10; color: #f3f5f7; font: 15px/1.4 system-ui, "Segoe UI", sans-serif; user-select: none; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+[hidden] { display: none !important; }
+
+/* ---- race HUD ---- */
+#hud { position: fixed; inset: 0; pointer-events: none; }
+#hud .lab { font-size: 11px; letter-spacing: .16em; color: #b9c2cc; font-weight: 700; }
+#hud .lab span { color: #fff; letter-spacing: .02em; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.hl { position: absolute; left: 20px; top: 16px; text-shadow: 0 2px 8px rgba(0,0,0,.6); }
+.hl .big { font: 900 64px/1 system-ui, sans-serif; font-style: italic; }
+.hl .big small { font-size: 26px; color: #c9d1d9; margin-left: 2px; }
+.hl .mid { margin-top: 8px; font: 800 30px/1 system-ui, sans-serif; font-style: italic; }
+.hl .mid small { font-size: 18px; color: #c9d1d9; }
+.hl .mid em { font-size: 12px; letter-spacing: .16em; color: #ff5a4a; font-style: normal; margin-left: 6px; }
+.hr { position: absolute; right: 20px; top: 16px; text-align: right; text-shadow: 0 2px 8px rgba(0,0,0,.6); }
+.hr .time { font: 800 34px/1 ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+#map { position: absolute; left: 16px; bottom: 16px; width: 180px; height: 180px; border-radius: 14px; background: rgba(8,12,16,.45); }
+.speedo { position: absolute; right: 22px; bottom: 18px; width: 210px; text-align: right; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
+.speedo span { font: 900 72px/1 system-ui, sans-serif; font-style: italic; font-variant-numeric: tabular-nums; }
+.speedo small { font-size: 16px; color: #c9d1d9; margin-left: 6px; }
+.speedo .gear { position: absolute; left: 0; bottom: 30px; width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; font: 900 26px system-ui, sans-serif; background: rgba(255,74,61,.9); text-shadow: none; }
+.speedo .bar { height: 8px; margin-top: 6px; border-radius: 4px; background: rgba(255,255,255,.15); overflow: hidden; }
+.speedo .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #39d98a, #ffd23f 70%, #ff4a3d); }
+.banner { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font: 900 120px/1 system-ui, sans-serif; font-style: italic; color: #fff; text-shadow: 0 6px 30px rgba(0,0,0,.6); opacity: 0; transition: opacity .2s; }
+.banner.on { opacity: 1; }
+.banner.small { font-size: 54px; }
+.wrong { position: absolute; left: 0; right: 0; top: 18%; text-align: center; font: 900 46px system-ui, sans-serif; color: #ff4a3d; text-shadow: 0 4px 20px rgba(0,0,0,.7); animation: blink .6s steps(1) infinite; }
+.keys { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; font-size: 12px; color: rgba(255,255,255,.55); }
+@keyframes blink { 50% { opacity: .25; } }
+
+/* ---- menus ---- */
+.overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+#menu { align-items: flex-end; justify-content: flex-start; background: linear-gradient(90deg, rgba(8,10,14,.92) 0%, rgba(8,10,14,.7) 38%, rgba(8,10,14,0) 62%); }
+.garage { width: min(470px, 100%); padding: 32px 34px; box-sizing: border-box; align-self: center; }
+h1 { margin: 0; font: 900 52px/1 system-ui, sans-serif; font-style: italic; letter-spacing: -.01em; }
+h1 em { color: #ff4a3d; font-style: italic; }
+.tag { margin: 8px 0 22px; color: #b9c2cc; }
+.pick { display: flex; align-items: stretch; gap: 10px; }
+.arrow { flex: none; width: 44px; border: 0; border-radius: 12px; background: rgba(255,255,255,.08); color: #fff; font-size: 34px; cursor: pointer; }
+.arrow:hover { background: rgba(255,74,61,.6); }
+.carInfo { flex: 1; padding: 14px 16px; border-radius: 14px; background: rgba(255,255,255,.06); }
+.carName { font: 900 26px system-ui, sans-serif; font-style: italic; }
+.carNote { min-height: 18px; color: #ffd23f; font-size: 13px; margin-bottom: 8px; }
+.stat { display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: 13px; color: #c9d1d9; }
+.stat span { width: 100px; }
+.stat b { flex: 1; height: 7px; border-radius: 4px; background: rgba(255,255,255,.12); overflow: hidden; }
+.stat i { display: block; height: 100%; background: #ff4a3d; border-radius: 4px; transition: width .25s; }
+.paints { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.paints button { width: 28px; height: 28px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; }
+.paints button.on { border-color: #fff; }
+.row { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 0; color: #c9d1d9; }
+.seg { display: flex; gap: 4px; }
+.seg button { padding: 7px 14px; border: 0; border-radius: 9px; background: rgba(255,255,255,.08); color: #fff; font: 700 13px system-ui, sans-serif; cursor: pointer; }
+.seg button.on { background: #ff4a3d; }
+.go { width: 100%; margin-top: 20px; padding: 16px; border: 0; border-radius: 14px; background: #ff4a3d; color: #fff; font: 900 26px system-ui, sans-serif; font-style: italic; letter-spacing: .04em; cursor: pointer; box-shadow: 0 10px 30px rgba(255,74,61,.35); }
+.go small { font: 600 12px system-ui, sans-serif; font-style: normal; opacity: .7; margin-left: 8px; }
+.go:hover { filter: brightness(1.1); }
+.rec { margin: 12px 0 0; color: #9aa6b2; font-size: 13px; text-align: center; }
+.card { min-width: 280px; padding: 26px 30px; border-radius: 18px; background: rgba(12,15,20,.9); text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.card.wide { min-width: min(520px, 92vw); }
+h2 { margin: 0 0 16px; font: 900 34px system-ui, sans-serif; font-style: italic; }
+.btn { display: block; width: 100%; margin: 8px 0 0; padding: 12px; border: 0; border-radius: 12px; background: #ff4a3d; color: #fff; font: 800 16px system-ui, sans-serif; cursor: pointer; }
+.btn.ghost { background: rgba(255,255,255,.1); }
+#pause, #results, #loading { background: rgba(5,7,10,.55); }
+table { width: 100%; border-collapse: collapse; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+td { padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,.08); text-align: left; }
+td:last-child { text-align: right; color: #c9d1d9; }
+tr.me td { color: #ffd23f; font-weight: 800; }
+td .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+@media (max-width: 700px) {
+  #menu { background: rgba(8,10,14,.75); align-items: flex-end; }
+  .garage { padding: 18px; } h1 { font-size: 38px; }
+  .hl .big { font-size: 44px; } .speedo span { font-size: 50px; } #map { width: 120px; height: 120px; } .keys { display: none; }
+}
