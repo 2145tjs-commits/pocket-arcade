@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v10.3 (2026-12-12)
+- Backrooms 4.9: pitfalls in the floor (fall in and wake up somewhere else, shaken), crawl holes at the foot of some walls (crouch to get through; the creature can't follow), and no body in first person.
+
 v9.9 (2026-12-11)
 - Backrooms 4.8 adds a VHS title screen, level introductions, new surfaces, lighting details and ambient sound.
 - Continue restores the layout, supplies, position, flashlight and mind for new solo checkpoints. Older saves start at their saved level. Creature encounters reset when reloading. Online rounds are separate from solo saves.

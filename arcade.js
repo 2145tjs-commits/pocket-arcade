@@ -162,7 +162,7 @@ const GAMES = [
   { id: 'pocket-rumble', ver: '1.1', name: 'Pocket Rumble', tag: 'Hero brawler', blurb: 'Pick a hero and brawl in gem grab or showdown across six maps against bots you can tune.', color: '#5fd35f', badges: ['2D', 'Heroes'] },
   { id: 'odd-one-out', ver: '1.1', name: 'Odd One Out', tag: 'Social deduction', blurb: 'Do your tasks and watch your back: one of you is secretly taking the crew out. Call meetings, vote, and pick from four maps. Solo with bots or online with a code.', color: '#e8433f', badges: ['2D', 'Online', 'New'] },
   { id: 'lucky-lane', ver: '1.1', name: 'Lucky Lane', tag: 'Casino lounge (play chips)', blurb: "Blackjack, slots, Plinko, dice and Texas Hold'em against five bots, with free play chips. No real money, nothing to buy, and free chips whenever you run low. Works on phones too.", color: '#f4c64e', badges: ['2D', 'Cards', 'Play chips'] },
-  { id: 'lost-levels', ver: '4.8', name: 'Backrooms', tag: 'First-person horror', blurb: 'Follow the red arrows through four levels and hide when the lights flicker. Resume your solo run from a checkpoint, or let a friend play the monster online.', color: '#d8c878', badges: ['3D', 'Horror', 'Story'] },
+  { id: 'lost-levels', ver: '4.9', name: 'Backrooms', tag: 'First-person horror', blurb: 'Follow the red arrows through four levels and hide when the lights flicker. Resume your solo run from a checkpoint, or let a friend play the monster online.', color: '#d8c878', badges: ['3D', 'Horror', 'Story'] },
   { id: 'neon-bay-nights', ver: '1.0', name: 'Neon Bay Nights', tag: 'Classic top-down city', blurb: 'The original 2D Neon Bay: drive, explore and cause trouble from above.', color: '#22d3ee', badges: ['2D', 'Classic'] },
 ];
 const STATS_KEY = 'pocket-arcade';
@@ -289,7 +289,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '10.2'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '10.3'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

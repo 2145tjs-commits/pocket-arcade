@@ -472,6 +472,29 @@ function pillar(i, j) {
   if (LV === 3) { if (abyss(i, j)) return mod(i, 4) === 2 && mod(j, 4) === 2 ? 1.6 : 0; return chash(20, i, j) < 0.05 ? 0.4 : 0; }
   return 0;
 }
+// pitfalls: a hole in one corner of some rooms on Levels 0 and 1, clear of the paths through the middle of the room
+function pitCell(i, j) {
+  if (LV > 1 || (Math.abs(i) <= 2 && Math.abs(j) <= 2) || nearExit(i, j) || pillar(i, j)) return null;
+  if (chash(140, i, j) >= (LV === 0 ? 0.03 : 0.04)) return null;
+  const cs = L.cs, m = 0.3, ps = Math.min(1.4, cs / 2 - 0.45 - m), q = (chash(141, i, j) * 4) | 0;
+  const x0 = i * cs + (q & 1 ? cs - m - ps : m), z0 = j * cs + (q & 2 ? cs - m - ps : m);
+  return { x0, z0, x1: x0 + ps, z1: z0 + ps };
+}
+function inPit(x, z, shrink = 0) { const p = pitCell(Math.floor(x / L.cs), Math.floor(z / L.cs)); return !!p && x > p.x0 + shrink && x < p.x1 - shrink && z > p.z0 + shrink && z < p.z1 - shrink; }
+// crawl holes: a low gap at the foot of some walls, only big enough to get through crouched (the creature can't follow)
+const HOLE_W = 0.95, HOLE_H = 1.0;
+function crawlHole(kind, i, j) {
+  if (LV === 3 || !edge(kind, i, j) || nearStart(i, j)) return false;
+  return chash(150 + kind, i, j) < (LV === 2 ? 0.05 : 0.07);
+}
+function inHole(x, z) {
+  const cs = L.cs, t = (LV === 2 ? 0.16 : 0.11) + 0.19, ci = Math.floor(x / cs), cj = Math.floor(z / cs), hw = HOLE_W / 2;
+  for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+    if (crawlHole(0, i, j) && Math.abs(x - (i + 1) * cs) < t && Math.abs(z - (j + 0.5) * cs) < hw) return true;
+    if (crawlHole(1, i, j) && Math.abs(z - (j + 1) * cs) < t && Math.abs(x - (i + 0.5) * cs) < hw) return true;
+  }
+  return false;
+}
 function poolCell(i, j) { return LV === 3 && !nearStart(i, j) && !nearExit(i, j) && !abyss(i, j) && cnoise(i * 0.16, j * 0.16, 9) > 0.6; }
 function floorAt(x, z) { const i = Math.floor(x / L.cs), j = Math.floor(z / L.cs); if (abyss(i, j)) return onBridge(x, z) ? 0 : -0.78; return poolCell(i, j) ? -0.9 : 0; }
 const _uw = new THREE.Color(), _df = new THREE.Color();
@@ -567,6 +590,10 @@ function wallBox(b, x0, z0, x1, z1, y0, y1, ts) {
   wallFace(b, x0, z1, x1, z1, 0, 1, y0, y1, ts);  // +z face
   wallFace(b, x0, z0, x0, z1, -1, 0, y0, y1, ts); // -x face
   wallFace(b, x1, z1, x1, z0, 1, 0, y0, y1, ts);  // +x face
+}
+function flatFace(b, ax, az, bx, bz, nx, nz, y0, y1, ts, k = 0.85) {
+  const ua = (nx !== 0 ? az : ax) / ts, ub = (nx !== 0 ? bz : bx) / ts;
+  b.quad([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], [nx, 0, nz], [[ua, y0 / ts], [ub, y0 / ts], [ub, y1 / ts], [ua, y1 / ts]], [k, k, k, k]);
 }
 function trimBox(b, x0, z0, x1, z1, h) {
   const c = [0.7, 0.7, 0.9, 0.9], uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
@@ -665,11 +692,16 @@ function buildChunk(cx, cz) {
     const x0 = i * cs, z0 = j * cs, x1 = x0 + cs, z1 = z0 + cs, pool = poolCell(i, j), fy = pool ? -0.9 : 0;
     // floor with darker edges where walls meet it
     const wE = edge(0, i, j), wW = edge(0, i - 1, j), wN = edge(1, i, j), wS = edge(1, i, j - 1);
+    const pit = pitCell(i, j);
     const xs = [x0, x0 + 0.4, (x0+x1)/2, x1 - 0.4, x1], zs = [z0, z0 + 0.4, (z0+z1)/2, z1 - 0.4, z1];
-    const shade = (a, c) => { let s = 1; if (a === 0 && wW) s = 0.6; if (a === 4 && wE) s = 0.6; if (c === 0 && wS) s = Math.min(s, 0.6); if (c === 4 && wN) s = Math.min(s, 0.6); return s; };
+    if (pit) { for (const v of [pit.x0, pit.x1]) if (!xs.includes(v)) xs.push(v); for (const v of [pit.z0, pit.z1]) if (!zs.includes(v)) zs.push(v); xs.sort((a, b) => a - b); zs.sort((a, b) => a - b); }
+    const nx_ = xs.length - 1, nz_ = zs.length - 1;
+    const onPit = (a, c) => pit && xs[a] >= pit.x0 && xs[a] <= pit.x1 && zs[c] >= pit.z0 && zs[c] <= pit.z1;
+    const shade = (a, c) => { let s = 1; if (a === 0 && wW) s = 0.6; if (a === nx_ && wE) s = 0.6; if (c === 0 && wS) s = Math.min(s, 0.6); if (c === nz_ && wN) s = Math.min(s, 0.6); if (onPit(a, c)) s = Math.min(s, 0.45); return s; };
     const fts = LV === 0 ? 2.2 : LV === 2 ? 1 : ts;
-    for (let a = 0; a < 4; a++) for (let c = 0; c < 4; c++) {
+    for (let a = 0; a < nx_; a++) for (let c = 0; c < nz_; c++) {
       const xa = xs[a], xb = xs[a + 1], za = zs[c], zb = zs[c + 1];
+      if (!(pit && xa >= pit.x0 && xb <= pit.x1 && za >= pit.z0 && zb <= pit.z1))
       B.floor.quad([xa, fy, zb], [xb, fy, zb], [xb, fy, za], [xa, fy, za], [0, 1, 0], [[xa / fts, zb / fts], [xb / fts, zb / fts], [xb / fts, za / fts], [xa / fts, za / fts]], [shade(a, c + 1), shade(a + 1, c + 1), shade(a + 1, c), shade(a, c)], [x0 + cs / 2, z0 + cs / 2]);
       const cts = LV === 0 ? 1.2 : ts;
       B.ceil.quad([xa, wh, za], [xb, wh, za], [xb, wh, zb], [xa, wh, zb], [0, -1, 0], [[xa / cts, za / cts], [xb / cts, za / cts], [xb / cts, zb / cts], [xa / cts, zb / cts]], [shade(a, c) * 0.9 + 0.05, shade(a + 1, c) * 0.9 + 0.05, shade(a + 1, c + 1) * 0.9 + 0.05, shade(a, c + 1) * 0.9 + 0.05], [x0 + cs / 2, z0 + cs / 2]);
@@ -682,8 +714,34 @@ function buildChunk(cx, cz) {
       B.water.quad([x0, -0.15, z1], [x1, -0.15, z1], [x1, -0.15, z0], [x0, -0.15, z0], [0, 1, 0], [[x0 / 6, z1 / 6], [x1 / 6, z1 / 6], [x1 / 6, z0 / 6], [x0 / 6, z0 / 6]], [1, 1, 1, 1]);
     }
     // walls on the east and north sides of this cell (each edge belongs to exactly one cell)
-    if (wE) { wallBox(B.wall, x1 - t, z0 - t, x1 + t, z1 + t, 0, wh, ts); if (LV <= 1) { trimBox(B.trim, x1 - t - 0.02, z0 - t, x1 - t, z1 + t, 0.12); trimBox(B.trim, x1 + t, z0 - t, x1 + t + 0.02, z1 + t, 0.12); } }
-    if (wN) { wallBox(B.wall, x0 - t, z1 - t, x1 + t, z1 + t, 0, wh, ts); if (LV <= 1) { trimBox(B.trim, x0 - t, z1 - t - 0.02, x1 + t, z1 - t, 0.12); trimBox(B.trim, x0 - t, z1 + t, x1 + t, z1 + t + 0.02, 0.12); } }
+    if (pit) { // the shaft: dark sides dropping away, and nothing at the bottom you can see
+      const { x0: P0, z0: Q0, x1: P1, z1: Q1 } = pit, D = -6, sh = (y) => 0.35 * Math.max(0, 1 + y / 2.2);
+      const side = (ax, az, bx, bz, nx, nz) => { for (const [ya, yb] of [[D, -2.2], [-2.2, -0.7], [-0.7, 0]]) B.trim.quad([ax, ya, az], [bx, ya, bz], [bx, yb, bz], [ax, yb, az], [nx, 0, nz], [[0, 0], [1, 0], [1, 1], [0, 1]], [sh(ya), sh(ya), sh(yb), sh(yb)]); };
+      side(P0, Q0, P1, Q0, 0, 1); side(P1, Q1, P0, Q1, 0, -1); side(P0, Q1, P0, Q0, 1, 0); side(P1, Q0, P1, Q1, -1, 0);
+      B.trim.quad([P0, D, Q1], [P1, D, Q1], [P1, D, Q0], [P0, D, Q0], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], [0, 0, 0, 0]);
+    }
+    // walls on the east and north sides; some have a crawl hole at the foot, with a lintel above it and rubble around it
+    const hw = HOLE_W / 2;
+    if (wE) {
+      if (crawlHole(0, i, j)) {
+        const zm = z0 + cs / 2;
+        wallBox(B.wall, x1 - t, z0 - t, x1 + t, zm - hw, 0, wh, ts); wallBox(B.wall, x1 - t, zm + hw, x1 + t, z1 + t, 0, wh, ts);
+        flatFace(B.wall, x1 - t, zm - hw, x1 - t, zm + hw, -1, 0, HOLE_H, wh, ts); flatFace(B.wall, x1 + t, zm + hw, x1 + t, zm - hw, 1, 0, HOLE_H, wh, ts);
+        B.wall.quad([x1 - t, HOLE_H, zm - hw], [x1 + t, HOLE_H, zm - hw], [x1 + t, HOLE_H, zm + hw], [x1 - t, HOLE_H, zm + hw], [0, -1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], [0.45, 0.45, 0.45, 0.45]);
+        if (LV <= 1) for (const [za, zb] of [[z0 - t, zm - hw], [zm + hw, z1 + t]]) { trimBox(B.trim, x1 - t - 0.02, za, x1 - t, zb, 0.12); trimBox(B.trim, x1 + t, za, x1 + t + 0.02, zb, 0.12); }
+        for (let k = 0; k < 4; k++) { const rx = x1 + (chash(160 + k, i, j) - 0.5) * 0.9, rz = zm + (k < 2 ? -1 : 1) * (hw + 0.05 + chash(165 + k, i, j) * 0.2), r = 0.03 + chash(170 + k, i, j) * 0.05; trimBox(B.trim, rx - r, rz - r, rx + r, rz + r, r * 1.2); }
+      } else { wallBox(B.wall, x1 - t, z0 - t, x1 + t, z1 + t, 0, wh, ts); if (LV <= 1) { trimBox(B.trim, x1 - t - 0.02, z0 - t, x1 - t, z1 + t, 0.12); trimBox(B.trim, x1 + t, z0 - t, x1 + t + 0.02, z1 + t, 0.12); } }
+    }
+    if (wN) {
+      if (crawlHole(1, i, j)) {
+        const xm = x0 + cs / 2;
+        wallBox(B.wall, x0 - t, z1 - t, xm - hw, z1 + t, 0, wh, ts); wallBox(B.wall, xm + hw, z1 - t, x1 + t, z1 + t, 0, wh, ts);
+        flatFace(B.wall, xm + hw, z1 - t, xm - hw, z1 - t, 0, -1, HOLE_H, wh, ts); flatFace(B.wall, xm - hw, z1 + t, xm + hw, z1 + t, 0, 1, HOLE_H, wh, ts);
+        B.wall.quad([xm - hw, HOLE_H, z1 - t], [xm + hw, HOLE_H, z1 - t], [xm + hw, HOLE_H, z1 + t], [xm - hw, HOLE_H, z1 + t], [0, -1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], [0.45, 0.45, 0.45, 0.45]);
+        if (LV <= 1) for (const [xa, xb] of [[x0 - t, xm - hw], [xm + hw, x1 + t]]) { trimBox(B.trim, xa, z1 - t - 0.02, xb, z1 - t, 0.12); trimBox(B.trim, xa, z1 + t, xb, z1 + t + 0.02, 0.12); }
+        for (let k = 0; k < 4; k++) { const rz = z1 + (chash(160 + k, i, j) - 0.5) * 0.9, rx = xm + (k < 2 ? -1 : 1) * (hw + 0.05 + chash(165 + k, i, j) * 0.2), r = 0.03 + chash(170 + k, i, j) * 0.05; trimBox(B.trim, rx - r, rz - r, rx + r, rz + r, r * 1.2); }
+      } else { wallBox(B.wall, x0 - t, z1 - t, x1 + t, z1 + t, 0, wh, ts); if (LV <= 1) { trimBox(B.trim, x0 - t, z1 - t - 0.02, x1 + t, z1 - t, 0.12); trimBox(B.trim, x0 - t, z1 + t, x1 + t, z1 + t + 0.02, 0.12); } }
+    }
     if (LV === 2) {
       if (wE && chash(40, i, j) < 0.7) cylinder(B.pipe, x1 - t - 0.12, wh - 0.25, z0, x1 - t - 0.12, wh - 0.25, z1, 0.08);
       if (wN && chash(41, i, j) < 0.7) cylinder(B.pipe, x0, wh - 0.35, z1 - t - 0.14, x1, wh - 0.35, z1 - t - 0.14, 0.11, 0.8);
@@ -746,7 +804,7 @@ function buildChunk(cx, cz) {
     // red arrows that point toward the exit, and scrawled words
     const toExit = (ax, az) => [(exitCell.i + 0.5) * cs - ax, (exitCell.j + 0.5) * cs - az];
     for (const [kind, has] of [[0, wE], [1, wN]]) {
-      if (!has || LV === 3) continue;
+      if (!has || LV === 3 || crawlHole(kind, i, j)) continue;
       const r = chash(50 + kind, i, j);
       const dExit = Math.hypot(exitCell.i - i, exitCell.j - j);
       if (r < (LV === 2 ? 0.018 : LV === 1 ? 0.08 : 0.045) && dExit > 4) { // tighter mazes have more walls to paint on, so fewer chances each
@@ -783,7 +841,8 @@ function buildChunk(cx, cz) {
       }
     }
     // supplies on the floor
-    const hx = x0 + cs * (0.25 + chash(60, i, j) * 0.5), hz = z0 + cs * (0.25 + chash(61, i, j) * 0.5);
+    let hx = x0 + cs * (0.25 + chash(60, i, j) * 0.5), hz = z0 + cs * (0.25 + chash(61, i, j) * 0.5);
+    if (pit && hx > pit.x0 - 0.3 && hx < pit.x1 + 0.3 && hz > pit.z0 - 0.3 && hz < pit.z1 + 0.3) { hx = x0 + cs / 2; hz = z0 + cs / 2; }
     const key = `${LV}:${i}:${j}`;
     if (!pool && !nearStart(i, j) && !picked.has(key)) {
       const r = chash(62, i, j);
@@ -1796,12 +1855,17 @@ scene.add(hemi, ambient);
 function nearestLight(x, z) { let best = 1e9; for (const l of lightList) { if (l.off) continue; const d = Math.hypot(l.x - x, l.z - z); if (d < best) best = d; } return best; }
 const keys = new Set();
 let locked = false, mouseDX = 0, mouseDY = 0;
-function collide(px, pz, r) {
+function collide(px, pz, r, crawl = false) {
   const cs = L.cs, t = (LV === 2 ? 0.16 : 0.11) + r, [ci, cj] = cellOf(px, pz);
   const boxes = [];
   for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
-    if (edge(0, i, j)) boxes.push([(i + 1) * cs - t, j * cs - t, (i + 1) * cs + t, (j + 1) * cs + t]);
-    if (edge(1, i, j)) boxes.push([i * cs - t, (j + 1) * cs - t, (i + 1) * cs + t, (j + 1) * cs + t]);
+    const hw = HOLE_W / 2;
+    if (edge(0, i, j)) { const X = (i + 1) * cs, zm = (j + 0.5) * cs;
+      if (crawlHole(0, i, j)) { boxes.push([X - t, j * cs - t, X + t, zm - hw + r], [X - t, zm + hw - r, X + t, (j + 1) * cs + t]); if (!crawl) boxes.push([X - t, zm - hw, X + t, zm + hw]); }
+      else boxes.push([X - t, j * cs - t, X + t, (j + 1) * cs + t]); }
+    if (edge(1, i, j)) { const Z = (j + 1) * cs, xm = (i + 0.5) * cs;
+      if (crawlHole(1, i, j)) { boxes.push([i * cs - t, Z - t, xm - hw + r, Z + t], [xm + hw - r, Z - t, (i + 1) * cs + t, Z + t]); if (!crawl) boxes.push([xm - hw, Z - t, xm + hw, Z + t]); }
+      else boxes.push([i * cs - t, Z - t, (i + 1) * cs + t, Z + t]); }
     const pr = pillar(i, j); if (pr) { const mx = (i + 0.5) * cs, mz = (j + 0.5) * cs; boxes.push([mx - pr - r, mz - pr - r, mx + pr + r, mz + pr + r]); }
   }
   if (exitObj && LV === 1) { const ex = exitObj.position.x, ez = exitObj.position.z; boxes.push([ex - 1.5 - r, ez - 0.15 - r, ex + 1.5 + r, ez + 0.15 + r]); }
@@ -1813,6 +1877,32 @@ function collide(px, pz, r) {
   }
   return [px, pz];
 }
+let pitFade = 0;
+function sfxFall() { tone(300, 1.2, 'sine', 0.12, 40); burstNoise(1.3, 700, 0.3, 'lowpass', 1); }
+// falling down a pit: drop, black out, then wake up somewhere else on the same level with a shaken mind
+function fallStep(p, dt) {
+  const F = p.fall; F.t += dt; F.v += 9.8 * dt; F.y -= F.v * dt;
+  const pit = pitCell(Math.floor(p.x / L.cs), Math.floor(p.z / L.cs));
+  if (pit) { p.x = clamp(p.x, pit.x0 + 0.15, pit.x1 - 0.15); p.z = clamp(p.z, pit.z0 + 0.15, pit.z1 - 0.15); }
+  p.vx = p.vz = 0; p.pitch = lerp(p.pitch, -0.9, 1 - Math.exp(-2 * dt));
+  pitFade = clamp((F.t - 0.3) / 0.5, 0, 1);
+  if (myBody) myBody.visible = false;
+  camera.position.set(p.x, p.y + p.h + F.y, p.z); camera.rotation.set(p.pitch, p.yaw, Math.sin(F.t * 9) * 0.05, 'YXZ');
+  if (F.t < 1.3) return;
+  // wake up 7 to 14 rooms away, somewhere solid
+  const [ci, cj] = cellOf(p.x, p.z);
+  let dest = null;
+  for (let k = 0; k < 60 && !dest; k++) {
+    const a = chash(180 + k, ci, cj) * Math.PI * 2, d = 7 + chash(190 + k, ci, cj) * 7, i = ci + Math.round(Math.cos(a) * d), j = cj + Math.round(Math.sin(a) * d);
+    if (!pitCell(i, j) && !abyss(i, j) && !poolCell(i, j) && !nearExit(i, j) && !pillar(i, j)) dest = [i, j];
+  }
+  if (!dest) dest = [0, 0];
+  p.x = (dest[0] + 0.5) * L.cs; p.z = (dest[1] + 0.5) * L.cs; p.y = 0; p.fall = null; p.pitch = 0.2; p.jy = 0;
+  updateChunks(p.x, p.z, 12);
+  tone(70, 0.5, 'sine', 0.5, 30); burstNoise(0.4, 300, 0.5, 'lowpass', 1); camShake = Math.max(camShake, 0.8);
+  if (!DEV.on) { p.mind = Math.max(0, p.mind - 25); if (p.mind <= 0) { die('mind'); return; } }
+  toast('You fell through the floor... and woke up somewhere else.', 3.5);
+}
 function updatePlayer(dt) {
   const p = player;
   if (freeLook && !locked) { const ex = freeMX < 0.1 ? -(0.1 - freeMX) : freeMX > 0.9 ? freeMX - 0.9 : 0; mouseDX += ex * 9000 * dt; }
@@ -1820,7 +1910,9 @@ function updatePlayer(dt) {
   mouseDY+=(Number(keys.has('ArrowDown'))-Number(keys.has('ArrowUp')))*600*dt;
   p.yaw -= mouseDX * 0.0022 * save.sens; p.pitch = clamp(p.pitch - mouseDY * 0.0022 * save.sens, -1.45, 1.45); mouseDX = mouseDY = 0;
   const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
-  p.crouch = keys.has('ControlLeft') || keys.has('KeyC');
+  if (p.fall) { fallStep(p, dt); return; }
+  pitFade = Math.max(0, pitFade - dt * 0.9);
+  p.crouch = keys.has('ControlLeft') || keys.has('KeyC') || (!DEV.on && inHole(p.x, p.z)); // no standing up inside a crawl hole
   const inWater = !DEV.on && floorAt(p.x, p.z) < -0.5;
   const wantSprint = keys.has('ShiftLeft') && f > 0 && !p.crouch && p.stamina > 0;
   const mon = iAmMonster();
@@ -1833,7 +1925,8 @@ function updatePlayer(dt) {
     const fsp = keys.has('ShiftLeft') ? 40 : 14, up = (keys.has('Space') ? 1 : 0) - (keys.has('KeyC') || keys.has('ControlLeft') ? 1 : 0), cp = Math.cos(p.pitch), sp = Math.sin(p.pitch);
     p.vx = (fx * cp * f + rx * s) * fsp; p.vz = (fz * cp * f + rz * s) * fsp;
     p.x += p.vx * dt; p.z += p.vz * dt; p.y = clamp(p.y + ((sp * f + up) * fsp) * dt, -60, 60); p.crouch = false;
-  } else [p.x, p.z] = collide(p.x + p.vx * dt, p.z + p.vz * dt, 0.2);
+  } else [p.x, p.z] = collide(p.x + p.vx * dt, p.z + p.vz * dt, 0.2, !mon && p.crouch && p.h < 1.05);
+  if (!DEV.on && !mon && !p.jumping && state === 'play' && inPit(p.x, p.z, 0.12)) { p.fall = { t: 0, v: 0, y: 0 }; sfxFall(); camShake = Math.max(camShake, 0.4); }
   const moving = Math.hypot(p.vx, p.vz);
   // how far away you can be heard: running carries a long way, creeping hardly at all
   p.noise = DEV.on ? 0 : p.crouch ? (moving > 0.3 ? 2.5 : 1) : moving > 3.6 ? 28 : moving > 0.6 ? 10 : 2;
@@ -1866,7 +1959,7 @@ function updatePlayer(dt) {
   }
   // your own suit: drawn in third person; in first person it is invisible but still casts your shadow
   if (myBody) {
-    myBody.visible = !mon && !p.dead && !window.__camHold && (!software || third || p.pitch < -.42);
+    myBody.visible = !mon && !p.dead && !window.__camHold && third; // first person: no body
     if (myBody.visible) {
       setBodyMode(myBody, third ? 'third' : 'first');
       const back = third ? 0 : 0.11; // in first person, stand a little behind your eyes so looking down shows your chest and feet
@@ -2032,7 +2125,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   renderer.toneMappingExposure = LV === 3 ? 0.72 : LV === 0 ? 1.0 : 1.15; // the Poolrooms' white tile washed everything out
   Object.assign(player, { x: L.cs / 2, z: L.cs / 2, y: 0, vx: 0, vz: 0, yaw: Math.random() * 6.28, pitch: 0, stamina: 100, mind: keepInventory ? Math.max(player.mind, 70) : 100, light: false, dead: false });
   if (LV === 3) player.mind = Math.max(player.mind, 80);
-  Object.assign(player,{jumping:false,jy:0,jumpCd:0,h:.95,crouch:false});
+  Object.assign(player,{jumping:false,jy:0,jumpCd:0,h:.95,crouch:false,fall:null}); pitFade = 0;
   if(cp && !cp.retry) {
     for (const k of ['x','z','yaw','pitch','battery','mind','stamina']) if(Number.isFinite(cp[k]))player[k]=cp[k];
     player.y=floorAt(player.x,player.z);player.light=!!cp.light && player.battery>0;
@@ -2426,6 +2519,7 @@ function frame(now) {
   if (state === 'play' && levelTime < 1) { fade = 1 - levelTime; film.uniforms.fadeColor.value.set(0x000000); }
   if (state === 'play' && creature.active && creature.seen && creature.mesh && creature.mesh.userData.kind === 'hood') { const near = clamp(1 - Math.hypot(creature.x - player.x, creature.z - player.z) / 10, 0, 1); stat = Math.max(stat, near * 0.3); film.uniforms.grain.value += near * 0.12; film.uniforms.ab.value += near * 0.01; }
   if (save.calm) { film.uniforms.warp.value=0;film.uniforms.grain.value=.012;film.uniforms.ab.value=.001;stat=0; }
+  fade = Math.max(fade, pitFade);
   film.uniforms.fade.value = fade; film.uniforms.stat.value = stat;
   if (shadowsOn && (shadowSweepT -= dt) <= 0) { shadowSweepT = 1.5; shadowSweep(); }
   if(software)renderer.draw(scene,camera,player,save,LV,fade,stat,t,MAT);
@@ -2860,7 +2954,7 @@ function leaveOnline() {
   $$('reQuit').onclick = leaveOnline;
 }
 
-window.__bk = { renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
+window.__bk = { pitCell, crawlHole, inHole, collide, edge, get pitFade() { return pitFade; }, renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
 
 // stir the Poolrooms water: a wake behind you as you wade, a big splash when you drop in, and drips from the ceiling far above
 function stirWater(dt) {
