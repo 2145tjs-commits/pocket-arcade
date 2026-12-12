@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v10.6 (2026-12-12)
+- Chat box in the bottom-right corner of the home page: pick a name and talk to everyone else who's on Pocket Arcade. Links and swears are filtered; messages vanish when everyone leaves.
+
 v10.5 (2026-12-12)
 - Removed Neon Bay Nights (the old 2D Neon Bay). Neon Bay 3D stays.
 
