@@ -1,3 +1,36 @@
+// ---------- the lock screen (website only; the Chrome extension opens straight away) ----------
+// the code is kept only as a SHA-256 hash; once unlocked, the device remembers it
+(function lockScreen() {
+  const HASH = '41332273b0913dad65df2ba070dd6406dacff6636e0eccfa267e8d35a6ba6209', KEY = 'pa-unlocked';
+  const open = () => document.documentElement.classList.add('open');
+  const onSite = /^https?:$/.test(location.protocol);
+  let saved = null; try { saved = localStorage.getItem(KEY) || sessionStorage.getItem(KEY); } catch { /* storage off */ }
+  if (!onSite || saved === HASH) { open(); return; }
+  const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const show = () => {
+    const box = document.createElement('div'); box.id = 'lock';
+    box.innerHTML = `<form class="lockCard" autocomplete="off">
+      <div class="lockLogo"><span>POCKET</span><b>ARCADE</b></div>
+      <label for="lockCode">Enter the code to come in</label>
+      <input id="lockCode" type="password" inputmode="numeric" maxlength="12" autofocus>
+      <label class="lockKeep"><input type="checkbox" id="lockKeep" checked> Remember this device</label>
+      <button type="submit">Unlock</button>
+      <p class="lockMsg" id="lockMsg"></p>
+    </form>`;
+    document.body.appendChild(box);
+    const f = box.querySelector('form'), inp = box.querySelector('#lockCode'), msg = box.querySelector('#lockMsg');
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (await sha(inp.value.trim()) === HASH) {
+        try { (box.querySelector('#lockKeep').checked ? localStorage : sessionStorage).setItem(KEY, HASH); } catch { /* storage off */ }
+        box.classList.add('bye'); open(); setTimeout(() => box.remove(), 400);
+      } else { msg.textContent = 'Wrong code'; inp.value = ''; f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); inp.focus(); }
+    };
+    setTimeout(() => inp.focus(), 50);
+  };
+  if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
+})();
+
 // extension pages use chrome.runtime.getURL; on the website a plain relative path works
 const aurl = (p) => { try { return chrome.runtime.getURL(p); } catch { return p; } };
 // Pocket Arcade launcher: shared by the toolbar popup and the full-tab arcade page.
@@ -136,7 +169,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '8.7'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '8.8'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

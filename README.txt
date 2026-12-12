@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v8.8 (2026-12-11)
+- The website now opens on a Pocket Arcade sign-in screen that asks for a code. Each device remembers it after the first time. The Chrome extension opens straight away as before.
+
 v8.7 (2026-12-11)
 - Neon Bay 3D 4.2: you're a sharp-dressed boss now. Navy pinstripe suit, open burgundy silk shirt, gold chain and medallion, gold watch, pinky ring, gold aviators, slicked-back hair, mustache and two-tone shoes.
 
