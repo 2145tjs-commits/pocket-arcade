@@ -1,7 +1,7 @@
 POCKET ARCADE: credits
 
 Games (all made for this collection)
-  Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Backrooms, Odd One Out, Lucky Lane, Neon Bay Nights, Frostline.
+  Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Backrooms, Odd One Out, Lucky Lane, Frostline.
   Their code, characters, maps, textures, sounds and icons were created for these games.
 
 Car models used in Nitro Pitch
