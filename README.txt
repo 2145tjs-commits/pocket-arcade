@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v11.7 (2026-12-12)
+- New: Backrooms (Godot), a beta of Backrooms rebuilt in the Godot engine, next to the original; all five levels and monsters
+
 v11.6 (2026-12-12)
 - Emery's graphics upgrade merged: Graphics menu (F8) with Low to Cinematic presets in nine games, new Backrooms materials, lighting, reflections and room acoustics, Frostline snow and mountains, and new detail in the other games; Level 94, pits, crawl holes and the spider kept
 
