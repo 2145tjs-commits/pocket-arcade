@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v11.2 (2026-12-12)
+- Redline Rally 1.1: every car now faces the way it drives (some were going backwards)
+
 v11.1 (2026-12-12)
 - Backrooms 5.2: the Underlot's Skin Stealer is now solid black and its walk follows how fast it really moves (no more running on the spot)
 

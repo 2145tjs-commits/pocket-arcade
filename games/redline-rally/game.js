@@ -191,7 +191,7 @@ function paintGeometry(geo, paintHex) {
 function carMesh(id, paintHex) {
   const g = new THREE.Group();
   const m = new THREE.Mesh(paintGeometry(GEO[id], paintHex), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.25 }));
-  m.castShadow = true; m.receiveShadow = true; m.rotation.y = Math.PI; g.add(m); // the models' noses point down -z
+  m.castShadow = true; m.receiveShadow = true; g.add(m); // the models already face +z, the way the cars drive
   // a soft dark patch under the car so it sits on the road even outside the sun's shadow
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 5.2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false })); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.05; g.add(sh);
   return g;

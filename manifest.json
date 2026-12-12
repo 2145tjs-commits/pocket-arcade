@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Pocket Arcade v11.1",
-  "version": "11.1",
+  "name": "Pocket Arcade v11.2",
+  "version": "11.2",
   "description": "Ten games in one arcade, including Frostline, Stormfall, Neon Bay 3D, Nitro Pitch and Backrooms.",
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Pocket Arcade v11.1",
+    "default_title": "Pocket Arcade v11.2",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
