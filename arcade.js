@@ -11,9 +11,8 @@
   const norm = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
   // One question (refreshed weekly). Answering it opens the code box; the code itself is never given away.
   const PUZZLES = [
-    { q: "&ldquo;I can&rsquo;t do Nathan!&rdquo; Finish the kid&rsquo;s complaint: <b class=\"mono\">You&rsquo;re playing on a controller with one million trillion ___</b>", hint: "Fortnite. It&rsquo;s the thing controllers get that helps you hit your shots.", a: [{"h":"c448a7e0f9bdf4d4b5c12e752da646788d569c15c930c849958f3e3b59a1b2a0"},{"h":"c448a7e0f9bdf4d4b5c12e752da646788d569c15c930c849958f3e3b59a1b2a0"},{"h":"a83b3e543ccd9eab8e681bcadd8354afa6ad4fe4d28c795eb1a49002e5d8f559"},{"h":"ac065e43db854ad28f614f51b322e428ec4e96541e1870663a305353e29a6d91"},{"h":"c448a7e0f9bdf4d4b5c12e752da646788d569c15c930c849958f3e3b59a1b2a0"},{"h":"b537b9f0d02a5c5571ce1a138773550e9f46039b7be5be7ba62cb4ae2a26cd7a"}] },
+    { q: "&ldquo;I can&rsquo;t do Nathan!&rdquo; Finish the kid&rsquo;s complaint: <b class=\"mono\">You&rsquo;re playing on a controller with one million trillion ___</b>", a: [{"h":"c448a7e0f9bdf4d4b5c12e752da646788d569c15c930c849958f3e3b59a1b2a0"},{"h":"c448a7e0f9bdf4d4b5c12e752da646788d569c15c930c849958f3e3b59a1b2a0"},{"h":"a83b3e543ccd9eab8e681bcadd8354afa6ad4fe4d28c795eb1a49002e5d8f559"},{"h":"ac065e43db854ad28f614f51b322e428ec4e96541e1870663a305353e29a6d91"},{"h":"c448a7e0f9bdf4d4b5c12e752da646788d569c15c930c849958f3e3b59a1b2a0"},{"h":"b537b9f0d02a5c5571ce1a138773550e9f46039b7be5be7ba62cb4ae2a26cd7a"}] },
   ];
-  const HINT_AFTER = 3;
   let box, term, mode = 'down', rain = null, busy = false, solvedCount = 0;
   let solved = false;
 
@@ -74,16 +73,15 @@
   const showPuzzles = () => {
     enterHack(); mode = 'puzzles';
     term.innerHTML = `<div class="bar"><span>root@pocket-arcade:~/cipher</span><span class="dots"><i></i><i></i><i></i></span></div>
-      <div class="body"><p class="ln" id="l1"></p><p class="ln dim">only real ones know this · answer it to reach the code box · hint unlocks after ${HINT_AFTER} fails</p>
+      <div class="body"><p class="ln" id="l1"></p><p class="ln dim">only real ones know this · answer it to reach the code box · no hints</p>
       <ol class="pzList">${PUZZLES.map((p, i) => `<li class="pzCard${solved ? ' done' : ''}" data-i="${i}" style="animation-delay:${0.15 + i * 0.12}s"><div class="pzNum">0${i + 1}</div><div class="pzBody"><p class="pzQ">${p.q}</p>
-        <form class="pzRow" autocomplete="off"><span class="pr">&gt;</span><input type="text" maxlength="24" spellcheck="false" placeholder="answer" ${solved ? 'disabled' : ''}><button>RUN</button><button type="button" class="pzHintBtn">HINT</button></form>
-        <p class="pzHint" hidden>${p.hint}</p><p class="pzBad"></p></div><div class="pzDigit">${solved ? '&#10003;' : ''}</div></li>`).join('')}</ol>
+        <form class="pzRow" autocomplete="off"><span class="pr">&gt;</span><input type="text" maxlength="24" spellcheck="false" placeholder="answer" ${solved ? 'disabled' : ''}><button>RUN</button></form>
+        <p class="pzBad"></p></div><div class="pzDigit">${solved ? '&#10003;' : ''}</div></li>`).join('')}</ol>
       <p class="foot dim">[O] code box &nbsp; [Esc] exit</p></div>`;
     typeOut(term.querySelector('#l1'), 'VIBE CHECK... 1 QUESTION DETECTED');
     term.querySelectorAll('.pzCard').forEach((card) => {
-      const i = +card.dataset.i, f = card.querySelector('form'), inp = card.querySelector('input'), bad = card.querySelector('.pzBad'), hb = card.querySelector('.pzHintBtn');
-      let tries = 0; hb.disabled = true; hb.textContent = `HINT [${HINT_AFTER}]`;
-      hb.onclick = () => { card.querySelector('.pzHint').hidden = false; };
+      const i = +card.dataset.i, f = card.querySelector('form'), inp = card.querySelector('input'), bad = card.querySelector(".pzBad");
+      let tries = 0;
       f.onsubmit = async (e) => {
         e.preventDefault();
         const v = norm(inp.value);
@@ -96,7 +94,6 @@
           setTimeout(() => { glitch(); setTimeout(showCode, 260); }, 1100);
         } else {
           tries++; bad.textContent = `ERR: invalid key (${tries})`;
-          if (tries >= HINT_AFTER) { hb.disabled = false; hb.textContent = 'HINT'; } else hb.textContent = `HINT [${HINT_AFTER - tries}]`;
           redFlash(); card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
         }
       };
