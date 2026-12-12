@@ -45,7 +45,7 @@ export const GradeShader = {
 };
 // one look per level
 const GRADES = [
-  { lift: [0.012, 0.012, 0.0], gamma: [1.0, 1.0, 0.96], gain: [1.02, 1.0, 0.94], shadowTint: [-0.004, 0.006, -0.01], highTint: [0.015, 0.01, -0.02], sat: 0.92, contrast: 1.08 }, // Level 0: sickly, warm yellow
+  { lift: [0.012, 0.012, 0.0], gamma: [0.99, 0.97, 0.94], gain: [1.035, 1.0, 0.92], shadowTint: [-0.004, 0.006, -0.01], highTint: [0.015, 0.01, -0.02], sat: 0.97, contrast: 1.105 }, // Level 0: sickly, warm yellow
   { lift: [0.0, 0.008, 0.014], gamma: [0.98, 1.0, 1.03], gain: [0.96, 1.0, 1.04], shadowTint: [-0.008, 0.004, 0.014], highTint: [0.0, 0.004, 0.01], sat: 0.82, contrast: 1.12 }, // Level 1: cold concrete
   { lift: [0.01, 0.004, 0.0], gamma: [1.02, 0.98, 0.94], gain: [1.05, 0.98, 0.9], shadowTint: [-0.01, 0.0, 0.012], highTint: [0.02, 0.008, -0.015], sat: 1.0, contrast: 1.14 }, // Level 2: rust with teal shadows
   { lift: [0.004, 0.012, 0.016], gamma: [1.0, 1.0, 1.02], gain: [0.98, 1.0, 1.02], shadowTint: [-0.006, 0.006, 0.012], highTint: [0.0, 0.006, 0.01], sat: 1.04, contrast: 1.06 }, // Level 3: clean chlorine blue
@@ -88,20 +88,20 @@ export function createDust(scene, count = 700, box = 16) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
   const m = new THREE.ShaderMaterial({
-    uniforms: { cam: { value: new THREE.Vector3() }, time: { value: 0 }, box: { value: box }, color: { value: new THREE.Color(0xfff1c8) }, amount: { value: 0.5 }, px: { value: 1 }, ceil: { value: 3 }, floorY: { value: 0 } },
-    vertexShader: `attribute float seed; uniform vec3 cam; uniform float time, box, px, ceil, floorY; varying float vA;
+    uniforms: { cam: { value: new THREE.Vector3() }, time: { value: 0 }, box: { value: box }, color: { value: new THREE.Color(0xfff1c8) }, amount: { value: 0.5 }, px: { value: 1 }, roomHeight: { value: 3 }, floorY: { value: 0 } },
+    vertexShader: `attribute float seed; uniform vec3 cam; uniform float time, box, px, roomHeight, floorY; varying float vA;
       void main(){
         vec3 p = position + vec3(sin(time * 0.13 + seed * 40.0), sin(time * 0.07 + seed * 17.0) - time * 0.03, cos(time * 0.11 + seed * 23.0)) * 0.6;
         p = cam + mod(p - cam + box * 0.5, box) - box * 0.5;                // the box of dust follows you around
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         float d = -mv.z;
         vA = smoothstep(0.25, 1.2, d) * (1.0 - smoothstep(box * 0.25, box * 0.5, d)) * (0.5 + 0.5 * sin(time * (0.6 + seed) + seed * 50.0));
-        vA *= step(floorY, p.y) * step(p.y, ceil);                         // only in the room, not inside the floor or ceiling
+        vA *= step(floorY, p.y) * step(p.y, roomHeight);                         // only in the room, not inside the floor or ceiling
         gl_PointSize = px * (2.0 + seed * 3.0) * 6.0 / max(d, 0.3);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `uniform vec3 color; uniform float amount; varying float vA;
-      void main(){ vec2 c = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.0, length(c)); gl_FragColor = vec4(color * a * vA * amount, 1.0); }`,
+      void main(){ vec2 c = gl_PointCoord - 0.5; float a = (1.0 - smoothstep(0.0, 0.5, length(c))); gl_FragColor = vec4(color * a * vA * amount, 1.0); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false,
   });
   const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 5; scene.add(pts);

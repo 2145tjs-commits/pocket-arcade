@@ -5,7 +5,7 @@ Install
 2. Open chrome://extensions (or edge://extensions) and turn on Developer mode.
 3. If you installed any of these games as separate extensions before, you can remove them.
 4. Click "Load unpacked" and pick the pocket-arcade folder.
-5. Click the arcade icon in your toolbar, pick a game, and it opens in its own tab.
+5. Click the arcade icon in your toolbar, pick a game, and choose Open in tab for a full-size view.
 
 Saves
 Each game keeps its own saves. Saves from the old separate extensions don't carry over,
@@ -13,8 +13,18 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
-v10.1
-- Restored Frostline alongside the latest Backrooms build.
+v9.9 (2026-12-11)
+- Backrooms 4.8 adds a VHS title screen, level introductions, new surfaces, lighting details and ambient sound.
+- Continue restores the layout, supplies, position, flashlight and mind for new solo checkpoints. Older saves start at their saved level. Creature encounters reset when reloading. Online rounds are separate from solo saves.
+- Press Esc or P to pause solo play. Arrow keys can turn the camera. Mobile players can use Notes and Swap.
+- Options include brightness, reduced flicker, a compact HUD and a frame counter. If WebGL 2 is unavailable, Backrooms uses a simpler software renderer. Low quality reduces its workload.
+- Launch the game through the extension or a static web server. Browser security limits module loading from file URLs.
+
+v9.8 (2026-12-11)
+- Frostline joins Pocket Arcade as game 10. Defend Outpost 07 against five waves of drones and destroy the carrier.
+- Select Frostline in the launcher or open games/frostline/game.html after extracting the entire ZIP. Use a current browser with hardware acceleration for the highest frame rates. A software renderer is also included. No network connection is needed to play Frostline.
+- Move with WASD, look with the mouse, fire with left click and focus with right click. Shift sprints, Space jumps, C crouches, R reloads, and 1 / 2 or Q changes weapons. Esc or P pauses. Arrow keys and F also work if mouse capture is unavailable. Touch controls appear on phones and tablets.
+- Graphics start on Ultra. Balanced and Performance lower resolution for slower devices. Difficulty, sound and mouse sensitivity are adjustable. Best scores are saved on this device for each difficulty.
 
 v9.7 (2026-12-11)
 - Hacker-terminal lock: matrix rain, CRT and glitch transitions. G = puzzles, O = code box, Esc = back to 'Site down'. ACCESS GRANTED sequence into the arcade.

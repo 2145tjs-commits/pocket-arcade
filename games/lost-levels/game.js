@@ -10,24 +10,32 @@ import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { SMAAPass } from './vendor/postprocessing/SMAAPass.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { createWater } from './water.js';
-import { GradeShader, setGrade, beamGeometry, beamMaterial, flashlightCookie, AOShader } from './fx.js';
+import { GradeShader, createDust, setGrade, beamGeometry, beamMaterial, flashlightCookie, AOShader } from './fx.js';
 // Level 1's monster: a loaded model, all black
 import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
-const monstrGeo = await new GLTFLoader().loadAsync('models/monstr_black.glb').then((gl) => gl.scene).catch((e) => { console.warn('monster model failed to load', e); return null; }); // the rigged scene
+import { createCanvasRenderer } from './fallback.js';
+const loadingStatus=document.getElementById('status');
+const assets=['monstr_black.glb', 'hazmat.glb', 'skinstealer.glb', 'almond_water.glb', 'flashlight.glb', 'bloop.glb', 'anim_idle.glb', 'anim_walk.glb', 'anim_run.glb', 'anim_cidle.glb', 'anim_cwalk.glb', 'anim_jump.glb'];
+let loaded=0;
+const files = new Map(assets.map(name=>[name,new GLTFLoader().loadAsync('models/'+name).catch(err=>{
+  console.warn('Skipping unavailable model',name,err);return null;
+}).finally(()=>{loadingStatus.textContent='Loading footage   '+ Math.round(++loaded*100/assets.length)+'%';})]));
+const model = (name)=>files.get(name).then(g=>g?.scene||null);
+const monstrGeo = await model('monstr_black.glb'); // the rigged scene
 // Level 3's swimmer: Emery's Bloop model (rigged; bent in code to swim)
 import { buildHazmat, poseHazmat, handPos, setSuitAmbient, setBodyMode, makeArmOnly, poseArm, shoulderPos, setSuitClips, getSuitClips } from './hazmat.js';
 import { retargetClips, buildSkinStealer, poseSkinStealer } from './skinstealer.js';
-const hazmatScene = await new GLTFLoader().loadAsync('models/hazmat.glb').then((gl) => gl.scene).catch((err) => { console.warn('hazmat model failed to load', err); return null; }); // the player model
+const hazmatScene = await model('hazmat.glb'); // the player model
 { // Mixamo animations for the suit
-  const ld = (f) => new GLTFLoader().loadAsync('models/' + f).then((g) => ({ clip: g.animations[0], scene: g.scene })).catch(() => null);
+  const ld = (f) => files.get(f).then(g => g && ({clip:g.animations[0],scene:g.scene}));
   const [idle, walk, run, cidle, cwalk, jump] = await Promise.all([ld('anim_idle.glb'), ld('anim_walk.glb'), ld('anim_run.glb'), ld('anim_cidle.glb'), ld('anim_cwalk.glb'), ld('anim_jump.glb')]);
   if (hazmatScene) setSuitClips({ idle, walk, run, cidle, cwalk, jump }, hazmatScene);
 }
 // the Level 1 monster: the Skin Stealer, with the Mixamo moves copied onto its skeleton
-const skinScene = await new GLTFLoader().loadAsync('models/skinstealer.glb').then((gl) => gl.scene).catch(() => null);
+const skinScene = await model('skinstealer.glb');
 let skinClips = null;
 if (skinScene && hazmatScene && getSuitClips()) { const c = getSuitClips(); skinClips = retargetClips(skinScene, hazmatScene, { idle: c.idle, walk: c.walk, run: c.run, cidle: c.cidle }); }
-const bottleScene = await new GLTFLoader().loadAsync('models/almond_water.glb').then((gl) => gl.scene).catch(() => null);
+const bottleScene = await model('almond_water.glb');
 // our own label for the almond water bottle: white with a teal band, plain lettering and a drawn almond
 const bottleTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 1024; const g = c.getContext('2d');
@@ -42,8 +50,8 @@ const bottleTex = (() => {
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t;
 })();
-const flashScene = await new GLTFLoader().loadAsync('models/flashlight.glb').then((gl) => gl.scene).catch((err) => { console.warn('flashlight model failed to load', err); return null; });
-const bloopScene = await new GLTFLoader().loadAsync('models/bloop.glb').then((gl) => gl.scene).catch((err) => { console.warn('Bloop model failed to load', err); return null; });
+const flashScene = await model('flashlight.glb');
+const bloopScene = await model('bloop.glb');
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -52,15 +60,42 @@ const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
 /* ================= settings and save ================= */
 const SAVE_KEY = 'lost-levels-1';
-const save = { level: -1, notes: [], water: 0, batteries: 0, elapsed: 0, best: 0, sens: 1, fov: 75, quality: 1, camcorder: false, bob: true, volume: 0.8 };
+const save = { level: -1, notes: [], water: 0, batteries: 0, elapsed: 0, best: 0, sens: 1, fov: 75, quality: 1, camcorder: false, bob: true, volume: 0.8, brightness:1, calm:matchMedia("(prefers-reduced-motion:reduce)").matches, minimal:false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
-const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* blocked */ } };
+// Only solo play may advance the local run. Old saves without a checkpoint still load by level.
+let networkSession = false;
+function persist(capture = state === 'play') {
+  if (networkSession || online()) return;
+  if (capture && !DEV.on && save.level === LV && player.mind > 0) {
+    const { x,z,yaw,pitch,mind,battery,light,stamina } = player;
+    save.checkpoint = {level:LV,seed,exit:[exitCell.i,exitCell.j],picked:[...picked],
+      x,z,yaw,pitch,mind,battery,light,stamina,levelTime};
+  }
+  try {localStorage.setItem(SAVE_KEY, JSON.stringify(save));}
+  catch {if (state==='play') toast('Saving unavailable in this browser');}
+}
 
 /* ================= renderer and post effects ================= */
 const canvas = $('view'), hud = $('hud'), hctx = hud.getContext('2d');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const context = canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance'});
+const software = !context;
+const renderer = software ? createCanvasRenderer(canvas) : new THREE.WebGLRenderer({ canvas,context,antialias:false,powerPreference:'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2;
 const scene = new THREE.Scene();
+const dust=software ? null : createDust(scene,620,12);
+function updateDust(time){
+  if(!dust)return;
+  dust.points.visible=save.quality>0 && LV!==3 && state==='play';
+  if(!dust.points.visible)return;
+  const u=dust.material.uniforms;
+  u.cam.value.copy(camera.position);
+  u.time.value=time;
+  u.color.value.set(L.light);
+  u.amount.value=(player.light ? .115 : .038)*(LV===0?1:.8);
+  u.px.value=renderer.getPixelRatio()*.44;
+  u.roomHeight.value=L.wh;
+}
+
 // Level 3's water: ripples on the surface and MLS-MPM splashes (water.js). Waves pass under the walkways but not through the columns.
 const water = createWater(scene, {
   quality: () => save.quality,
@@ -111,9 +146,9 @@ const FilmShader = {
     }`,
 };
 const film = new ShaderPass(FilmShader); composer.addPass(film);
+const smaa = new SMAAPass(); smaa.enabled = false; composer.addPass(smaa); // Ultra: SMAA anti-aliasing (three.js, open source) // edge smoothing, sharpening and each level's color grade
 composer.addPass(new OutputPass());
 const grade = new ShaderPass(GradeShader); composer.addPass(grade);
-const smaa = new SMAAPass(); smaa.enabled = false; composer.addPass(smaa); // Ultra: SMAA anti-aliasing (three.js, open source) // edge smoothing, sharpening and each level's color grade
 renderer.shadowMap.type = THREE.PCFShadowMap;
 let shadowsOn = false, lampShadows = false;
 function setShadows(on) { // only the flashlight casts real-time shadows (High), everything else is baked into the level
@@ -133,13 +168,14 @@ function shadowSweep() { // monsters and props join the shadow pass as they appe
 function applyQuality() {
   const q = save.quality; // 0 low, 1 medium, 2 high
   renderer.setPixelRatio(q === 0 ? 0.7 : q === 1 ? 1 : q === 2 ? Math.min(devicePixelRatio, 1.6) : Math.min(devicePixelRatio, 2));
+  composer.setPixelRatio(renderer.getPixelRatio());
   bloom.enabled = q > 0;
   grade.uniforms.aa.value = q > 0 && q < 3 ? 1 : 0; grade.uniforms.sharp.value = q === 0 ? 0.35 : q === 1 ? 0.22 : q === 2 ? 0.15 : 0.1;
   smaa.enabled = q >= 3;
   flashlight.shadow.mapSize.set(q >= 3 ? 2048 : 1024, q >= 3 ? 2048 : 1024); if (flashlight.shadow.map) { flashlight.shadow.map.dispose(); flashlight.shadow.map = null; }
   for (const pl of lightPool) { const sz = q >= 3 ? 1024 : 512; if (pl.shadow.mapSize.x !== sz) { pl.shadow.mapSize.set(sz, sz); if (pl.shadow.map) { pl.shadow.map.dispose(); pl.shadow.map = null; } } }
   aoPass.uniforms.bounce.value = q >= 3 ? 1.3 : 1.1;
-  setShadows(q >= 1); lampShadows = q >= 1;
+  setShadows(!software && q >= 1); lampShadows = !software && q >= 1;
   aoPass.enabled = q >= 1; aoPass.material.defines.LOW = q === 1 ? 1 : 0; aoPass.material.defines.ULTRA = q >= 3 ? 1 : 0; aoPass.material.needsUpdate = true;
   resize();
 }
@@ -147,7 +183,7 @@ function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); composer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
-  hud.width = w; hud.height = h;
+  const dpi=Math.min(devicePixelRatio,2); hud.width=w*dpi; hud.height=h*dpi; hctx.setTransform(dpi,0,0,dpi,0,0);
   const pr = renderer.getPixelRatio(); grade.uniforms.texel.value.set(1 / (w * pr), 1 / (h * pr));
 }
 addEventListener('resize', resize);
@@ -211,20 +247,22 @@ function buildTextures() {
       const lx = cx - 78, ly = (y + 40) % 256;
       for (const off of [0, 26]) ink = Math.max(ink, band(ly - off - Math.abs(lx) * 0.95 - 40, 0, 15) * band(Math.abs(lx), -9, 30));
     }
-    const k = 0.9 + n * 0.14;
-    return [(214 - 30 * ink) * k, (204 - 30 * ink) * k, (112 - 22 * ink) * k, 0.5 + ink * 0.14 + n * 0.08];
+    const seam = cx < 2 ? 0.87 : 1;
+    const k = (0.885 + n*0.16 + (ihash(x,y,37)-.5)*.084 + .023*Math.cos(x*Math.PI)) * seam;
+    return [(224 - 32 * ink) * k, (199 - 34 * ink) * k, (102 - 24 * ink) * k, 0.5 + ink * 0.14 + n * 0.08];
   });
   stains(p.color, 7, 'rgba(110,80,30,A)', 0.04, 0.16, 11, 0.25);
   TX.wallpaper = tex(p.color); TX.wallpaperN = tex(normalMap(p.height, 1.6), false);
   p = pixels(512, (x, y) => {
     const fiber = ihash(x, y, 5), n = fbm(x / 48, y / 48, 9, 10.67), damp = fbm(x / 160, y / 160, 21, 3.2);
-    const k = 0.78 + fiber * 0.22 + n * 0.12 - smooth((damp - 0.55) * 4) * 0.25;
-    return [142 * k, 122 * k, 64 * k, fiber * 0.6 + n * 0.4];
+    const k = 0.70 + fiber * 0.30 + n * 0.18 + Math.sin(y*2.094)*.039 - smooth((damp - 0.55) * 4) * 0.25;
+    return [159 * k, 133 * k, 75 * k, fiber * 0.6 + n * 0.4];
   });
+  stains(p.color, 13, 'rgba(74,55,18,A)', 0.025, 0.11, 67, 0.42);
   TX.carpet = tex(p.color); TX.carpetN = tex(normalMap(p.height, 3), false);
   p = pixels(512, (x, y) => {
     const gx = x % 256, gy = y % 256, groove = gx < 4 || gy < 4 ? 1 : 0, pore = ihash(x, y, 8) > 0.985 ? 1 : 0, n = fbm(x / 32, y / 32, 4, 16);
-    const k = 0.9 + n * 0.08 - groove * 0.3 - pore * 0.12;
+    const k = 0.9 + n * 0.08 - groove * 0.42 - pore * 0.2 - .06*ihash(x>>8,y>>8,188);
     return [222 * k, 216 * k, 192 * k, 0.7 - groove * 0.6 - pore * 0.3];
   });
   stains(p.color, 4, 'rgba(140,105,45,A)', 0.05, 0.12, 31);
@@ -233,7 +271,7 @@ function buildTextures() {
   p = pixels(512, (x, y) => {
     const n = fbm(x / 40, y / 40, 41, 12.8, 5), speck = ihash(x, y, 42) > 0.97 ? -0.1 : 0;
     const crack = Math.abs(fbm(x / 90, y / 90, 43, 5.69) - 0.5) < 0.006 ? -0.25 : 0;
-    const k = 0.7 + n * 0.35 + speck + crack;
+    const k = 0.74 + n * 0.35 + speck + crack;
     return [128 * k, 130 * k, 132 * k, n + crack];
   });
   stains(p.color, 6, 'rgba(40,35,30,A)', 0.05, 0.2, 44, 0.3);
@@ -441,6 +479,7 @@ function darkFog(hall) { return _df.set(L.fog).multiplyScalar(hall ? 0.16 : LV =
 function darkZone(i, j) { return Math.hypot(i, j) > 3 && cnoise(i * 0.065 + 40, j * 0.065 - 17, 77) > L.darkT; }
 function lightIn(i, j) {
   if (darkZone(i, j)) return null;
+  if (LV!==3 && i===0 && j===0) return {off:false,flicker:false};
   if (LV === 0) return chash(31, i, j) < 0.8 ? { off: chash(32, i, j) < 0.04, flicker: chash(33, i, j) < 0.07 } : null;
   if (LV === 1) return ((i & 1) || (j & 1)) && chash(31, i, j) < 0.55 ? { off: chash(32, i, j) < 0.1, flicker: chash(33, i, j) < 0.12 } : null;
   if (LV === 2) return chash(31, i, j) < 0.3 ? { off: chash(32, i, j) < 0.08, flicker: chash(33, i, j) < 0.25 } : null;
@@ -562,7 +601,7 @@ function lightsForBake(i, j) {
   const cs = L.cs, P = L.bake, cx = (i + 0.5) * cs, cz = (j + 0.5) * cs;
   if (abyss(i, j)) return mod(i, 3) === 0 && mod(j, 3) === 0 ? [{ x: cx, y: HIGH - 0.3, z: cz, I: 1.1, R: 32, r0: 11, noLos: true, col: P.col }] : [];
   const li = lightIn(i, j); if (!li || li.off) return [];
-  const v = 0.55 + 0.9 * chash(37, i, j), warm = (chash(38, i, j) - 0.5) * 0.16;
+  const v = (LV===0 ? 0.39 : 0.55) + (LV===0 ? 1.1 : 0.9) * chash(37, i, j), warm = (chash(38, i, j) - 0.5) * 0.16;
   const lamp = { x: cx, y: (LV === 1 ? L.wh - 0.45 : L.wh - 0.05), z: cz, I: P.I * v * (li.flicker ? 0.6 : 1), R: P.R, r0: P.r0, col: [P.col[0] * (1 + warm), P.col[1], P.col[2] * (1 - warm)] };
   const fa = BOUNCE[LV].floor, bounce = { x: cx, y: 0.04, z: cz, I: lamp.I * BOUNCE[LV].k, R: P.R * 0.8, r0: P.r0 * 1.6, col: [lamp.col[0] * fa[0], lamp.col[1] * fa[1], lamp.col[2] * fa[2]], bounce: true };
   return [lamp, bounce];
@@ -626,10 +665,10 @@ function buildChunk(cx, cz) {
     const x0 = i * cs, z0 = j * cs, x1 = x0 + cs, z1 = z0 + cs, pool = poolCell(i, j), fy = pool ? -0.9 : 0;
     // floor with darker edges where walls meet it
     const wE = edge(0, i, j), wW = edge(0, i - 1, j), wN = edge(1, i, j), wS = edge(1, i, j - 1);
-    const xs = [x0, x0 + 0.4, x1 - 0.4, x1], zs = [z0, z0 + 0.4, z1 - 0.4, z1];
-    const shade = (a, c) => { let s = 1; if (a === 0 && wW) s = 0.6; if (a === 3 && wE) s = 0.6; if (c === 0 && wS) s = Math.min(s, 0.6); if (c === 3 && wN) s = Math.min(s, 0.6); return s; };
+    const xs = [x0, x0 + 0.4, (x0+x1)/2, x1 - 0.4, x1], zs = [z0, z0 + 0.4, (z0+z1)/2, z1 - 0.4, z1];
+    const shade = (a, c) => { let s = 1; if (a === 0 && wW) s = 0.6; if (a === 4 && wE) s = 0.6; if (c === 0 && wS) s = Math.min(s, 0.6); if (c === 4 && wN) s = Math.min(s, 0.6); return s; };
     const fts = LV === 0 ? 2.2 : LV === 2 ? 1 : ts;
-    for (let a = 0; a < 3; a++) for (let c = 0; c < 3; c++) {
+    for (let a = 0; a < 4; a++) for (let c = 0; c < 4; c++) {
       const xa = xs[a], xb = xs[a + 1], za = zs[c], zb = zs[c + 1];
       B.floor.quad([xa, fy, zb], [xb, fy, zb], [xb, fy, za], [xa, fy, za], [0, 1, 0], [[xa / fts, zb / fts], [xb / fts, zb / fts], [xb / fts, za / fts], [xa / fts, za / fts]], [shade(a, c + 1), shade(a + 1, c + 1), shade(a + 1, c), shade(a, c)], [x0 + cs / 2, z0 + cs / 2]);
       const cts = LV === 0 ? 1.2 : ts;
@@ -667,10 +706,24 @@ function buildChunk(cx, cz) {
     }
     const pr = pillar(i, j);
     if (pr) { const mx = x0 + cs / 2, mz = z0 + cs / 2; wallBox(B.wall, mx - pr, mz - pr, mx + pr, mz + pr, fy, wh, ts); if (LV === 1) trimBox(B.trim, mx - pr - 0.01, mz - pr - 0.01, mx + pr + 0.01, mz + pr + 0.01, 0.9); }
+    // Flush metal HVAC registers and lamp bezels sit just beneath the suspended ceiling.
+    if (LV===0 && chash(120,i,j)<.22) {
+      const x=x0+.9,z=z0+.9;
+      const strip=(a,b,c,d,y,k)=> B.pipe.quad([a,y,c],[b,y,c],[b,y,d],[a,y,d],[0,-1,0],
+        [[0,0],[1,0],[1,1],[0,1]],[k,k,k,k]);
+      strip(x-.3,x+.3,z-.3,z+.3,wh-.009,1.5);
+      strip(x-.27,x+.27,z-.27,z+.27,wh-.012,.04);
+      for(let l=0;l<11;l++)strip(x-.25,x+.25,z-.25+l*.047,z-.233+l*.047,wh-.019,.9);
+    }
     // ceiling lights
     const li = lightIn(i, j);
     if (li) {
       const mx = x0 + cs / 2, mz = z0 + cs / 2, hw = LV === 1 ? 1.1 : LV === 2 ? 0.12 : 0.6, hd = LV === 1 ? 0.12 : LV === 2 ? 0.12 : 0.3, ly = LV === 1 ? wh - 0.45 : wh - 0.015;
+      if(LV===0) {
+        const a=hw+.035,b=hd+.035,y=ly+.005;
+        B.pipe.quad([mx-a,y,mz-b],[mx+a,y,mz-b],[mx+a,y,mz+b],[mx-a,y,mz+b],[0,-1,0],
+          [[0,0],[1,0],[1,1],[0,1]],[.28,.28,.28,.28]);
+      }
       const start = B.light.c.length;
       const k = li.off ? 0.05 : 1;
       B.light.quad([mx - hw, ly, mz - hd], [mx + hw, ly, mz - hd], [mx + hw, ly, mz + hd], [mx - hw, ly, mz + hd], [0, -1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], [k, k, k, k]);
@@ -745,8 +798,8 @@ function buildChunk(cx, cz) {
   });
   const baker = makeBaker(i0, j0);
   for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow']) if (B[k].p.length) B[k].bake(baker);
-  const add = (b, m, cast) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = !!cast; mesh.userData.floorLike = !cast; grp.add(mesh); return mesh; } return null; };
-  add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]); add(B.wall, MAT[L.wall], true);
+  const add = (b, m, cast) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = !!cast; mesh.userData.floorLike = !cast; mesh.userData.staticRoom = true; grp.add(mesh); return mesh; } return null; };
+  add(B.wall, MAT[L.wall], true); add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]);
   add(B.trim, MAT.trim, true);
   add(B.pipe, MAT.pipe, true); add(B.arrow, MAT.arrow); add(B.water, MAT.water); add(B.deep, MAT.deep);
   const lightMesh = add(B.light, MAT.light);
@@ -756,7 +809,7 @@ function buildChunk(cx, cz) {
   worldGroup.add(grp);
   for (const l of lights) {
     l.mesh = lightMesh;
-    if (save.quality > 0) { // a soft beam of light under each lamp
+    if (!software) { // a soft beam of light under each lamp
       const bm = beamMaterial(L.light, BEAM[LV].s), bd = BEAM[LV];
       const beam = new THREE.Mesh(beamGeometry(bd.rt, bd.rb, bd.h, bd.flat), bm); beam.position.set(l.x, l.y + 0.08, l.z); beam.renderOrder = 4; beam.userData.noShadow = true;
       bm.uniforms.level.value = l.level; bm.uniforms.fogDist.value = Math.min(45, 1.6 / L.fogD); l.beam = beam; grp.add(beam);
@@ -764,12 +817,19 @@ function buildChunk(cx, cz) {
   }
   return { grp, lights, items };
 }
-function disposeChunk(c) { worldGroup.remove(c.grp); c.grp.traverse((o) => { if (o.geometry && o !== exitObj) o.geometry.dispose(); if (o.material && o.material.map === undefined && o.material.dispose) { /* shared */ } }); }
+function disposeChunk(c) {
+  worldGroup.remove(c.grp);
+  if(exitObj && exitObj.parent===c.grp)exitObj=null;
+  for(const l of c.lights)l.beam?.material.dispose();
+  for(const obj of c.grp.children){
+    if(obj.userData.staticRoom || obj.material && MAT.words.includes(obj.material))obj.geometry?.dispose();
+  }
+}
 function updateChunks(px, pz, budget = 2) {
-  const size = N * L.cs, R = Math.max(2, Math.ceil(52 / size)), ccx = Math.floor(px / size), ccz = Math.floor(pz / size);
+  const size = N * L.cs, R = software && LV!==3 ? 1 : Math.max(2, Math.ceil(52 / size)), ccx = Math.floor(px / size), ccz = Math.floor(pz / size);
   const want = new Set();
   const order = [];
-  for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) { const k = `${ccx + dx},${ccz + dz}`; want.add(k); if (!chunks.has(k)) order.push([dx * dx + dz * dz, ccx + dx, ccz + dz, k]); }
+  for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) { const k = `${ccx + dx},${ccz + dz}`; want.add(k); if (!chunks.has(k)) order.push([(ccx+dx+.5-px/size)**2+(ccz+dz+.5-pz/size)**2, ccx + dx, ccz + dz, k]); }
   order.sort((a, b) => a[0] - b[0]);
   for (const [, x, z, k] of order.slice(0, budget)) chunks.set(k, buildChunk(x, z));
   for (const [k, c] of chunks) if (!want.has(k)) { disposeChunk(c); chunks.delete(k); }
@@ -1756,6 +1816,8 @@ function collide(px, pz, r) {
 function updatePlayer(dt) {
   const p = player;
   if (freeLook && !locked) { const ex = freeMX < 0.1 ? -(0.1 - freeMX) : freeMX > 0.9 ? freeMX - 0.9 : 0; mouseDX += ex * 9000 * dt; }
+  mouseDX+=(Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')))*820*dt;
+  mouseDY+=(Number(keys.has('ArrowDown'))-Number(keys.has('ArrowUp')))*600*dt;
   p.yaw -= mouseDX * 0.0022 * save.sens; p.pitch = clamp(p.pitch - mouseDY * 0.0022 * save.sens, -1.45, 1.45); mouseDX = mouseDY = 0;
   const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
   p.crouch = keys.has('ControlLeft') || keys.has('KeyC');
@@ -1784,13 +1846,13 @@ function updatePlayer(dt) {
     p.jumpCd = Math.max(0, (p.jumpCd || 0) - dt);
     if (p.jumping) { p.jumpT += dt; p.jv -= 11 * dt; p.jy = (p.jy || 0) + p.jv * dt; if (p.jy <= 0) { p.jy = 0; p.jumping = false; p.jumpCd = 0.25; sfxStep(L.surface, true, false); p.noise = Math.max(p.noise, 12); } }
   } else p.jy = 0;
-  p.h = lerp(p.h, mon ? 2.3 : p.crouch ? 0.58 : 0.95, 1 - Math.exp(-10 * dt));
+  p.h = lerp(p.h, mon ? 2.3 : p.crouch ? 0.75 : Math.min(1.58, L.wh - 0.30), 1 - Math.exp(-10 * dt));
   // head bob and footsteps
   p.bobT += moving * dt * (wantSprint ? 2.6 : 2.2);
   p.stepT += moving * dt;
   if (!DEV.on && p.stepT > (wantSprint ? 0.62 : 0.5)) { p.stepT = 0; sfxStep(inWater ? 'water' : L.surface, wantSprint, p.crouch); if (inWater && LV === 3) { const fx = -Math.sin(p.yaw) * 0.35, fz = -Math.cos(p.yaw) * 0.35; water.splash(p.x + fx, -0.15, p.z + fz, wantSprint ? 60 : 30, wantSprint ? 2.4 : 1.7); water.ripple(p.x + fx, p.z + fz, wantSprint ? 0.07 : 0.045, 0.6); } }
   const bob = save.bob && !DEV.on ? Math.sin(p.bobT * 2) * 0.02 * Math.min(1, moving / 3) : 0, sway = save.bob && !DEV.on ? Math.cos(p.bobT) * 0.02 * Math.min(1, moving / 3) : 0;
-  camera.position.set(p.x + rx * sway, p.y + (p.jy || 0) + p.h + bob, p.z + rz * sway);
+  camera.position.set(p.x + rx * sway, Math.min(L.wh - 0.12, p.y + (p.jy || 0) + p.h + bob), p.z + rz * sway);
   camera.rotation.set(p.pitch, p.yaw, sway * 0.4, 'YXZ');
   if (window.__camHold) { const h = window.__camHold; camera.position.set(h.x, h.y, h.z); camera.rotation.set(h.pitch, h.yaw, 0, 'YXZ'); }
   // third person: pull the camera back over the right shoulder, stopping short of walls and the ceiling
@@ -1804,7 +1866,7 @@ function updatePlayer(dt) {
   }
   // your own suit: drawn in third person; in first person it is invisible but still casts your shadow
   if (myBody) {
-    myBody.visible = !mon && !p.dead && !window.__camHold;
+    myBody.visible = !mon && !p.dead && !window.__camHold && (!software || third || p.pitch < -.42);
     if (myBody.visible) {
       setBodyMode(myBody, third ? 'third' : 'first');
       const back = third ? 0 : 0.11; // in first person, stand a little behind your eyes so looking down shows your chest and feet
@@ -1812,7 +1874,7 @@ function updatePlayer(dt) {
       myBody.rotation.y = p.yaw + BODY_YAW;
       myBody.userData.walk = (myBody.userData.walk || 0) + moving * dt * 2.1;
       myBody.userData.amp = lerp(myBody.userData.amp || 0, Math.min(1, moving / 5.2), 1 - Math.exp(-8 * dt));
-      poseHazmat(myBody, { phase: myBody.userData.walk, amp: myBody.userData.amp, crouch: smooth((0.95 - p.h) / 0.37), light: p.light, pitch: p.pitch * 0.6, t: levelTime, dt, jumpT: p.jumping ? p.jumpT : -1 });
+      poseHazmat(myBody, { phase: myBody.userData.walk, amp: myBody.userData.amp, crouch: smooth((Math.min(1.58, L.wh - 0.30) - p.h) / 0.55), light: p.light, pitch: p.pitch * 0.6, t: levelTime, dt, jumpT: p.jumping ? p.jumpT : -1 });
     }
   }
   updateFlashModel(dt, moving, third, mon);
@@ -1822,7 +1884,7 @@ function updatePlayer(dt) {
   if (mon) p.light = false;
   if (DEV.on) { p.battery = 100; p.mind = 100; }
   if (p.light && !DEV.on) { p.battery = Math.max(0, p.battery - 1.1 * dt); if (p.battery === 0) { p.light = false; sfxClick(); } }
-  flashlight.intensity = p.light ? 55 * (p.battery < 15 ? (Math.random() < 0.08 ? 0.2 : 0.8) : 1) : 0;
+  flashlight.intensity = p.light ? 32 * (p.battery < 15 && !save.calm ? (Math.random() < 0.08 ? 0.2 : 0.8) : 1) : 0;
   // the mind slowly wears down; darkness and the creature make it worse
   const dark = !p.light && nearestLight(p.x, p.z) > (LV === 1 ? 12 : LV === 2 ? 8 : 7.5);
   let drain = mon || DEV.on ? 0 : LV === 3 ? (giant.seen ? 2.6 : giant.near < 30 ? 1 : abyss(...cellOf(p.x, p.z)) ? 0.2 : -0.5) : 0.12 + (dark ? 0.55 : 0) + (creature.seen ? 3.5 : 0) + (creature.active && Math.hypot(creature.x - p.x, creature.z - p.z) < 12 ? 1.2 : 0);
@@ -1835,18 +1897,19 @@ function updatePlayer(dt) {
     if (it.taken) continue;
     const d = Math.hypot(it.x - p.x, it.z - p.z); if (d > best) continue;
     const to = new THREE.Vector3(it.x - camera.position.x, it.y + 0.1 - camera.position.y, it.z - camera.position.z).normalize();
-    if (to.dot(fwd) > 0.82) { best = d; interactTarget = it; }
+    if (to.dot(fwd) > 0.82 && losFast(p.x,p.z,it.x,it.z)) { best = d; interactTarget = it; }
   }
   // reached the way out?
   if (exitObj && Math.hypot(exitObj.position.x - p.x, exitObj.position.z - p.z) < (LV === 1 ? 1.1 : 0.9) && state === 'play') nextLevel();
 }
 let interactTarget = null;
 function interact() {
-  const it = interactTarget; if (!it) return;
+  const it = interactTarget; if (!it || it.taken) return; interactTarget=null;
   it.taken = true; it.mesh.visible = false; picked.add(it.key);
   if (it.type === 'water') { save.water++; toast('Picked up almond water  [Q to drink]'); sfxPickup(); }
   else if (it.type === 'battery') { if (player.battery < 70) { player.battery = Math.min(100, player.battery + 55); toast('Flashlight recharged'); } else { save.batteries++; toast('Picked up batteries  [R to swap]'); } sfxPickup(); }
-  else { if (!save.notes.includes(it.note)) save.notes.push(it.note); persist(); showNote(it.note); sfxPaper(); }
+  else { if (!save.notes.includes(it.note)) save.notes.push(it.note); showNote(it.note); sfxPaper(); }
+  persist(true);
 }
 
 /* ================= audio ================= */
@@ -1906,8 +1969,15 @@ function sfxPaper() { burstNoise(0.25, 3000, 0.12, 'highpass'); }
 function sfxClick() { burstNoise(0.03, 3000, 0.15, 'bandpass', 4); }
 function sfxDrink() { for (let k = 0; k < 4; k++) setTimeout(() => burstNoise(0.12, 600, 0.12, 'bandpass', 2), k * 160); }
 function sfxDistant() {
-  if (!AC || LV === 3) return;
+  if (!AC) return;
   const r = Math.random(), pan = Math.random() * 2 - 1;
+  if (LV===3) {
+    // Short, pitched drops followed by softer returns from the far tiled wall.
+    for(let i=0;i<4;i++)setTimeout(()=>{if(state==='play' && LV===3)tone(730,.15,'sine',.038*Math.pow(.54,i),1180,pan*(i%2?-1:1));},i*155);
+    return;
+  }
+  if (LV===2 && r<.48) { burstNoise(2.8,2150,.046,'bandpass',2,pan); tone(146,.8,'triangle',.024,93,pan);return; }
+  if (LV===1 && r<.38) { tone(62,2.3,'triangle',.05,40,pan);burstNoise(1.6,137,.07,'lowpass',1,pan);return; }
   if (r < 0.3) burstNoise(0.6, 200, 0.12, 'lowpass', 1, pan); // a far-off thud
   else if (r < 0.55) { for (let k = 0; k < 4; k++) setTimeout(() => burstNoise(0.08, 500, 0.04, 'lowpass', 1, pan), k * 420); } // footsteps somewhere else
   else if (r < 0.75) tone(300 + Math.random() * 200, 1.4, 'triangle', 0.025, 180, pan); // metal groan
@@ -1926,6 +1996,7 @@ function updateAudio(dt) {
   const c = creature, cd = c.active ? Math.hypot(c.x - player.x, c.z - player.z) : 99;
   droneNodes.dg.gain.setTargetAtTime(state === 'play' ? clamp(1 - cd / 30, 0, 1) * 0.12 + (c.state === 'chase' ? 0.05 : 0) : 0, t, 0.3);
   droneNodes.pan.pan.setTargetAtTime(c.active ? clamp(-Math.sin(Math.atan2(c.z - player.z, c.x - player.x) + player.yaw + Math.PI / 2), -1, 1) * 0.8 : 0, t, 0.2);
+  if (!exitObj) exitTone.eg.gain.setTargetAtTime(0,t,.18);
   if (exitObj) { const ed = Math.hypot(exitObj.position.x - player.x, exitObj.position.z - player.z); exitTone.eg.gain.setTargetAtTime(state === 'play' ? clamp(1 - ed / 40, 0, 1) * 0.02 : 0, t, 0.5); exitTone.ep.pan.setTargetAtTime(clamp(-Math.sin(Math.atan2(exitObj.position.z - player.z, exitObj.position.x - player.x) + player.yaw + Math.PI / 2), -1, 1), t, 0.3); }
   if (state !== 'play') return;
   // heartbeat when frightened
@@ -1941,11 +2012,11 @@ let state = 'menu', levelTime = 0, transT = 0, deathReason = '', toastMsg = null
 let seatTheSitter = false;
 let creatureMesh = null, tallMesh = null, hoodMesh = null, sitterMesh = null;
 function toast(t, dur = 2.2) { toastMsg = { t, until: performance.now() + dur * 1000 }; }
-function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null) {
+function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = null) {
   water.reset(); wet.was = false;
   LV = n; L = LEVELS[n]; seed = netSeed || Math.floor(Math.random() * 1e6) + 1;
   for (const c of chunks.values()) disposeChunk(c);
-  chunks.clear(); picked = new Set(); exitObj = null; edgeCache.clear(); blockCache.clear();
+  chunks.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear();
   if (netExit) exitCell = { i: netExit[0], j: netExit[1] };
   else { const a = Math.random() * Math.PI * 2, d = L.exitDist + Math.floor(Math.random() * 5); exitCell = { i: Math.round(Math.cos(a) * d), j: Math.round(Math.sin(a) * d) }; }
   if (LV === 3 && !netExit) exitCell = { i: Math.round(exitCell.i / 4) * 4 + 1, j: Math.round(exitCell.j / 4) * 4 + 1 }; // Level 3: in open water, one cell off two walkways
@@ -1961,6 +2032,19 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null) {
   renderer.toneMappingExposure = LV === 3 ? 0.72 : LV === 0 ? 1.0 : 1.15; // the Poolrooms' white tile washed everything out
   Object.assign(player, { x: L.cs / 2, z: L.cs / 2, y: 0, vx: 0, vz: 0, yaw: Math.random() * 6.28, pitch: 0, stamina: 100, mind: keepInventory ? Math.max(player.mind, 70) : 100, light: false, dead: false });
   if (LV === 3) player.mind = Math.max(player.mind, 80);
+  Object.assign(player,{jumping:false,jy:0,jumpCd:0,h:.95,crouch:false});
+  if(cp && !cp.retry) {
+    for (const k of ['x','z','yaw','pitch','battery','mind','stamina']) if(Number.isFinite(cp[k]))player[k]=cp[k];
+    player.y=floorAt(player.x,player.z);player.light=!!cp.light && player.battery>0;
+  } else if(!online() && LV!==3) {
+    // Wake up facing a way forward instead of the nearest wall.
+    const choices=[[0,-1],[1,0],[0,1],[-1,0]].filter(([x,z])=>open(0,0,x,z));
+    choices.sort(([x,z],[u,v])=>exitSteps(x,z)-exitSteps(u,v));
+    if(choices.length)player.yaw=Math.atan2(-choices[0][0],-choices[0][1])+.18;
+  }
+  if (hallMesh) hallMesh.visible=false;
+  interactTarget=null;toastMsg=null; keys.clear();mouseDX=mouseDY=0;
+  distantT=6+Math.random()*5;
   seatTheSitter = LV === 1 && !online();
   if (!tallMesh) tallMesh = monstrGeo ? buildMonstr('tall') : buildCreature();
   if (LV === 2 && !hoodMesh) hoodMesh = buildHooded();
@@ -1975,16 +2059,18 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null) {
     const c = creature; c.x = (i + 0.5) * L.cs; c.z = (j + 0.5) * L.cs; c.active = true; c.state = 'seated'; c.sit = 1; c.path = []; c.repath = 1;
     creatureMesh.rotation.y = Math.atan2(player.x - c.x, player.z - c.z); creatureMesh.visible = true;
   }
-  levelTime = 0;
-  updateChunks(player.x, player.z, 999);
+  levelTime = cp?.retry ? 0 : cp?.levelTime || 0;
+  updateChunks(player.x, player.z, 4);
   if (LV === 3) resetGiant(); else if (giant.group) giant.group.visible = false;
   titleT = 4.5;
-  save.level = n; persist();
+  if (!online()) {save.level = n;persist(true);}
 }
 function newGame() { save.notes = []; save.water = 1; save.batteries = 0; save.elapsed = 0; player.battery = 100; player.mind = 100; beginLevel(0, false); }
-function continueGame() { player.battery = 100; beginLevel(Math.max(0, save.level), true); }
-function beginLevel(n, keep) {
-  ensureAudio(); setupLevel(n, keep);
+function continueGame() { player.mind=100;player.battery = 100; beginLevel(Math.max(0, save.level), true, save.checkpoint); }
+function beginLevel(n, keep, cp=null) {
+  if(cp?.level!==n || !cp?.seed || !Array.isArray(cp?.exit)) cp=null;
+  ensureAudio(); setupLevel(n,keep,cp?.seed,cp?.exit,cp);
+  document.body.classList.remove('titleScreen');
   state = 'play'; $('menu').hidden = true; $('death').hidden = true; $('end').hidden = true; $('pause').hidden = true;
   lock();
 }
@@ -2053,7 +2139,7 @@ function ending() {
   state = 'ending';
   const total = save.elapsed;
   if (!save.best || total < save.best) save.best = total;
-  save.level = -1; persist();
+  save.level = -1; delete save.checkpoint; persist(false);
   $('endTime').textContent = fmt(total); $('endNotes').textContent = `${save.notes.length} / ${NOTES.length}`;
   $('end').hidden = false; unlock();
 }
@@ -2067,18 +2153,35 @@ let freeLook = false, freeMX = 0.5, freeMY = 0.5, freeLast = { x: 0, y: 0, ok: f
 document.addEventListener('pointerlockerror', () => { freeLook = true; });
 addEventListener('mousemove', (e) => { freeMX = e.clientX / innerWidth; freeMY = e.clientY / innerHeight; });
 addEventListener('mouseleave', () => { freeMX = 0.5; });
-function lock() { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { freeLook = true; }); } catch { freeLook = true; } }
-function unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
+function pauseSolo() {
+  if(state!=='play' || online())return;
+  persist(true); keys.clear();mouseDX=mouseDY=0;
+  state='paused';$('pause').hidden=false;unlock();syncSettings();
+  $('pause').querySelector('details').open=false;
+  $('where').textContent=L.name+'  /  '+L.sub+'  ·  '+fmt(save.elapsed);
+  $('resume').focus();
+}
+function lock() { freeMX=.5;keys.clear();mouseDX=mouseDY=0;if(window.__touchLook)return; try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { freeLook = true; }); } catch { freeLook = true; } }
+function unlock() { keys.clear();mouseDX=mouseDY=0; if (document.pointerLockElement) document.exitPointerLock(); }
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
-  if (!locked && state === 'play' && !online()) { state = 'paused'; $('pause').hidden = false; }
+  if(!locked)pauseSolo(); else freeLook=false;
 });
-addEventListener('mousemove', (e) => { if (locked || window.__touchLook || (freeLook && state === 'play')) { mouseDX += e.movementX; mouseDY += e.movementY; } });
+addEventListener('mousemove', (e) => { if (state==='play' && (locked || window.__touchLook || freeLook)) { mouseDX += e.movementX; mouseDY += e.movementY; } });
 canvas.addEventListener('click', () => { ensureAudio(); if (state === 'play' && !locked) lock(); });
 addEventListener('keydown', (e) => {
-  if (['Tab', 'Space', 'ControlLeft'].includes(e.code)) e.preventDefault();
+  if(state==='menu'){
+    if(e.code==='Escape' && !$('online').hidden)$('onlineClose').click();
+    return;
+  }
+  if (state==='paused') {
+    if (!e.repeat && ['Escape','KeyP'].includes(e.code)) $('resume').click();
+    return;
+  }
+  if (['Tab','Space','ControlLeft','ArrowRight','ArrowLeft','ArrowUp','ArrowDown'].includes(e.code) && ['play','journal','note'].includes(state)) e.preventDefault();
   if (e.repeat) return;
-  keys.add(e.code); ensureAudio();
+  if(state==='play' && (e.code==='Escape'||(e.code==='KeyP'&&!DEV.on)) && !online()) {e.preventDefault();pauseSolo();return;}
+  if(state==='play')keys.add(e.code);ensureAudio();
   if (state === 'note' && (e.code === 'KeyE' || e.code === 'Escape' || e.code === 'Space')) { closeNote(); return; }
   if (state === 'journal' && (e.code === 'Tab' || e.code === 'Escape')) { $('journal').hidden = true; state = 'play'; lock(); return; }
   if (state === 'devpad') {
@@ -2094,19 +2197,27 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyT') { save.third = !save.third; persist(); toast(save.third ? 'Third person (T)' : 'First person (T)'); }
   else if (e.code === 'KeyG') openDevPad();
   else if (e.code === 'KeyP' && DEV.on) devSpawnMonster();
-  else if (e.code === 'KeyQ') { if (save.water > 0 && player.mind < 100) { save.water--; player.mind = Math.min(100, player.mind + 35); sfxDrink(); toast('Your thoughts settle'); } else if (!save.water) toast('No water left'); }
-  else if (e.code === 'KeyR') { if (save.batteries > 0) { save.batteries--; player.battery = 100; sfxClick(); toast('Fresh batteries'); } else toast('No spare batteries'); }
+  else if (e.code === 'KeyQ') { if (save.water > 0 && player.mind < 100) { save.water--; player.mind = Math.min(100, player.mind + 35); sfxDrink(); toast('Your thoughts settle'); } else if (!save.water) toast('No water left'); else toast('Your mind is clear'); }
+  else if (e.code === 'KeyR') { if(player.battery>=99) toast('Battery is full'); else if (save.batteries > 0) { save.batteries--; player.battery = 100; sfxClick(); toast('Fresh batteries'); } else toast('No spare batteries'); }
   else if (e.code === 'Tab') showJournal();
   else if (e.code === 'KeyV') { save.camcorder = !save.camcorder; persist(); }
+  if(e.code==='KeyQ' || e.code==='KeyR')persist();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
+addEventListener('blur',()=>{ keys.clear(); pauseSolo(); });
+document.addEventListener('visibilitychange',()=>{ if(document.hidden)pauseSolo(); });
+addEventListener('pagehide',()=>{if(state==='play')persist(true);});
 
 /* ================= HUD ================= */
 function drawHUD() {
-  const g = hctx, W = hud.width, H = hud.height; g.clearRect(0, 0, W, H);
+  const g = hctx, W = innerWidth, H = innerHeight; g.clearRect(0, 0, W, H);
   if (state === 'menu') return;
   const now = performance.now();
+  if(save.fps && fps && !window.__touch){
+    g.fillStyle='#0008';g.fillRect(W-105,8,97,24);g.fillStyle='#fff';
+    g.font='bold 13px monospace';g.textAlign='center';g.fillText(fps+' FPS',W-57,24);
+    g.textAlign='left';
+  }
   g.font = '600 15px "Courier New", monospace'; g.textBaseline = 'middle';
   if (DEV.on) {
     g.textAlign = 'center'; g.fillStyle = 'rgba(120,255,160,0.9)'; g.fillText('DEV MODE  -  WASD + Space / C to fly  -  Shift fast  -  P spawn monster', W / 2, online() ? 48 : 26);
@@ -2126,7 +2237,7 @@ function drawHUD() {
     } else line += `   (${out}/${tot} out)`;
     g.fillText(line, W / 2, 26); g.textAlign = 'left';
   }
-  if (save.camcorder) {
+  if (save.camcorder && !window.__touch) {
     g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 3; const m = 30, l = 40;
     for (const [x, y, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) { g.beginPath(); g.moveTo(x, y + sy * l); g.lineTo(x, y); g.lineTo(x + sx * l, y); g.stroke(); }
     g.fillStyle = Math.floor(now / 600) % 2 ? '#ff2a2a' : 'rgba(255,42,42,0.3)'; g.beginPath(); g.arc(m + 26, m + 30, 7, 0, 7); g.fill();
@@ -2145,60 +2256,84 @@ function drawHUD() {
       const n = { water: 'Pick up almond water', battery: 'Pick up batteries', note: 'Read note' }[interactTarget.type];
       g.font = `600 15px ${UI}`; const tw = g.measureText(n).width + 50, px = W / 2 - tw / 2, py = H / 2 + 34;
       g.fillStyle = 'rgba(0,0,0,0.55)'; pill(px, py, tw, 30, 15); g.fill(); g.strokeStyle = 'rgba(255,255,255,0.18)'; g.stroke();
-      g.fillStyle = '#e8d27a'; pill(px + 6, py + 5, 20, 20, 4); g.fill(); g.fillStyle = '#17140a'; g.font = `700 13px ${UI}`; g.textAlign = 'center'; g.fillText('E', px + 16, py + 15.5);
+      g.fillStyle = '#e8d27a'; pill(px + 6, py + 5, 20, 20, 4); g.fill(); g.fillStyle = '#17140a'; g.font = `700 13px ${UI}`; g.textAlign = 'center'; g.fillText(window.__touch?'USE':'E', px + 16, py + 15.5,19);
       g.fillStyle = '#fff'; g.font = `600 15px ${UI}`; g.textAlign = 'left'; g.fillText(n, px + 34, py + 15.5);
     }
   }
-  const vx = save.camcorder ? W - 290 : 34, vy = H - 46;
-  const vital = (y, v, col, label, sub) => {
-    g.font = `600 12px ${UI}`; g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,0.62)'; g.fillText(label, vx, y - 11);
-    if (sub) { g.textAlign = 'right'; g.fillText(sub, vx + 220, y - 11); g.textAlign = 'left'; }
-    g.fillStyle = 'rgba(255,255,255,0.12)'; pill(vx, y, 220, 5, 2.5); g.fill();
-    g.fillStyle = col; pill(vx, y, Math.max(5, 220 * clamp(v, 0, 100) / 100), 5, 2.5); g.fill();
-  };
-  vital(vy, player.mind, player.mind < 30 ? '#e0645a' : '#e9e4d0', 'MIND', player.mind < 30 ? 'SLIPPING' : `${Math.round(player.mind)}%`);
-  vital(vy - 40, player.battery, player.battery < 15 ? '#e2a35a' : '#e8d27a', player.light ? 'FLASHLIGHT  ON' : 'FLASHLIGHT  OFF', `${Math.round(player.battery)}%  ·  F`);
-  if (LV === 1) { const nv = clamp((player.noiseShow || 0) / 28, 0, 1); vital(vy - 80, nv * 100, nv > 0.5 ? '#e0584a' : nv > 0.2 ? '#e2c25a' : '#9fd39a', 'NOISE', nv > 0.5 ? 'LOUD' : nv > 0.2 ? 'WALKING' : 'QUIET'); }
-  // items, bottom-right: count + the key that uses it
-  if (!save.camcorder) {
-    const items = [[save.water, 'ALMOND WATER', 'Q'], [save.batteries, 'BATTERIES', 'R'], [`${save.notes.length}/${NOTES.length}`, 'NOTES', 'TAB']];
-    let ix = W - (window.__touch ? 76 : 34); const iy = window.__touch ? 62 : vy; // on phones the items sit at the top, clear of the touch buttons
-    for (const [cnt, name, key] of items.reverse()) {
-      g.font = `600 11px ${UI}`; const kw = g.measureText(key).width + 12; g.font = `700 22px ${UI}`; const cw = g.measureText(String(cnt)).width;
-      const w = Math.max(cw + 10 + kw, g.measureText(name).width * 0.5 + 40) + 18; ix -= w;
-      g.fillStyle = 'rgba(0,0,0,0.38)'; pill(ix, iy - 30, w - 10, 44, 8); g.fill();
-      g.fillStyle = '#fff'; g.font = `700 22px ${UI}`; g.textAlign = 'left'; g.fillText(String(cnt), ix + 10, iy - 13);
-      g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 1; pill(ix + 16 + cw, iy - 22, kw, 17, 3); g.stroke(); g.font = `600 11px ${UI}`; g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillText(key, ix + 22 + cw, iy - 13);
-      g.font = `600 10px ${UI}`; g.fillStyle = 'rgba(255,255,255,0.55)'; g.fillText(name, ix + 10, iy + 6);
+  const touch=window.__touch,compact=touch||W<680;
+  if(!iAmMonster() && state==='play'){
+    const vw=compact?Math.min(144,W*.38):192, left=compact?16:34;
+    const base=touch?58:H-(save.camcorder?122:34);
+    g.save();
+    if(!touch && !save.camcorder && !save.minimal){
+      const edge=g.createLinearGradient(0,H-115,0,H);
+      edge.addColorStop(0,'#08060000');edge.addColorStop(1,'#070400ad');g.fillStyle=edge;g.fillRect(0,H-115,W,115);
     }
+    g.shadowColor='#000';g.shadowBlur=5;g.shadowOffsetY=1;
+    function vital(y,v,col,label,sub){
+      g.textAlign='left';g.font='bold '+(compact?10:12)+'px "Courier New",monospace';g.fillStyle='#fff7e6';
+      g.fillText(label,left,y-11);
+      g.textAlign='right';g.fillStyle=col;g.fillText(sub,left+vw,y-11);
+      g.fillStyle='#0007';g.fillRect(left,y,vw,4);
+      g.fillStyle=col;g.fillRect(left,y,vw*clamp(v/100,0,1),4);
+    }
+    if(!save.minimal||player.mind<30||player.battery<15){
+      vital(base,player.mind,player.mind<30?'#ff8778':'#eee9d7','MIND',Math.round(player.mind)+'%');
+      vital(base-29,player.battery,player.battery<15?'#ff9969':'#ffda75',(touch?'':'[F] ')+(player.light?'LIGHT ON':'LIGHT OFF'),Math.round(player.battery)+'%');
+    }
+    if(LV===1){
+      const nv=clamp((player.noiseShow||0)/28,0,1);
+      vital(touch?base+29:base-58,nv*100,nv>.5?'#ff8372':'#ffe8bc','NOISE',nv>.5?'LOUD':nv>.2?'WALKING':'QUIET');
+    }
+    if(!save.minimal && (!save.camcorder||touch)){
+      let x=W-(touch?70:compact?16:34), y=touch?24:H-48;
+      const items=[[save.water,'Water','Q'],[save.batteries,'Cells','R'],[save.notes.length+'/'+NOTES.length,'Notes','TAB']];
+      for(const [n,name,key] of items.reverse()){
+        const width=compact?Math.min(50,(W-vw-(touch?92:40))/3):85;
+        g.textAlign='center';g.fillStyle='#fff9ea';g.font='600 '+(compact?14:20)+'px system-ui';
+        g.fillText(String(n),x-width/2,y);
+        g.font='bold '+(compact?10:12)+'px "Courier New",monospace';g.fillStyle='#ffdfa1';
+        g.fillText((compact?'':'['+key+'] ')+name,x-width/2,y+18);x-=width;
+      }
+    }
+    g.restore();
   }
   if (player.stamina < 99) { const a = Math.min(1, (100 - player.stamina) / 20); g.fillStyle = `rgba(255,255,255,${0.12 * a})`; pill(W / 2 - 90, H - 22, 180, 3, 1.5); g.fill(); g.fillStyle = `rgba(255,255,255,${0.7 * a})`; pill(W / 2 - 90, H - 22, 180 * player.stamina / 100, 3, 1.5); g.fill(); }
   if (toastMsg && toastMsg.until > now) {
     const a = Math.min(1, (toastMsg.until - now) / 400); g.font = `600 16px ${UI}`; const tw = g.measureText(toastMsg.t).width + 36;
     g.fillStyle = `rgba(0,0,0,${0.5 * a})`; pill(W / 2 - tw / 2, H * 0.72 - 17, tw, 34, 17); g.fill();
-    g.textAlign = 'center'; g.fillStyle = `rgba(255,255,255,${a})`; g.fillText(toastMsg.t, W / 2, H * 0.72); g.textAlign = 'left';
+    g.textAlign = 'center'; g.fillStyle = `rgba(255,255,255,${a})`; g.fillText(toastMsg.t, W / 2, H * 0.72,W-24); g.textAlign = 'left';
   }
-  if (titleT > 0) { // level title card
-    const a = Math.min(1, titleT / 1.2, (4.5 - titleT) / 0.8), cy = H * 0.38;
-    g.textAlign = 'center'; g.fillStyle = `rgba(255,255,255,${a})`; g.font = `700 58px ${UI}`; g.fillText(L.name, W / 2, cy + 6);
-    g.fillStyle = `rgba(232,210,122,${a * 0.8})`; g.fillRect(W / 2 - 40 * a, cy + 42, 80 * a, 2); g.textAlign = 'left';
+  if(titleT>0 && !DEV.on && !online() && state==='play'){
+    const cy=Math.max(window.__touch?111:75,H*.215);
+    g.save();g.globalAlpha=clamp(Math.min(titleT,.01+(4.5-titleT)*1.4),0,1);
+    const haze=g.createRadialGradient(0,0,10,0,0,250);haze.addColorStop(0,'#0806019e');haze.addColorStop(1,'#08060100');
+    g.save();g.translate(W/2,cy);g.scale(1,.46);g.fillStyle=haze;g.fillRect(-250,-250,500,500);g.restore();
+    g.shadowBlur=5;g.shadowColor='#100b04';g.shadowOffsetY=2;g.textAlign='center';
+    g.font='bold 13px "Courier New",monospace';g.fillStyle='#ffda79';g.fillText(L.name.split('').join(' '),W/2,cy-33);
+    g.font=Math.min(48,W*.11)+'px Tape,sans-serif';g.fillStyle='#fffbed';g.fillText(L.sub.toUpperCase(),W/2,cy+3);
+    g.font='600 14px system-ui';g.fillText(['Follow the red arrows.','Keep quiet. It hears you.','Find the ladder under a lit hatch.','Stay on the walkways.'][LV],W/2,cy+39);
+    g.restore();
   }
-  if (!locked && !window.__touchLook && state === 'play') { g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,0.85)'; g.font = `600 16px ${UI}`; g.fillText('Click to look around', W / 2, H * 0.3); g.textAlign = 'left'; }
+  if (!locked && !freeLook && !window.__touchLook && state==='play' && titleT<=0) {
+    g.textAlign='center';g.fillStyle='#fff';g.font='600 14px system-ui';g.fillText('Click to look around',W/2,H*.26);g.textAlign='left';
+  }
+
 }
 
 /* ================= main loop ================= */
-let last = performance.now(), hallT = 3, hallMesh = null;
+let fps=0,framesCount=0,frameMark=0,lastTapeFrame=-1, last = performance.now(), hallT = 3, hallMesh = null;
 function lightsUpdate(t) {
   // move the pool of real lights to the nearest working fixtures and run the flicker
-  const near = lightList.filter((l) => !l.off && Math.hypot(l.x - player.x, l.z - player.z) < 26).map((l) => [Math.hypot(l.x - player.x, l.z - player.z), l]).filter((e) => losFast(player.x, player.z, e[1].x, e[1].z)).sort((a, b) => a[0] - b[0]).slice(0, lightPool.length);
+  const near = software ? [] : lightList.filter((l) => !l.off && Math.hypot(l.x - player.x, l.z - player.z) < 26).map((l) => [Math.hypot(l.x - player.x, l.z - player.z), l]).filter((e) => losFast(player.x, player.z, e[1].x, e[1].z)).sort((a, b) => a[0] - b[0]).slice(0, lightPool.length);
   const cd = creature.active ? creature : null;
   const touched = new Set();
   for (const l of lightList) {
     let lv = l.off ? 0.05 : 1;
     const nearC = cd && Math.hypot(cd.x - l.x, cd.z - l.z) < 14;
-    if (!l.off && (l.flicker || nearC)) { const s = Math.sin(t * 23 + l.phase) + Math.sin(t * 7.1 + l.phase * 2); lv = s > (nearC ? 0.2 : 1.3) ? 0.08 : 1; if (nearC && Math.random() < 0.02) lv = 0; }
+    if (!l.off && !save.calm && (l.flicker || nearC)) { const s = Math.sin(t * 23 + l.phase) + Math.sin(t * 7.1 + l.phase * 2); lv = s > (nearC ? 0.2 : 1.3) ? 0.08 : 1; if (nearC && Math.random() < 0.02) lv = 0; }
     if (Math.abs(lv - l.level) > 0.01 && l.mesh) { const col = l.mesh.geometry.attributes.color; for (let k = l.start / 3; k < l.start / 3 + l.count; k++) col.setXYZ(k, lv, lv, lv); touched.add(col); l.level = lv; }
-    if (l.beam) l.beam.material.uniforms.level.value = lv * lv;
+    if (l.beam) {l.beam.visible=save.quality>0;l.beam.material.uniforms.level.value = lv * lv;}
   }
   for (const c of touched) c.needsUpdate = true;
   lightPool.forEach((pl, k) => {
@@ -2214,20 +2349,28 @@ function lightsUpdate(t) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const dt = Math.min(software ? .095 : .05, (now - last) / 1000); last = now;
+  if(save.fps && state==='play'){
+    framesCount++;
+    if(now-frameMark>700){fps=Math.round(framesCount*1000/(now-frameMark));framesCount=0;frameMark=now;}
+  }else{framesCount=0;frameMark=now;}
   const t = now / 1000;
-  if (state === 'menu') {
-    if (myBody) myBody.visible = false;
-    flashVM.visible = false; if (armVM) armVM.visible = false;
-    // drift slowly through the yellow rooms behind the title screen
-    player.yaw += dt * 0.05; player.x += -Math.sin(player.yaw) * dt * 0.6; player.z += -Math.cos(player.yaw) * dt * 0.6;
-    [player.x, player.z] = collide(player.x, player.z, 0.6);
-    camera.position.set(player.x, 0.95, player.z); camera.rotation.set(0.04, player.yaw, 0, 'YXZ');
-    updateChunks(player.x, player.z, 1);
-  } else if (state === 'play') {
+  document.body.classList.toggle('playing',state==='play');
+  if(state==='menu'){
+    const frames=Math.floor(t*24);
+    if (frames!==lastTapeFrame) {
+      lastTapeFrame=frames;
+      $('tc').textContent=[Math.floor(t/3600)%100,Math.floor(t/60)%60,Math.floor(t)%60,frames%24].map(n=>String(n).padStart(2,'0')).join(':');
+    }
+    return;
+  }
+  if (state==='paused' || state==='journal' || state==='note' || state==='devpad') {
+    if(online())netTick(dt);updateAudio(dt);return;
+  }
+  if (state==='play') {
     levelTime += dt; save.elapsed += dt;
     updatePlayer(dt); updateCreature(dt); updateGiant(dt); netTick(dt); stirWater(dt);
-    if (camShake > 0) { camera.position.x += (Math.random() - 0.5) * camShake * 0.08; camera.position.y += (Math.random() - 0.5) * camShake * 0.05; camShake = Math.max(0, camShake - dt * 1.5); }
+    if (camShake > 0 && !save.calm) { camera.position.x += (Math.random() - 0.5) * camShake * 0.08; camera.position.y += (Math.random() - 0.5) * camShake * 0.05; camShake = Math.max(0, camShake - dt * 1.5); }
     const under = LV === 3 && camera.position.y < -0.15;
     const hallNow = LV === 3 && abyss(...cellOf(player.x, player.z));
     scene.fog.color.copy(under ? _uw.set(0x06222a) : darkFog(hallNow)); scene.fog.density = lerp(scene.fog.density, under ? 0.09 : hallNow ? 0.009 : L.fogD, under ? 1 : 1 - Math.exp(-1.5 * dt));
@@ -2240,7 +2383,7 @@ function frame(now) {
       devBeacon.visible = DEV.on; devBeacon.position.set((exitCell.i + 0.5) * L.cs, 0, (exitCell.j + 0.5) * L.cs);
       const bs = Math.max(1, Math.hypot(devBeacon.position.x - player.x, devBeacon.position.z - player.z) / 16); // stays a readable size however far away
       devBeacon.children[0].scale.set(bs, 1, bs); devBeacon.children[1].scale.setScalar(bs); devBeacon.children[1].rotation.y += dt * 2;
-    } updateChunks(player.x, player.z, 2);
+    } updateChunks(player.x, player.z, 1);
     titleT = Math.max(0, titleT - dt);
     // hallucinations when the mind is fraying: a dark figure that is gone when you look again
     hallT -= dt;
@@ -2252,7 +2395,7 @@ function frame(now) {
       hallMesh.rotation.y = Math.atan2(player.x - hallMesh.position.x, player.z - hallMesh.position.z); hallMesh.scale.setScalar(monsterScale(hallMesh)); poseMonster(hallMesh, { t, lookPitch: 0.2, still: true });
     }
     if (hallMesh && hallMesh.visible && t > hallMesh.userData.until) hallMesh.visible = false;
-    if (save.elapsed % 10 < dt) persist();
+    if (save.elapsed % 10 < dt && state==='play') persist();
   } else if (state === 'transition') {
     transT += dt;
     if (transT > 1.6 && transT - dt <= 1.6) { if (LV === 3) { ending(); } else { setupLevel(LV + 1, true); } }
@@ -2262,8 +2405,9 @@ function frame(now) {
     if (deathReason === 'caught' && creatureMesh.userData.scareY !== undefined) creatureMesh.position.y = lerp(creatureMesh.position.y, creatureMesh.userData.scareY, 0.2);
     if (transT > 1.8) { state = 'dead'; $('deathTitle').textContent = deathReason === 'caught' ? 'IT FOUND YOU' : deathReason === 'deep' ? 'IT PULLED YOU UNDER' : 'YOU FORGOT WHO YOU WERE'; $('deathSub').textContent = deathReason === 'caught' ? 'Break its line of sight. Stay in the dark. Don\'t stare.' : deathReason === 'deep' ? 'Stay on the walkways. It cannot leave the deep water.' : 'Drink sealed water before your mind slips away. Stay near the lights.'; $('death').hidden = false; unlock(); }
   }
+  if(state==='roundend' || state==='dead' || state==='ending'){updateAudio(dt);return;}
   if (MAT.water) TX.waterN.offset.set(t * 0.02, t * 0.013);
-  if (exitObj && exitObj.userData.glitch) { const [m, w] = exitObj.userData.glitch; TX.static.offset.set(Math.random(), Math.random()); m.opacity = 0.5 + Math.random() * 0.4; w.opacity = Math.random() < 0.1 ? 0.1 : 0.55; }
+  if (exitObj && exitObj.userData.glitch && !save.calm) { const [m, w] = exitObj.userData.glitch; TX.static.offset.set(Math.random(), Math.random()); m.opacity = 0.5 + Math.random() * 0.4; w.opacity = Math.random() < 0.1 ? 0.1 : 0.55; }
   lightsUpdate(t);
   updateAudio(dt);
   // screen effects
@@ -2281,62 +2425,115 @@ function frame(now) {
   if (state === 'dead' || state === 'ending') { fade = 1; film.uniforms.fadeColor.value.set(state === 'ending' ? 0xffffff : 0x000000); }
   if (state === 'play' && levelTime < 1) { fade = 1 - levelTime; film.uniforms.fadeColor.value.set(0x000000); }
   if (state === 'play' && creature.active && creature.seen && creature.mesh && creature.mesh.userData.kind === 'hood') { const near = clamp(1 - Math.hypot(creature.x - player.x, creature.z - player.z) / 10, 0, 1); stat = Math.max(stat, near * 0.3); film.uniforms.grain.value += near * 0.12; film.uniforms.ab.value += near * 0.01; }
+  if (save.calm) { film.uniforms.warp.value=0;film.uniforms.grain.value=.012;film.uniforms.ab.value=.001;stat=0; }
   film.uniforms.fade.value = fade; film.uniforms.stat.value = stat;
   if (shadowsOn && (shadowSweepT -= dt) <= 0) { shadowSweepT = 1.5; shadowSweep(); }
-  composer.render(dt);
+  if(software)renderer.draw(scene,camera,player,save,LV,fade,stat,t,MAT);
+  else {updateDust(t);composer.render(dt);}
   drawHUD();
 }
 
 /* ================= menus ================= */
-function setupMenus() {
-  $('newGame').onclick = () => { ensureAudio(); newGame(); };
-  $('continue').onclick = () => { ensureAudio(); continueGame(); };
-  $('continue').hidden = !(save.level >= 0);
-  if (save.level >= 0) $('continue').innerHTML = `<span>Continue</span><small>${LEVELS[save.level].name}</small>`;
-  $('best').textContent = save.best ? `Fastest escape: ${fmt(save.best)}` : '';
-  $('resume').onclick = () => { $('pause').hidden = true; state = 'play'; lock(); };
-  $('quit').onclick = () => location.reload();
-  $('retry').onclick = () => { $('death').hidden = true; player.mind = 100; player.battery = Math.max(player.battery, 60); beginLevel(LV, true); };
-  $('deathMenu').onclick = () => location.reload();
-  $('endMenu').onclick = () => location.reload();
-  $('noteClose').onclick = closeNote;
-  $('journalClose').onclick = () => { $('journal').hidden = true; state = 'play'; lock(); };
-  const opts = () => {
-    const box = document.querySelectorAll('.optbox');
-    box.forEach((el) => {
-      el.innerHTML = `
-      <label>Mouse sensitivity <input type="range" min="0.3" max="3" step="0.1" data-k="sens" value="${save.sens}"></label>
-      <label>Field of view <input type="range" min="60" max="100" step="1" data-k="fov" value="${save.fov}"></label>
-      <label>Volume <input type="range" min="0" max="1" step="0.05" data-k="volume" value="${save.volume}"></label>
-      <label>Graphics <select data-k="quality"><option value="0">Low (faster)</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra (strong PC)</option></select></label>
-      <label class="chk"><input type="checkbox" data-k="camcorder" ${save.camcorder ? 'checked' : ''}> Camcorder filter [V]</label>
-      <label class="chk"><input type="checkbox" data-k="bob" ${save.bob ? 'checked' : ''}> Head bob</label>`;
-      el.querySelector('select').value = String(save.quality);
-      el.querySelectorAll('[data-k]').forEach((inp) => {
-        inp.oninput = inp.onchange = () => {
-          const k = inp.dataset.k;
-          save[k] = inp.type === 'checkbox' ? inp.checked : +inp.value;
-          if (k === 'quality') applyQuality(); if (k === 'volume' && master) master.gain.value = save.volume; if (k === 'fov') camera.fov = save.fov;
-          persist();
-        };
-      });
-    });
-  };
-  opts();
+function syncSettings(){
+  document.body.classList.toggle('calm',!!save.calm);
+  canvas.style.filter=save.brightness===1?'none':'brightness('+save.brightness+')';
+  $('audio').classList.toggle('silent',!save.volume);
+  $('audio').title=save.volume?'Mute audio':'Unmute audio';
+  $('audio').setAttribute('aria-label',$('audio').title);
+  for(const el of document.querySelectorAll('[data-k]')){
+    const k=el.dataset.k,v=save[k];
+    if(el.type==='checkbox')el.checked=!!v;
+    else {
+      el.value=v;
+      if(el.type==='range')el.previousElementSibling.value=k==='sens'?v.toFixed(1)+'×':k==='fov'?v+'°':Math.round(v*100)+'%';
+    }
+  }
+  if(master)master.gain.value=save.volume;
 }
-
-/* ================= start ================= */
-buildTextures(); buildMaterials();
+function setupMenus(){
+  function refreshTitle(){
+  const valid=Number.isInteger(save.level)&&!!LEVELS[save.level];
+  $('continue').hidden=!valid;
+  if(valid)$('continue').querySelector('small').textContent=LEVELS[save.level].name;
+  $('best').textContent=save.best?'BEST '+fmt(save.best):'';
+  $('newGame').onclick=()=>{if(valid)$('replace').showModal();else newGame();};
+  }
+  refreshTitle();
+  function goToTitle(){
+    if (devBeacon)devBeacon.visible=false;
+    if (hallMesh) hallMesh.visible=false;
+    state='menu'; unlock();DEV.on=false;
+    $('menu').hidden=false; $('pause').hidden=$('end').hidden=$('death').hidden=true;
+    document.body.classList.add('titleScreen');document.body.classList.remove('playing');
+    hctx.clearRect(0,0,innerWidth,innerHeight);refreshTitle();syncSettings();
+    if(AC)AC.suspend();
+  }
+  $('replaceRun').onclick=()=>{$('replace').close();newGame();};
+  $('continue').onclick=continueGame;
+  document.querySelectorAll('[data-pop]').forEach(el=>el.onclick=()=>$(el.dataset.pop).showModal());
+  document.querySelectorAll('[data-close]').forEach(el=>el.onclick=()=>el.closest('dialog').close());
+  $('full').hidden=!document.fullscreenEnabled;
+  $('full').onclick=async()=>{
+    try {if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
+    catch{$('full').hidden=true;}
+  };
+  document.addEventListener('fullscreenchange',()=>{
+    $('full').title=document.fullscreenElement?'Exit fullscreen':'Fullscreen';
+    $('full').setAttribute('aria-label',$('full').title);
+  });
+  $('audio').onclick=()=>{
+    if(save.volume){save.lastVol=save.volume;save.volume=0;}else save.volume=save.lastVol||.8;
+    ensureAudio();syncSettings();persist(false);if(save.volume)sfxClick();
+  };
+  $('resume').onclick=()=>{ $('pause').hidden=true;state='play';ensureAudio();lock(); };
+  $('quit').onclick=()=>{persist(false);goToTitle();};
+  $('retry').onclick=()=>{
+    $('death').hidden=true;player.mind=100;player.battery=Math.max(player.battery,60);
+    beginLevel(LV,true,{level:LV,seed,exit:[exitCell.i,exitCell.j],picked:[...picked],retry:true});
+  };
+  $('deathMenu').onclick=()=>{
+    save.checkpoint={level:LV,seed,exit:[exitCell.i,exitCell.j],picked:[...picked],retry:true};persist(false);goToTitle();
+  };
+  $('endMenu').onclick=goToTitle;
+  $('noteClose').onclick=closeNote;
+  $('journalClose').onclick=()=>{$('journal').hidden=true;state='play';lock();};
+  const slider=(label,k,min,max,step)=>'<label>'+label+'<output></output><input type="range" data-k="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>';
+  const toggle=(label,k)=>'<label class="chk"><input type="checkbox" data-k="'+k+'">'+label+'</label>';
+  for(const box of document.querySelectorAll('.optbox')){
+    box.innerHTML=slider('Look sensitivity','sens',.3,3,.1)+slider('Field of view','fov',60,100,1)+
+      slider('Brightness','brightness',.6,1.8,.05)+slider('Volume','volume',0,1,.05)+
+      '<label>Graphics<select data-k="quality"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option></select></label>'+
+      (software?'<div class="dim">Using software rendering. Lower quality improves speed.</div>':'')+
+      toggle('Camcorder filter','camcorder')+toggle('Head bob','bob')+toggle('Reduced flicker','calm')+toggle('Minimal HUD','minimal')+toggle('Show frame rate','fps');
+    box.oninput=e=>{
+      const k=e.target.dataset.k;if(!k)return;
+      save[k]=e.target.type==='checkbox'?e.target.checked:+e.target.value;
+      if(k==='quality')applyQuality();
+      if(k==='fov'){camera.fov=save.fov;camera.updateProjectionMatrix();}
+      syncSettings();persist(false);
+    };
+  }
+  syncSettings();
+}
+loadingStatus.textContent='Developing film…';
+await new Promise(resolve=>setTimeout(resolve,25));
+buildTextures();
+// Photographic surface layers, retained as canvases for the software renderer.
+await Promise.all(['wallpaper','carpet','ceiling','concrete'].map(async name => {
+  try {
+    const img = new Image(); img.src = './real-' + name + '.webp'; await img.decode();
+    const c = cnv(512,512), ctx = c.getContext('2d');
+    ctx.drawImage(img,0,0,512,512);
+    if(name === 'ceiling') { ctx.fillStyle='rgba(42,38,30,.42)'; for(let i=0;i<512;i+=256){ctx.fillRect(i,0,2,512);ctx.fillRect(0,i,512,2);} }
+    TX[name] = tex(c); TX[name+'N'] = tex(normalMap(c,name==='carpet'?1.4:.75),false);
+    if(name==='concrete') { TX.floorConcrete=tex(c); TX.floorConcreteN=TX.concreteN; }
+  } catch(e) { console.warn('Surface fallback:',name,e); }
+}));
+buildMaterials();
 applyQuality();
 setupMenus();
-// the title screen shows Level 0
-LV = 0; L = LEVELS[0]; seed = 7;
-scene.fog = new THREE.FogExp2(darkFog(), L.fogD); scene.background = darkFog();
-hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2] * 0.05; ambient.intensity = 0.01; MAT.light.color.setRGB(2.1, 2.0, 1.75); MAT.trim.color.set(L.trim);
-for (const pl of lightPool) { pl.color.set(L.light); pl.distance = L.lightD * 0.6; }
-player.x = L.cs / 2; player.z = L.cs / 2;
-updateChunks(player.x, player.z, 999);
-$('loading').hidden = true;
+$('loading').hidden=true;
+document.querySelector('.menuList').hidden=false;
 requestAnimationFrame(frame);
 /* ================= online: be the monster ================= */
 const $$ = (id) => document.getElementById(id);
@@ -2439,10 +2636,11 @@ function hostPeer() {
 // one-code rooms: claim a code on the broker, answer every friend who knocks
 async function hostRoom() {
   if (NET.sig) return;
-  NET.sig = 'opening';
+  const attempt={};NET.sig=attempt;
   for (let tries = 0; tries < 4; tries++) {
     const code = makeCode(), sig = new Signal(roomId(code));
-    try { await sig.open(); } catch (e) { sig.close(); if (e.message === 'taken') continue; break; }
+    try { await sig.open(); } catch (e) { sig.close(); if(NET.sig!==attempt)return; if (e.message === 'taken') continue; break; }
+    if(NET.sig!==attempt||NET.role!=='host'){sig.close();return;}
     NET.sig = sig; NET.code = code; $$('roomCode').textContent = code;
     netStatus('roomStatus', 'Waiting for friends to join...');
     sig.onmsg = async (m) => {
@@ -2578,7 +2776,8 @@ function guestTick(dt) {
 
 // ---- round flow ----
 function beginOnlineRound(sd, ex) {
-  ensureAudio(); clearAvatars();
+  networkSession=true; document.body.classList.remove('titleScreen');
+  save.elapsed=0;save.notes=[];ensureAudio(); clearAvatars();
   $$('online').hidden = true; $$('roundEnd').hidden = true; $$('menu').hidden = true; $$('death').hidden = true; $$('end').hidden = true;
   setupLevel(0, false, sd, ex);
   save.water = 1; save.batteries = 1; player.battery = 100; player.mind = 100;
@@ -2600,7 +2799,7 @@ function showRoundEnd(res) {
   $$('reList').textContent = res.map((r) => `${r.name}${r.id === NET.myId ? ' (you)' : ''} - ${r.monster ? 'the tall one' : r.escaped ? 'escaped' : 'caught'}`).join('\n');
   $$('reAgain').textContent = NET.role === 'host' ? 'NEXT ROUND' : 'Waiting for the host...';
   $$('reAgain').disabled = NET.role !== 'host';
-  $$('roundEnd').hidden = false; state = 'roundend'; unlock();
+  $$('journal').hidden=$$('note').hidden=true; $$('roundEnd').hidden = false; state = 'roundend'; unlock();
 }
 function netTick(dt) {
   if (!online()) return;
@@ -2610,21 +2809,47 @@ function netTick(dt) {
   if (NET.spectate) { camera.position.y = player.y + 2.2; }
 }
 function leaveOnline() {
+  NET.role='off';
   for (const e of NET.peers) e.peer.close(); if (NET.host) NET.host.close(); if (NET.sig && NET.sig.close) NET.sig.close();
   clearAvatars(); NET.role = 'off'; NET.peers = []; NET.host = null; NET.players.clear(); NET.monsterId = -1; NET.spectate = false;
   $$('roundEnd').hidden = true; $$('online').hidden = true; location.reload();
 }
 {
   const tab = (h) => { $$('hostBox').classList.toggle('hidden', !h); $$('joinBox').classList.toggle('hidden', h); if (h) { NET.role = 'host'; NET.myId = 0; addPlayer(0, NET.name || 'Host'); refreshLobby(); hostRoom(); } else setTimeout(() => $$('joinCode').focus(), 0); };
-  $$('onlineBtn').onclick = () => { NET.name = (prompt('Name for your friends to see?', 'Player') || 'Player').slice(0, 14); $$('online').hidden = false; $$('menu').hidden = true; tab(true); };
-  $$('onlineClose').onclick = () => { $$('online').hidden = true; $$('menu').hidden = false; };
-  $$('tabHost').onclick = () => tab(true);
-  $$('tabJoin').onclick = () => tab(false);
+  $$('onlineBtn').onclick = () => { $$('online').hidden = false; $$('menu').hidden = true; $$('playerName').focus(); };
+  $$('onlineClose').onclick = () => {
+    if(online()||NET.sig||NET.host) {leaveOnline();return;}
+    $$('online').hidden=true;$$('menu').hidden=false;$$('onlineBtn').focus();
+  };
+  function chooseRoom(host){
+    if(NET.joining)return;
+    NET.name=$$('playerName').value.trim().slice(0,14)||'Player';
+    $$('tabHost').classList.toggle('selected',host);
+    $$('tabJoin').classList.toggle('selected',!host);
+    if(!host && NET.role==='host'){
+      if(NET.sig?.close)NET.sig.close(); NET.sig=null;NET.code=null;
+      for(const e of NET.peers)e.peer.close();NET.peers=[];NET.players.clear();NET.role='off';
+    }
+    if(host && NET.role==='guest'){ NET.role='off';if(NET.host)NET.host.close();NET.host=null; if(NET.sig?.close)NET.sig.close();NET.sig=null;NET.role='off';}
+    if(host && NET.role==='host')return;
+    if(host){$$('roomCode').textContent='.....';netStatus('roomStatus','Making a game code…');}
+    tab(host);
+  }
+  $$('playerName').oninput=()=>{
+    NET.name=$$('playerName').value.trim()||'Player';
+    if(NET.role==='host'&&NET.players.has(0)){NET.players.get(0).name=NET.name;refreshLobby();}
+  };
+  $$('tabHost').onclick=()=>chooseRoom(true);
+  $$('tabJoin').onclick=()=>chooseRoom(false);
   $$('hostAccept').onclick = hostAccept;
-  $$('roomCopy').onclick = () => { if (NET.code) navigator.clipboard.writeText(NET.code); };
+  $$('roomCopy').onclick = async () => {
+    if(!NET.code)return;
+    try{await navigator.clipboard.writeText(NET.code);$$('roomCopy').textContent='COPIED';setTimeout(()=>$$('roomCopy').textContent='COPY',1600);}
+    catch{netStatus('roomStatus','Select the code to copy it.');}
+  };
   $$('joinRoom').onclick = joinRoom;
   $$('joinCode').oninput = (e) => { e.target.value = cleanCode(e.target.value); };
-  $$('joinCode').onkeydown = (e) => { if (e.key === 'Enter') joinRoom(); e.stopPropagation(); };
+  $$('joinCode').onkeydown = (e) => { if (e.key === 'Enter') joinRoom(); if(e.key!=='Escape')e.stopPropagation(); };
   $$('hostCopy').onclick = () => navigator.clipboard.writeText($$('hostOut').value);
   $$('hostStart').onclick = hostStart;
   $$('monPick').onchange = (e) => { NET.monPick = e.target.value; };
@@ -2639,6 +2864,7 @@ window.__bk = { renderer, lightPool, LAMP_U, get myBody() { return myBody; }, ge
 
 // stir the Poolrooms water: a wake behind you as you wade, a big splash when you drop in, and drips from the ceiling far above
 function stirWater(dt) {
+  if(software)return;
   const on = LV === 3;
   if (on) {
     const inW = !DEV.on && floorAt(player.x, player.z) < -0.5;

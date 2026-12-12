@@ -2,50 +2,62 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Backrooms</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Backrooms • Pocket Arcade</title>
 <link rel="icon" href="icons/icon32.png">
+<link rel="preload" href="rooms.webp" as="image">
+<link rel="preload" href="BebasNeue_400Regular.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="game.css">
 </head>
-<body>
-<canvas id="view"></canvas>
-<canvas id="hud"></canvas>
-<div id="loading" class="overlay"><p class="mono">generating the rooms…</p></div>
-
+<body class="titleScreen">
+<canvas id="view"></canvas><canvas id="hud"></canvas>
 <div id="menu" class="overlay menu">
-  <div class="menuSide">
-    <p class="kicker">POCKET ARCADE PRESENTS</p>
-    <h1 class="title">BACKROOMS</h1>
-    <p class="tag">You clipped out of reality. The rooms go on forever. Find the way out.</p>
-    <nav class="menuList">
-      <button id="continue" class="mi" hidden><span>Continue</span></button>
-      <button id="newGame" class="mi"><span>New game</span></button>
-      <button id="onlineBtn" class="mi"><span>Play online</span></button>
-      <details class="mi"><summary><span>Settings</span></summary><div class="drawer"><h2>Settings</h2><div class="optbox"></div></div></details>
-      <details class="mi"><summary><span>How to play</span></summary><div class="drawer"><h2>How to play</h2>
-      <table>
-        <tr><td>Move / look</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> + mouse</td></tr>
-        <tr><td>Sprint / crouch / jump</td><td><kbd>Shift</kbd> / <kbd>Ctrl</kbd> or <kbd>C</kbd> / <kbd>Space</kbd></td></tr>
-        <tr><td>Pick up / read</td><td><kbd>E</kbd></td></tr>
-        <tr><td>Flashlight</td><td><kbd>F</kbd> · <kbd>R</kbd> swaps in spare batteries</td></tr>
-        <tr><td>Drink almond water</td><td><kbd>Q</kbd> restores your mind</td></tr>
-        <tr><td>Journal</td><td><kbd>Tab</kbd></td></tr>
-        <tr><td>Third person</td><td><kbd>T</kbd></td></tr>
-        <tr><td>Camcorder filter</td><td><kbd>V</kbd></td></tr>
-        <tr><td>Pause</td><td><kbd>Esc</kbd></td></tr>
-      </table>
-      <p class="dim"><b>Play online:</b> one player is the tall one and hunts; everyone else has to reach the exit. The monster is taller, faster, has no flashlight and never loses its mind.</p>
-      <p class="dim">Follow the red arrows someone painted before you. Your mind wears down over time, faster in the dark. Something tall walks where the lights flicker: if it sees you, break its line of sight.</p>
-      </div></details>
+  <div class="capture"></div>
+  <header>
+    <a href="../../index.html"><svg class="i left" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg> Pocket Arcade</a>
+    <div class="tools">
+      <button id="audio" title="Mute audio" aria-label="Mute audio"><svg class="i sound" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 5q6 7 0 14"/></svg><svg class="i mute" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></svg></button>
+      <button id="full" title="Fullscreen" aria-label="Fullscreen"><svg class="i full" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+    </div>
+  </header>
+  <main class="menuSide">
+    <div class="kicker"><i></i> Recovered footage</div>
+    <h1>BACKROOMS</h1>
+    <div id="loading" role="status"><span></span><b id="status">Loading footage…</b></div>
+    <nav class="menuList" hidden>
+      <button id="continue" hidden><svg class="i continue" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 1 2.34 5.66M4 6v6h6M12 8v4l3 2"/></svg>Continue<small></small></button>
+      <button id="newGame"><svg class="i new" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4 19 12 6 20Z"/></svg>New game</button>
+      <button id="onlineBtn"><svg class="i online" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M12.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14q4 1 4 6"/></svg>Play online</button>
+      <button data-pop="options"><svg class="i settings" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M19 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0"/></svg>Settings</button>
+      <button data-pop="help"><svg class="i book" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C10 4 6 4 2 5v14q6-2 10 0 4-2 10 0V5q-6-2-10 1v13"/></svg>How to play</button>
     </nav>
-    <p id="best" class="dim best"></p>
-  </div>
+  </main>
+  <footer><div class="tape"><svg class="i tape" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM7 19l1-3h8l1 3M7 8h10a2 2 0 1 1 0 4H7a2 2 0 1 1 0-4ZM7 8a2 2 0 1 1 0 4M17 8a2 2 0 1 0 0 4"/></svg> <span>VHS</span><span class="version">V4.8</span><span id="best"></span></div>
+    <div class="rec"><i></i> REC <time id="tc">00:00:00:00</time></div>
+  </footer>
 </div>
-
+<dialog id="replace"><h2>Start over?</h2><p>A new game will replace your current solo checkpoint.</p><div class="tabs"><button data-close>Cancel</button><button class="big" id="replaceRun">Start over</button></div></dialog>
+<dialog id="options"><button data-close aria-label="Close settings"><svg class="i close" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button><h2>Settings</h2><div class="optbox"></div><button class="big" data-close>Done</button></dialog>
+<dialog id="help"><button data-close aria-label="Close instructions"><svg class="i close" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button><h2>How to play</h2>
+<p>Follow the red arrows through four levels. If the lights flicker, get out of sight. Stay near working lights to slow the loss of your mind.</p>
+<p class="touchHelp">Drag on the left to move and on the right to look. Hold Run or Crouch while moving. Tap Use near an object.</p>
+<table>
+<tr><td>Move / look</td><td>W A S D / Mouse or arrows</td></tr>
+<tr><td>Run / crouch / jump</td><td>Shift / C or Ctrl / Space</td></tr>
+<tr><td>Pick up or read</td><td>E</td></tr>
+<tr><td>Flashlight / swap battery</td><td>F / R</td></tr>
+<tr><td>Drink almond water</td><td>Q</td></tr>
+<tr><td>Journal</td><td>Tab</td></tr>
+<tr><td>Third person / camcorder</td><td>T / V</td></tr>
+<tr><td>Pause solo game</td><td>Escape or P</td></tr>
+</table>
+<p class="dim">In online play, one of you hunts the others. Survivors must reach the exit before they're caught.</p>
+<button class="big" data-close>Got it</button></dialog>
 <div id="online" class="overlay" hidden>
   <div class="panel">
     <h2>PLAY ONLINE</h2>
     <p class="tag">One of you is <b>the tall one</b>. Everyone else has to find the way out before it finds them.</p>
-    <p class="dim">The host gets a 5-letter game code. Friends type it in to join.</p>
+    <p class="dim">Host a game to get a five letter code, or enter a friend’s code to join.</p><label class="row">Display name <input type="text" id="playerName" maxlength="14" autocomplete="off" placeholder="Player"></label>
     <div class="tabs"><button id="tabHost">HOST A GAME</button><button id="tabJoin">JOIN A GAME</button></div>
 
     <div id="hostBox" class="hidden">
@@ -93,14 +105,12 @@
 
 <div id="devPad" class="overlay" hidden><div class="panel small"><p class="dim">DEVELOPER ACCESS</p><div id="devDigits"><span></span><span></span><span></span><span></span></div><p id="devMsg" class="dim"></p></div></div>
 
-<div id="pause" class="overlay" hidden><div class="panel small"><h2>PAUSED</h2><button id="resume" class="big">RESUME</button><details open><summary>Settings</summary><div class="optbox"></div></details><button id="quit">Quit to title (progress is saved)</button></div></div>
-<div id="note" class="overlay" hidden><div class="paper"><p id="noteNum" class="mono dim"></p><p id="noteText"></p><button id="noteClose">Put it away [E]</button></div></div>
-<div id="journal" class="overlay" hidden><div class="panel"><h2>JOURNAL</h2><p id="journalInv" class="mono dim"></p><div id="journalList"></div><button id="journalClose">Close [Tab]</button></div></div>
+<div id="pause" class="overlay" hidden><div class="panel small"><h2>Paused</h2><p class="mono" id="where"></p><button id="resume" class="big">RESUME</button><details><summary>Settings</summary><div class="optbox"></div></details><button id="quit">Save and quit to title</button></div></div>
+<div id="note" class="overlay" hidden><div class="paper"><p id="noteNum" class="mono dim"></p><p id="noteText"></p><button id="noteClose">Put away</button></div></div>
+<div id="journal" class="overlay" hidden><div class="panel"><h2>JOURNAL</h2><p id="journalInv" class="mono dim"></p><div id="journalList"></div><button id="journalClose">Close journal</button></div></div>
 <div id="death" class="overlay dark" hidden><div class="panel small"><h1 id="deathTitle"></h1><p id="deathSub" class="dim"></p><button id="retry" class="big">TRY THIS LEVEL AGAIN</button><button id="deathMenu">Title screen</button></div></div>
 <div id="end" class="overlay light" hidden><div class="panel small"><h1>YOU WOKE UP</h1><p>The light faded into an ordinary morning. The hum is gone. Mostly.</p><p class="mono">Time lost: <b id="endTime"></b><br>Notes found: <b id="endNotes"></b></p><button id="endMenu" class="big">TITLE SCREEN</button></div></div>
-<script type="module" src="game.js"></script>
-<script>window.TOUCH = {"joy": true, "look": true, "pause": "Escape", "buttons": [{"t": "Use", "c": "KeyE"}, {"t": "Jump", "c": "Space"}, {"t": "Light", "c": "KeyF"}, {"t": "Crouch", "c": "KeyC"}, {"t": "Run", "c": "ShiftLeft"}, {"t": "Drink", "c": "KeyQ"}]};</script>
+<script src="controls.js"></script>
 <script src="../../shared/touch.js"></script>
-<a href="../../index.html" style="position:fixed;left:10px;bottom:10px;z-index:99999;font:700 13px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 10px;text-decoration:none">&#9664; Arcade</a>
-</body>
-</html>
+<script type="module" src="game.js"></script>
+</body></html>

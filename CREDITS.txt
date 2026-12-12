@@ -1,7 +1,7 @@
 POCKET ARCADE: credits
 
 Games (all made for this collection)
-  Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Backrooms, Odd One Out, Neon Bay Nights.
+  Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Backrooms, Odd One Out, Lucky Lane, Neon Bay Nights, Frostline.
   Their code, characters, maps, textures, sounds and icons were created for these games.
 
 Car models used in Nitro Pitch
@@ -26,3 +26,6 @@ Frostline
   Title art, icon source, mountain panoramas and material textures generated with OpenAI image generation.
   Barlow Condensed Bold, Copyright 2017 The Barlow Project Authors. SIL OFL 1.1, see games/frostline/assets/OFL.txt.
 
+Backrooms 4.8
+Bebas Neue by Dharma Type, copyright 2010. SIL Open Font License 1.1 in games/lost-levels/OFL.txt.
+Original generated artwork for the title screen.
