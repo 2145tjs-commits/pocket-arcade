@@ -9,15 +9,13 @@
   const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const shaBytes = async (s) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
   const norm = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+  // One question (refreshed weekly). Answering it opens the code box; the code itself is never given away.
   const PUZZLES = [
-    { q: "Fortnite Infinite Season 1 dropped you onto a brand-new continent. Finish the map&rsquo;s name: <b class=\"mono\">___ Bay</b>", hint: "There&rsquo;s a giant wall across the island. Think of another word for wall.", a: [{"h":"f0dc3075f012ecffa9225a29f5dda815bb4aac0c0f97edfb894152c1e7e0ec1d","e":123},{"h":"5828f03d3971d94e83234da1dd0add9ea8fbca9ad5ba6151f7040b206b6654fe","e":43},{"h":"65a48231582c14e19913e3a0419cd1b094d283befaff8387525e7b7732d0dcd4","e":153},{"h":"5828f03d3971d94e83234da1dd0add9ea8fbca9ad5ba6151f7040b206b6654fe","e":43},{"h":"bd83774ba794d32a75b9d66ca35c164e78ea830f6578454c2346ed90ce05ab3c","e":144}] },
-    { q: "Players roasted the new Infinite skins for looking fake. Epic&rsquo;s CEO replied that Epic is &ldquo;all in on ___.&rdquo;", hint: "Two letters. What people said made the skins.", a: [{"h":"32e83e92d45d71f69dcf9d214688f0375542108631b45d344e5df2eb91c11566","e":85},{"h":"32e83e92d45d71f69dcf9d214688f0375542108631b45d344e5df2eb91c11566","e":85},{"h":"991d0abc29f0927968dbcaa01a2467d4b9afdf3315ecd2f12c1e6c1ceda92923","e":226},{"h":"32e83e92d45d71f69dcf9d214688f0375542108631b45d344e5df2eb91c11566","e":85},{"h":"6351825030155836664876686dcff61b6a91254a0458537072a1b26ad151b5ce","e":19}] },
-    { q: "Finish it: <b class=\"mono\">Bombardiro ___</b>", hint: "Italian brainrot. Half bomber plane, half reptile.", a: [{"h":"4bfa32ef333e222cefc445aa4288a4303a39dece3b75edeb55d05b156244e1ec","e":65},{"h":"f40ce690ff45517de906598dda4d76dcbaf58c35f8d1ea3f9d063f41c91d9c96","e":109},{"h":"02766f3002eaa501317fc1ac658a30ec6fba6be867f2624ce7d2b8bc31a83ca8","e":52},{"h":"5853af818e9af7a695de05fc568a373dead956c1b422ca7a1f929b5a8f308d62","e":60},{"h":"708f0ebf093652ecdc3d772330a68ca7466b71bfd9f45fd0a39d8eae86cd9136","e":176}] },
-    { q: "Finish the Roblox guy&rsquo;s line: <b class=\"mono\">huss huss huss&hellip; in this town, everybody goes out ___ except me</b>", hint: "The thing everyone else is doing on a Friday night.", a: [{"h":"635a0d1ae1d6da587d102ab90686fd49d2239bb3fba07c12a6330e884e6bfcb3","e":181},{"h":"1d0fea39ec33ff7543f345be85d1ccd34d6d864297d4151b737802cb294a338c","e":35},{"h":"9fcc1d9dcb21aec2abfe48ce50a96a32d5d2053223983fc3caf9c9b47c0669c2","e":183},{"h":"9d8bbe97e52954ae6dea1e932c6ed21209b268dbfa2d6bd2d527601657c1e49e","e":138},{"h":"68989d7ad48d976f55f724b568ea0b5123c2ac0993444a889ae87328c320a9ec","e":72}] },
+    { q: "&ldquo;I can&rsquo;t do Nathan!&rdquo; Finish the kid&rsquo;s complaint: <b class=\"mono\">You&rsquo;re playing on a controller with one million trillion ___</b>", hint: "Fortnite. It&rsquo;s the thing controllers get that helps you hit your shots.", a: [{"h":"c448a7e0f9bdf4d4b5c12e752da646788d569c15c930c849958f3e3b59a1b2a0"},{"h":"c448a7e0f9bdf4d4b5c12e752da646788d569c15c930c849958f3e3b59a1b2a0"},{"h":"a83b3e543ccd9eab8e681bcadd8354afa6ad4fe4d28c795eb1a49002e5d8f559"},{"h":"ac065e43db854ad28f614f51b322e428ec4e96541e1870663a305353e29a6d91"},{"h":"c448a7e0f9bdf4d4b5c12e752da646788d569c15c930c849958f3e3b59a1b2a0"},{"h":"b537b9f0d02a5c5571ce1a138773550e9f46039b7be5be7ba62cb4ae2a26cd7a"}] },
   ];
   const HINT_AFTER = 3;
   let box, term, mode = 'down', rain = null, busy = false, solvedCount = 0;
-  const digits = ['', '', '', ''];
+  let solved = false;
 
   // ---- matrix rain ----
   const startRain = () => {
@@ -59,7 +57,7 @@
 
   const showCode = async () => {
     enterHack(); mode = 'code';
-    const known = digits.every(Boolean) ? `<div class="known">recovered: <b>${digits.join(' ')}</b></div>` : '';
+    const known = solved ? '<div class="known">question cleared <b>&#10003;</b> &middot; now prove you know the code</div>' : '';
     term.innerHTML = `<div class="bar"><span>root@pocket-arcade:~</span><span class="dots"><i></i><i></i><i></i></span></div>
       <div class="body"><p class="ln" id="l1"></p><p class="ln dim" id="l2"></p>${known}
       <form class="codeForm" autocomplete="off"><span class="pr">&gt;</span><input type="password" inputmode="numeric" maxlength="8" spellcheck="false" aria-label="Access code"><span class="caret"></span></form>
@@ -76,13 +74,12 @@
   const showPuzzles = () => {
     enterHack(); mode = 'puzzles';
     term.innerHTML = `<div class="bar"><span>root@pocket-arcade:~/cipher</span><span class="dots"><i></i><i></i><i></i></span></div>
-      <div class="body"><p class="ln" id="l1"></p><p class="ln dim">only real ones know these · each answer leaks a digit · hints unlock after ${HINT_AFTER} fails</p>
-      <ol class="pzList">${PUZZLES.map((p, i) => `<li class="pzCard${digits[i] ? ' done' : ''}" data-i="${i}" style="animation-delay:${0.15 + i * 0.12}s"><div class="pzNum">0${i + 1}</div><div class="pzBody"><p class="pzQ">${p.q}</p>
-        <form class="pzRow" autocomplete="off"><span class="pr">&gt;</span><input type="text" maxlength="24" spellcheck="false" placeholder="answer" ${digits[i] ? 'disabled' : ''}><button>RUN</button><button type="button" class="pzHintBtn">HINT</button></form>
-        <p class="pzHint" hidden>${p.hint}</p><p class="pzBad"></p></div><div class="pzDigit">${digits[i]}</div></li>`).join('')}</ol>
-      <div class="pzCode"><span>key</span>${digits.map((d) => `<b class="pzSlot${d ? ' got' : ''}">${d || '_'}</b>`).join('')}</div>
+      <div class="body"><p class="ln" id="l1"></p><p class="ln dim">only real ones know this · answer it to reach the code box · hint unlocks after ${HINT_AFTER} fails</p>
+      <ol class="pzList">${PUZZLES.map((p, i) => `<li class="pzCard${solved ? ' done' : ''}" data-i="${i}" style="animation-delay:${0.15 + i * 0.12}s"><div class="pzNum">0${i + 1}</div><div class="pzBody"><p class="pzQ">${p.q}</p>
+        <form class="pzRow" autocomplete="off"><span class="pr">&gt;</span><input type="text" maxlength="24" spellcheck="false" placeholder="answer" ${solved ? 'disabled' : ''}><button>RUN</button><button type="button" class="pzHintBtn">HINT</button></form>
+        <p class="pzHint" hidden>${p.hint}</p><p class="pzBad"></p></div><div class="pzDigit">${solved ? '&#10003;' : ''}</div></li>`).join('')}</ol>
       <p class="foot dim">[O] code box &nbsp; [Esc] exit</p></div>`;
-    typeOut(term.querySelector('#l1'), 'VIBE CHECK... 4 QUESTIONS DETECTED');
+    typeOut(term.querySelector('#l1'), 'VIBE CHECK... 1 QUESTION DETECTED');
     term.querySelectorAll('.pzCard').forEach((card) => {
       const i = +card.dataset.i, f = card.querySelector('form'), inp = card.querySelector('input'), bad = card.querySelector('.pzBad'), hb = card.querySelector('.pzHintBtn');
       let tries = 0; hb.disabled = true; hb.textContent = `HINT [${HINT_AFTER}]`;
@@ -92,13 +89,11 @@
         const v = norm(inp.value);
         const hv = v && await sha(v), hit = hv && PUZZLES[i].a.find((x) => x.h === hv);
         if (hit) {
-          const d = String(hit.e ^ (await shaBytes('pa:' + v))[0]); digits[i] = d;
+          solved = true;
           card.classList.add('done'); glitch(card);
-          const dg = card.querySelector('.pzDigit'); scramble(dg, d);
-          const slot = term.querySelectorAll('.pzSlot')[i]; scramble(slot, d); slot.classList.add('got');
+          scramble(card.querySelector('.pzDigit'), '\u2713');
           inp.disabled = true; bad.textContent = '';
-          const next = term.querySelector('.pzCard:not(.done) input');
-          if (next) next.focus(); else setTimeout(() => { glitch(); setTimeout(showCode, 260); }, 1100);
+          setTimeout(() => { glitch(); setTimeout(showCode, 260); }, 1100);
         } else {
           tries++; bad.textContent = `ERR: invalid key (${tries})`;
           if (tries >= HINT_AFTER) { hb.disabled = false; hb.textContent = 'HINT'; } else hb.textContent = `HINT [${HINT_AFTER - tries}]`;
