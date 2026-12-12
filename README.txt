@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v10.9 (2026-12-12)
+- Backrooms 5.1: new Level 94 'Motion' after the Poolrooms. An outdoor clay town with houses you can walk into, a floating castle over the exit, a day that turns to night (and something that comes out after dark), stop-motion effects and realistic grass that sways in the wind and parts as you walk through it.
+
 v10.8 (2026-12-12)
 - Backrooms 5.0: sharper 1024px textures, roughness maps on walls, carpet, ceiling and concrete, bigger flashlight shadows and less grain on Ultra (pitfalls and crawl holes kept). Frostline 1.1: Ultra adds micro-surface shading, low haze, higher resolution and more snow.
 

@@ -85,7 +85,7 @@ const scene = new THREE.Scene();
 const dust=software ? null : createDust(scene,620,12);
 function updateDust(time){
   if(!dust)return;
-  dust.points.visible=save.quality>0 && LV!==3 && state==='play';
+  dust.points.visible=save.quality>0 && LV!==3 && !L.outdoor && state==='play'; // indoor dust only: against Level 94's bright sky it reads as a glowing dome
   if(!dust.points.visible)return;
   const u=dust.material.uniforms;
   u.cam.value.copy(camera.position);
@@ -298,6 +298,30 @@ function buildTextures() {
     return [236 * k, 242 * k, 244 * k, grout ? 0.2 : 0.8];
   });
   TX.tile = tex(p.color); TX.tileN = tex(normalMap(p.height, 3), false);
+  // Level 94: plasticine. Pastel clay siding with thumb smudges, lumpy grass, red shingles
+  p = pixels(512, (x, y) => {
+    const board = Math.floor(y / 64), by = y % 64, groove = by < 4 ? 1 : 0, n = fbm(x / 34, y / 34, 81, 15.06, 4), thumb = fbm(x / 9, y / 9, 82, 56.9, 2);
+    const k = 0.9 + n * 0.14 + (thumb - 0.5) * 0.06 - groove * 0.22 + (ihash(board, 0, 83) - 0.5) * 0.05;
+    return [246 * k, 226 * k, 196 * k, 0.6 - groove * 0.5 + n * 0.2 + thumb * 0.08];
+  });
+  TX.clay = tex(p.color); TX.clayN = tex(normalMap(p.height, 2.2), false);
+  p = pixels(512, (x, y) => {
+    const n = fbm(x / 40, y / 40, 84, 12.8, 4), tuft = fbm(x / 7, y / 7, 85, 73.1, 2), dot = ihash(x >> 3, y >> 3, 86) > 0.992 ? 1 : 0;
+    const k = 0.82 + n * 0.3 + (tuft - 0.5) * 0.22;
+    return dot ? [250, 238, 120, 0.9] : [92 * k, 168 * k, 70 * k, n * 0.6 + tuft * 0.4];
+  });
+  TX.grass = tex(p.color); TX.grassN = tex(normalMap(p.height, 2.6), false);
+  p = pixels(256, (x, y) => {
+    const row = Math.floor(y / 32), off = row % 2 ? 16 : 0, sx = (x + off) % 32, sy = y % 32, edge = sy > 26 ? 1 : 0, gap = sx < 2 ? 1 : 0, n = fbm(x / 20, y / 20, 87, 12.8, 3);
+    const k = 0.85 + n * 0.2 - edge * 0.3 - gap * 0.25 + (ihash(Math.floor((x + off) / 32), row, 88) - 0.5) * 0.1;
+    return [196 * k, 70 * k, 58 * k, 0.6 - edge * 0.5 - gap * 0.4];
+  });
+  TX.roof = tex(p.color); TX.roofN = tex(normalMap(p.height, 3), false);
+  { const c = cnv(128, 128), g = c.getContext('2d');
+    g.fillStyle = '#5a3b22'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#fff'; g.fillRect(10, 10, 108, 108);
+    g.fillStyle = '#5a3b22'; g.fillRect(60, 10, 8, 108); g.fillRect(10, 60, 108, 8);
+    g.fillStyle = 'rgba(214,72,82,.85)'; g.beginPath(); g.moveTo(10, 10); g.quadraticCurveTo(30, 60, 14, 118); g.lineTo(10, 118); g.fill(); g.beginPath(); g.moveTo(118, 10); g.quadraticCurveTo(98, 60, 114, 118); g.lineTo(118, 118); g.fill();
+    TX.window = tex(c); }
   // water ripples
   p = pixels(256, (x, y) => { const n = fbm(x / 24, y / 24, 81, 10.67, 4); return [n * 255, n * 255, n * 255, n]; });
   TX.waterN = tex(normalMap(p.height, 5), false);
@@ -331,6 +355,7 @@ function buildTextures() {
     1: ['FIND THE GREEN SIGN', 'BLACK DOOR = WAY DOWN', 'FOLLOW THE ARROWS'],
     2: ['CLIMB THE LIT LADDER', 'THE WAY OUT IS UP', 'ARROWS -> LADDER'],
     3: ['SWIM FOR THE LIGHT', 'THE WHITE DOORWAY'],
+    4: ['GO TO THE CASTLE', 'INSIDE BEFORE DARK', 'THE HOUSES ARE SAFE', 'SMILE FOR THE CAMERA', 'IT MOVES WHEN YOU BLINK'],
     f: ['KEEP WALKING', "DON'T STOP", 'IT HEARS THE LIGHTS', 'NOT ALONE', 'how long has it been'],
   };
   { let n = 0; for (const k of [0, 1, 2, 3, 'f']) { WORDS[k] = { from: n, len: WORDS[k].length, list: WORDS[k] }; n += WORDS[k].length; } }
@@ -372,6 +397,10 @@ const LEVELS = [
     bake: { amb: 0.004, I: 1.8, r0: 1.5, R: 9, col: [1, 0.62, 0.32] }, darkT: 0.54, wall: 'metal', floor: 'grate', ceil: 'metal', trim: 0x2a1c12, exitDist: 22, spawn: 28, speed: 4.3, notes: [5, 6], surface: 'metal', hum: 0.25, water: 0.012, battery: 0.02, dark: true },
   { name: 'LEVEL 3', sub: 'The Poolrooms', cs: 4, wh: 3.4, fog: 0xd8f0f4, fogD: 0.022, hemi: [0xe8fbff, 0xa8dce6, 0.7], amb: 0.18, light: 0xf2fbff, lightI: 1.5, lightD: 10,
     bake: { amb: 0.04, I: 0.42, r0: 3, R: 9, col: [0.9, 1, 1] }, darkT: 0.8, wall: 'tile', floor: 'tile', ceil: 'tile', trim: 0xd0dde0, exitDist: 16, spawn: 1e9, speed: 0, notes: [7], surface: 'tile', hum: 0, water: 0, battery: 0, dark: false },
+  // Level 94: outdoors. Grass hills and a little clay town under a blue sky, a castle floating over the way out.
+  // Everything looks hand-made and moves on twos, like stop motion. Safe by day; after sunset an Animation comes out.
+  { name: 'LEVEL 94', sub: 'Motion', cs: 6, wh: 3.0, fog: 0xcfe6ff, fogD: 0.0062, hemi: [0xdff0ff, 0x6f9a52, 18], amb: 0.5, light: 0xfff4d6, lightI: 0, lightD: 10,
+    bake: { amb: 0.42, I: 0, r0: 1, R: 1, col: [1, 0.97, 0.92] }, darkT: 9, wall: 'clay', floor: 'grass', ceil: 'clay', trim: 0x8a5a36, exitDist: 15, spawn: 105, speed: 4.6, notes: [], surface: 'grass', hum: 0, water: 0.012, battery: 0.008, dark: false, outdoor: true },
 ];
 let LV = 0, L = LEVELS[0], seed = 1;
 const NET = { role: 'off', peers: [], host: null, myId: 0, nextId: 1, monsterId: -1, players: new Map(), sendT: 0, roundOver: false, monPick: 'rand', name: '' };
@@ -387,7 +416,7 @@ const edgeCache = new Map();
 function edge(kind, i, j) {
   const key = ((i + 40000) * 80000 + (j + 40000)) * 2 + kind;
   let v = edgeCache.get(key);
-  if (v === undefined) { v = edgeRaw(kind, i, j) && !forcedOpen(kind, i, j); edgeCache.set(key, v); }
+  if (v === undefined) { v = edgeRaw(kind, i, j) && (LV === 4 || !forcedOpen(kind, i, j)); /* Level 94: open fields; houses keep all their walls */ edgeCache.set(key, v); }
   return v;
 }
 // No sealed rooms: the map is cut into BLK x BLK blocks. Inside each block, walls are knocked out (fewest possible, picked by hash)
@@ -431,6 +460,7 @@ function edgeRaw(kind, i, j) {
     return chash(kind + 1, kind === 0 ? i : Math.floor(i / 3), kind === 0 ? Math.floor(j / 3) : j) < d * 0.7 || chash(kind + 7, i, j) < d * 0.35;
   }
   if (LV === 1) return chash(kind + 1, kind === 0 ? i : Math.floor(i / 4), kind === 0 ? Math.floor(j / 4) : j) < 0.09 || chash(kind + 7, i, j) < 0.05;
+  if (LV === 4) return house(i, j) || house(kind === 0 ? i + 1 : i, kind === 1 ? j + 1 : j);
   if (LV === 2) { const north = chash(9, i, j) < 0.5, chosen = kind === 1 ? north : !north; return !(chosen || chash(11 + kind, i, j) < 0.32); }
   if (abyss(i, j) || abyss(kind === 0 ? i + 1 : i, kind === 1 ? j + 1 : j)) return false;
   return chash(kind + 1, i, j) < 0.1 + 0.12 * cnoise(i * 0.1, j * 0.1, 3);
@@ -468,6 +498,7 @@ const open = (i, j, di, dj) => (di === 1 ? !edge(0, i, j) : di === -1 ? !edge(0,
 function pillar(i, j) {
   if (nearStart(i, j) || nearExit(i, j)) return 0;
   if (LV === 0) return chash(20, i, j) < 0.035 ? 0.32 : 0;
+  if (LV === 4) return !house(i, j) && chash(155, i, j) < 0.1 ? 0.24 : 0; // a lollipop tree
   if (LV === 1) return ((i & 1) === 0 && (j & 1) === 0) ? 0.5 : 0;
   if (LV === 3) { if (abyss(i, j)) return mod(i, 4) === 2 && mod(j, 4) === 2 ? 1.6 : 0; return chash(20, i, j) < 0.05 ? 0.4 : 0; }
   return 0;
@@ -482,12 +513,14 @@ function pitCell(i, j) {
 }
 function inPit(x, z, shrink = 0) { const p = pitCell(Math.floor(x / L.cs), Math.floor(z / L.cs)); return !!p && x > p.x0 + shrink && x < p.x1 - shrink && z > p.z0 + shrink && z < p.z1 - shrink; }
 // crawl holes: a low gap at the foot of some walls, only big enough to get through crouched (the creature can't follow)
-const HOLE_W = 0.95, HOLE_H = 1.0;
+let HOLE_W = 0.95, HOLE_H = 1.0; // Level 94 widens these into doorways
 function crawlHole(kind, i, j) {
+  if (LV === 4) return edge(kind, i, j) && doorEdge(kind, i, j);
   if (LV === 3 || !edge(kind, i, j) || nearStart(i, j)) return false;
   return chash(150 + kind, i, j) < (LV === 2 ? 0.05 : 0.07);
 }
 function inHole(x, z) {
+  if (LV === 4) return false; // Level 94's doorways are tall enough to walk through
   const cs = L.cs, t = (LV === 2 ? 0.16 : 0.11) + 0.19, ci = Math.floor(x / cs), cj = Math.floor(z / cs), hw = HOLE_W / 2;
   for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
     if (crawlHole(0, i, j) && Math.abs(x - (i + 1) * cs) < t && Math.abs(z - (j + 0.5) * cs) < hw) return true;
@@ -495,13 +528,25 @@ function inHole(x, z) {
   }
   return false;
 }
+// Level 94: little clay houses, denser in the town patches, each with one doorway (a gap you walk through) and a roof
+function house(i, j) {
+  if (LV !== 4 || (Math.abs(i) <= 1 && Math.abs(j) <= 1) || nearExit(i, j)) return false;
+  const town = smooth((cnoise(i * 0.11, j * 0.11, 5) - 0.42) * 4);
+  return chash(150, i, j) < 0.04 + town * 0.3;
+}
+const houseDoor = (i, j) => Math.floor(chash(151, i, j) * 4); // 0 east, 1 west, 2 north, 3 south
+function doorEdge(kind, i, j) {
+  if (kind === 0) return (house(i, j) && houseDoor(i, j) === 0) || (house(i + 1, j) && houseDoor(i + 1, j) === 1);
+  return (house(i, j) && houseDoor(i, j) === 2) || (house(i, j + 1) && houseDoor(i, j + 1) === 3);
+}
 function poolCell(i, j) { return LV === 3 && !nearStart(i, j) && !nearExit(i, j) && !abyss(i, j) && cnoise(i * 0.16, j * 0.16, 9) > 0.6; }
 function floorAt(x, z) { const i = Math.floor(x / L.cs), j = Math.floor(z / L.cs); if (abyss(i, j)) return onBridge(x, z) ? 0 : -0.78; return poolCell(i, j) ? -0.9 : 0; }
 const _uw = new THREE.Color(), _df = new THREE.Color();
-function darkFog(hall) { return _df.set(L.fog).multiplyScalar(hall ? 0.16 : LV === 3 ? 0.16 : 0.07).clone(); }
+function darkFog(hall) { if (L.outdoor) return _df.copy(OUT.fog).clone(); return _df.set(L.fog).multiplyScalar(hall ? 0.16 : LV === 3 ? 0.16 : 0.07).clone(); }
 function darkZone(i, j) { return Math.hypot(i, j) > 3 && cnoise(i * 0.065 + 40, j * 0.065 - 17, 77) > L.darkT; }
 function lightIn(i, j) {
   if (darkZone(i, j)) return null;
+  if (LV === 4) return null; // daylight, no lamps
   if (LV!==3 && i===0 && j===0) return {off:false,flicker:false};
   if (LV === 0) return chash(31, i, j) < 0.8 ? { off: chash(32, i, j) < 0.04, flicker: chash(33, i, j) < 0.07 } : null;
   if (LV === 1) return ((i & 1) || (j & 1)) && chash(31, i, j) < 0.55 ? { off: chash(32, i, j) < 0.1, flicker: chash(33, i, j) < 0.12 } : null;
@@ -511,16 +556,16 @@ function lightIn(i, j) {
 
 /* ================= materials ================= */
 const MAT = {};
-const LAMP_U = { lampA: { value: new THREE.Vector4(0, -99, 0, 0) }, lampB: { value: new THREE.Vector4(0, -99, 0, 0) } };
+const LAMP_U = { lampA: { value: new THREE.Vector4(0, -99, 0, 0) }, lampB: { value: new THREE.Vector4(0, -99, 0, 0) }, bakeK: { value: 1 } };
 function buildMaterials() {
   const baked = (m) => {
     m.onBeforeCompile = (sh) => {
-      sh.uniforms.lampA = LAMP_U.lampA; sh.uniforms.lampB = LAMP_U.lampB;
+      sh.uniforms.lampA = LAMP_U.lampA; sh.uniforms.lampB = LAMP_U.lampB; sh.uniforms.bakeK = LAMP_U.bakeK;
       sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n\tvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = 'uniform vec4 lampA, lampB; varying vec3 vWP;\n' + sh.fragmentShader.replace('#include <color_fragment>', '').replace('#include <lights_fragment_end>',
-        '#include <lights_fragment_end>\n\tfloat handA = lampA.w * (1.0 - smoothstep(0.5, 5.5, distance(vWP.xz, lampA.xz)));\n\tfloat handB = lampB.w * (1.0 - smoothstep(0.5, 5.5, distance(vWP.xz, lampB.xz)));\n\treflectedLight.indirectDiffuse += diffuseColor.rgb * vColor.rgb * (1.0 - 0.62 * max(handA, handB));');
+      sh.fragmentShader = 'uniform vec4 lampA, lampB; uniform float bakeK; varying vec3 vWP;\n' + sh.fragmentShader.replace('#include <color_fragment>', '').replace('#include <lights_fragment_end>',
+        '#include <lights_fragment_end>\n\tfloat handA = lampA.w * (1.0 - smoothstep(0.5, 5.5, distance(vWP.xz, lampA.xz)));\n\tfloat handB = lampB.w * (1.0 - smoothstep(0.5, 5.5, distance(vWP.xz, lampB.xz)));\n\treflectedLight.indirectDiffuse += diffuseColor.rgb * vColor.rgb * bakeK * (1.0 - 0.62 * max(handA, handB));');
     };
-    m.customProgramCacheKey = () => 'baked-light-3'; return m;
+    m.customProgramCacheKey = () => 'baked-light-4'; return m;
   };
   const std = (map, normal, opt = {}) => baked(new THREE.MeshStandardMaterial({ map, normalMap: normal, vertexColors: true, roughness: 0.92, metalness: 0, ...opt }));
   MAT.wallpaper = std(TX.wallpaper, TX.wallpaperN, { normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1, roughnessMap: TX.wallpaperR });
@@ -531,6 +576,14 @@ function buildMaterials() {
   MAT.metal = std(TX.metal, TX.metalN, { roughness: 0.7, metalness: 0.45 });
   MAT.grate = std(TX.grate, TX.grateN, { roughness: 0.6, metalness: 0.5 });
   MAT.tile = std(TX.tile, TX.tileN, { roughness: 0.25, metalness: 0.05 });
+  MAT.clay = std(TX.clay, TX.clayN, { roughness: 0.9, normalScale: new THREE.Vector2(0.7, 0.7) });
+  MAT.grass = std(TX.grass, TX.grassN, { roughness: 1, normalScale: new THREE.Vector2(0.9, 0.9) });
+  MAT.roof = std(TX.roof, TX.roofN, { roughness: 0.85 });
+  MAT.bark = baked(new THREE.MeshStandardMaterial({ color: 0x8a5a36, roughness: 0.9, vertexColors: true, flatShading: true }));
+  MAT.leaf = baked(new THREE.MeshStandardMaterial({ color: 0x5fb34a, roughness: 0.85, vertexColors: true, flatShading: true }));
+  MAT.paint = baked(new THREE.MeshStandardMaterial({ color: 0xf6f0e4, roughness: 0.7, vertexColors: true, flatShading: true }));
+  MAT.glow = new THREE.MeshBasicMaterial({ color: 0xfff1c0, toneMapped: false });
+  MAT.win = new THREE.MeshBasicMaterial({ map: TX.window, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
   MAT.trim = baked(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
   MAT.pipe = baked(new THREE.MeshStandardMaterial({ color: 0x8a7a6a, roughness: 0.55, metalness: 0.3, vertexColors: true }));
   MAT.light = new THREE.MeshBasicMaterial({ map: TX.panel, vertexColors: true, toneMapped: false });
@@ -623,6 +676,7 @@ const BOUNCE = [
   { k: 0.35, floor: [0.6, 0.62, 0.64], wall: [0.7, 0.74, 0.78], fill: 0.1 },
   { k: 0.4, floor: [0.55, 0.32, 0.16], wall: [0.7, 0.42, 0.24], fill: 0.12 },
   { k: 0.45, floor: [0.85, 0.95, 0.97], wall: [0.85, 0.95, 0.97], fill: 0.15 },
+  { k: 0, floor: [1, 1, 1], wall: [1, 1, 1], fill: 0 },
 ];
 function lightsForBake(i, j) {
   const cs = L.cs, P = L.bake, cx = (i + 0.5) * cs, cz = (j + 0.5) * cs;
@@ -674,16 +728,90 @@ function cornerShade(px, py, pz, nx, ny, nz) {
   return k;
 }
 
+
+/* ================= Level 94: the clay town ================= */
+const _va = new THREE.Vector3(), _vb = new THREE.Vector3(), _vn = new THREE.Vector3();
+// a flat quad (or a triangle, with the last two corners equal), turned to face along hint, textured from its own plane
+function face(b, P, hint, ts = 1.4, uvo = null) {
+  const [p0, p1, p2] = P;
+  _va.set(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]); _vb.set(p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]); _vn.crossVectors(_va, _vb).normalize();
+  let Q = P, U = uvo;
+  if (_vn.x * hint[0] + _vn.y * hint[1] + _vn.z * hint[2] < 0) { Q = [P[0], P[3], P[2], P[1]]; _vn.negate(); if (uvo) U = [uvo[0], uvo[3], uvo[2], uvo[1]]; }
+  const ax = Math.abs(_vn.x), ay = Math.abs(_vn.y), az = Math.abs(_vn.z);
+  if (!U) U = Q.map((p) => ay > 0.7 ? [p[0] / ts, p[2] / ts] : ax > az ? [p[2] / ts, p[1] / ts] : [p[0] / ts, p[1] / ts]);
+  b.quad(Q[0], Q[1], Q[2], Q[3], [_vn.x, _vn.y, _vn.z], U, [1, 1, 1, 1]);
+}
+// a lumpy ball of plasticine (the same corner always gets the same bump, so there are no cracks)
+function blob(b, cx, cy, cz, rx, ry, rz, k, detail = 1) {
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position;
+  const v = (n) => { const x = p.getX(n), y = p.getY(n), z = p.getZ(n), w = 1 + (ihash(Math.round(x * 40) + k, Math.round(y * 40) * 3 + Math.round(z * 40) * 7, 97) - 0.5) * 0.24; return [cx + x * rx * w, cy + y * ry * w, cz + z * rz * w]; };
+  for (let n = 0; n < p.count; n += 3) {
+    const a = v(n), c = v(n + 1), d = v(n + 2);
+    _va.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]); _vb.set(d[0] - a[0], d[1] - a[1], d[2] - a[2]); _vn.crossVectors(_va, _vb).normalize();
+    b.quad(a, c, d, d, [_vn.x, _vn.y, _vn.z], [[0, 0], [1, 0], [1, 1], [1, 1]], [1, 1, 1, 1]);
+  }
+  g.dispose();
+}
+function tree94(B, x, z, i, j) {
+  const h = 1.6 + chash(159, i, j) * 0.6;
+  cylinder(B.bark, x, 0, z, x, h, z, 0.17, 1);
+  blob(B.leaf, x, h + 0.85, z, 1.25, 1.05, 1.25, i * 31 + j);
+  blob(B.leaf, x + 0.55, h + 0.3, z + 0.35, 0.75, 0.6, 0.75, i * 17 + j * 3);
+}
+const WIN_UV = [[0, 0], [1, 0], [1, 1], [0, 1]];
+function town94(B, i, j, x0, z0, x1, z1, t, wh, pr) {
+  const cs = L.cs, xm = (x0 + x1) / 2, zm = (z0 + z1) / 2;
+  if (house(i, j)) {
+    // a gable roof with an overhang, the two triangle ends filled in with siding
+    const rh = 1.5 + chash(152, i, j) * 0.6, o = 0.35, eave = wh - 0.08;
+    if (chash(153, i, j) < 0.5) {
+      face(B.roof, [[x0 - o, eave, z1 + o], [x1 + o, eave, z1 + o], [x1 + o, wh + rh, zm], [x0 - o, wh + rh, zm]], [0, 1, 1]);
+      face(B.roof, [[x1 + o, eave, z0 - o], [x0 - o, eave, z0 - o], [x0 - o, wh + rh, zm], [x1 + o, wh + rh, zm]], [0, 1, -1]);
+      for (const [x, sx] of [[x1 + t, 1], [x0 - t, -1]]) face(B.wall, [[x, wh, z0 - t], [x, wh, z1 + t], [x, wh + rh, zm], [x, wh + rh, zm]], [sx, 0, 0]);
+    } else {
+      face(B.roof, [[x1 + o, eave, z0 - o], [x1 + o, eave, z1 + o], [xm, wh + rh, z1 + o], [xm, wh + rh, z0 - o]], [1, 1, 0]);
+      face(B.roof, [[x0 - o, eave, z1 + o], [x0 - o, eave, z0 - o], [xm, wh + rh, z0 - o], [xm, wh + rh, z1 + o]], [-1, 1, 0]);
+      for (const [z, sz] of [[z1 + t, 1], [z0 - t, -1]]) face(B.wall, [[x0 - t, wh, z], [x1 + t, wh, z], [xm, wh + rh, z], [xm, wh + rh, z]], [0, 0, sz]);
+    }
+    // a window on the outside of each wall that isn't the doorway or shared with the house next door (they light up at night)
+    const door = houseDoor(i, j);
+    for (const [side, ni, nj] of [[0, 1, 0], [1, -1, 0], [2, 0, 1], [3, 0, -1]]) {
+      if (side === door || house(i + ni, j + nj)) continue;
+      const w = 0.6, y0 = 1.15, y1 = 2.1, e = t + 0.025;
+      if (ni) { const x = ni > 0 ? x1 + e : x0 - e; face(B.win, [[x, y0, zm - w], [x, y0, zm + w], [x, y1, zm + w], [x, y1, zm - w]], [ni, 0, 0], 1, WIN_UV); }
+      else { const z = nj > 0 ? z1 + e : z0 - e; face(B.win, [[xm - w, y0, z], [xm + w, y0, z], [xm + w, y1, z], [xm - w, y1, z]], [0, 0, nj], 1, WIN_UV); }
+    }
+    return;
+  }
+  if (pr) { tree94(B, xm, zm, i, j); return; }
+  const r = chash(156, i, j);
+  if (r < 0.12) { // bushes
+    const bx = x0 + 0.9 + chash(157, i, j) * (cs - 1.8), bz = z0 + 0.9 + chash(158, i, j) * (cs - 1.8);
+    blob(B.leaf, bx, 0.3, bz, 0.62, 0.45, 0.62, i * 7 + j); blob(B.leaf, bx + 0.45, 0.24, bz + 0.25, 0.42, 0.34, 0.42, i * 7 + j + 3);
+  } else if (r < 0.17) { // a street lamp, lit after dark
+    const lx = x0 + 0.5, lz = z0 + 0.5;
+    cylinder(B.paint, lx, 0, lz, lx, 3.1, lz, 0.06, 0.35); blob(B.glow, lx, 3.28, lz, 0.22, 0.24, 0.22, 5, 1);
+  } else if (r < 0.23) { // a picket fence along the south side of the cell
+    const z = z0 + 0.3;
+    for (let x = x0 + 0.35; x < x1 - 0.25; x += 0.34) cylinder(B.paint, x, 0, z, x, 0.85, z, 0.045, 1);
+    cylinder(B.paint, x0 + 0.3, 0.35, z, x1 - 0.3, 0.35, z, 0.035, 0.95); cylinder(B.paint, x0 + 0.3, 0.68, z, x1 - 0.3, 0.68, z, 0.035, 0.95);
+  } else if (r < 0.26) { // a mailbox
+    cylinder(B.bark, xm + 1.4, 0, zm + 1.4, xm + 1.4, 1.0, zm + 1.4, 0.05, 1); blob(B.roof, xm + 1.4, 1.12, zm + 1.4, 0.18, 0.15, 0.3, 3, 1);
+  } else if (r < 0.33) { // a patch of flowers
+    for (let k = 0; k < 7; k++) { const fx = xm - 1.2 + chash(160 + k, i, j) * 2.4, fz = zm - 1.2 + chash(167 + k, i, j) * 2.4; cylinder(B.leaf, fx, 0, fz, fx, 0.36, fz, 0.016, 1); blob(k % 2 ? B.roof : B.paint, fx, 0.42, fz, 0.09, 0.07, 0.09, k, 0); }
+  }
+}
+
 /* ================= chunks ================= */
 const N = 8; // cells per chunk side
 const chunks = new Map();
 let worldGroup = new THREE.Group(); scene.add(worldGroup);
 // light beam size per level: top radius, bottom radius, height, squash (strip lights are long and thin)
-const BEAM = [{ rt: 0.45, rb: 1.5, h: 2.5, flat: 0.6, s: 0.07 }, { rt: 1.0, rb: 2.2, h: 3.4, flat: 0.32, s: 0.09 }, { rt: 0.09, rb: 0.9, h: 1.35, flat: 1, s: 0.1 }, { rt: 1.6, rb: 2.6, h: 7, flat: 0.55, s: 0.035 }];
+const BEAM = [{ rt: 0.45, rb: 1.5, h: 2.5, flat: 0.6, s: 0.07 }, { rt: 1.0, rb: 2.2, h: 3.4, flat: 0.32, s: 0.09 }, { rt: 0.09, rb: 0.9, h: 1.35, flat: 1, s: 0.1 }, { rt: 1.6, rb: 2.6, h: 7, flat: 0.55, s: 0.035 }, { rt: 0.5, rb: 1.5, h: 2.5, flat: 0.6, s: 0.05 }];
 let lightList = [], itemList = [], picked = new Set(), exitObj = null;
 function buildChunk(cx, cz) {
   const cs = L.cs, wh = L.wh, t = LV === 2 ? 0.16 : 0.11, ts = LV === 1 ? 4 : LV === 2 ? 2 : LV === 3 ? 1.6 : 1.4;
-  const B = { wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
+  const B = { roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
   const words = [];
   const grp = new THREE.Group(), lights = [], items = [];
   const i0 = cx * N, j0 = cz * N;
@@ -704,7 +832,7 @@ function buildChunk(cx, cz) {
       if (!(pit && xa >= pit.x0 && xb <= pit.x1 && za >= pit.z0 && zb <= pit.z1))
       B.floor.quad([xa, fy, zb], [xb, fy, zb], [xb, fy, za], [xa, fy, za], [0, 1, 0], [[xa / fts, zb / fts], [xb / fts, zb / fts], [xb / fts, za / fts], [xa / fts, za / fts]], [shade(a, c + 1), shade(a + 1, c + 1), shade(a + 1, c), shade(a, c)], [x0 + cs / 2, z0 + cs / 2]);
       const cts = LV === 0 ? 1.2 : ts;
-      B.ceil.quad([xa, wh, za], [xb, wh, za], [xb, wh, zb], [xa, wh, zb], [0, -1, 0], [[xa / cts, za / cts], [xb / cts, za / cts], [xb / cts, zb / cts], [xa / cts, zb / cts]], [shade(a, c) * 0.9 + 0.05, shade(a + 1, c) * 0.9 + 0.05, shade(a + 1, c + 1) * 0.9 + 0.05, shade(a, c + 1) * 0.9 + 0.05], [x0 + cs / 2, z0 + cs / 2]);
+      if (LV !== 4 || house(i, j)) B.ceil.quad([xa, wh, za], [xb, wh, za], [xb, wh, zb], [xa, wh, zb], [0, -1, 0], [[xa / cts, za / cts], [xb / cts, za / cts], [xb / cts, zb / cts], [xa / cts, zb / cts]], [shade(a, c) * 0.9 + 0.05, shade(a + 1, c) * 0.9 + 0.05, shade(a + 1, c + 1) * 0.9 + 0.05, shade(a, c + 1) * 0.9 + 0.05], [x0 + cs / 2, z0 + cs / 2]);
     }
     if (pool) {
       // pool walls and water surface
@@ -763,7 +891,8 @@ function buildChunk(cx, cz) {
       }
     }
     const pr = pillar(i, j);
-    if (pr) { const mx = x0 + cs / 2, mz = z0 + cs / 2; wallBox(B.wall, mx - pr, mz - pr, mx + pr, mz + pr, fy, wh, ts); if (LV === 1) trimBox(B.trim, mx - pr - 0.01, mz - pr - 0.01, mx + pr + 0.01, mz + pr + 0.01, 0.9); }
+    if (LV === 4) town94(B, i, j, x0, z0, x1, z1, t, wh, pr);
+    else if (pr) { const mx = x0 + cs / 2, mz = z0 + cs / 2; wallBox(B.wall, mx - pr, mz - pr, mx + pr, mz + pr, fy, wh, ts); if (LV === 1) trimBox(B.trim, mx - pr - 0.01, mz - pr - 0.01, mx + pr + 0.01, mz + pr + 0.01, 0.9); }
     // Flush metal HVAC registers and lamp bezels sit just beneath the suspended ceiling.
     if (LV===0 && chash(120,i,j)<.22) {
       const x=x0+.9,z=z0+.9;
@@ -856,10 +985,11 @@ function buildChunk(cx, cz) {
     if (ni >= i0 && ni < i0 + N && nj >= j0 && nj < j0 + N && !save.notes.includes(n) && !picked.has('note' + n)) items.push(makeItem('note', (ni + 0.5) * cs, floorAt((ni + 0.5) * cs, (nj + 0.5) * cs), (nj + 0.5) * cs, 'note' + n, n));
   });
   const baker = makeBaker(i0, j0);
-  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow']) if (B[k].p.length) B[k].bake(baker);
+  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint']) if (B[k].p.length) B[k].bake(baker);
   const add = (b, m, cast) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = !!cast; mesh.userData.floorLike = !cast; mesh.userData.staticRoom = true; grp.add(mesh); return mesh; } return null; };
   add(B.wall, MAT[L.wall], true); add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]);
   add(B.trim, MAT.trim, true);
+  add(B.roof, MAT.roof, true); add(B.bark, MAT.bark, true); add(B.leaf, MAT.leaf, true); add(B.paint, MAT.paint, true); add(B.win, MAT.win); add(B.glow, MAT.glow);
   add(B.pipe, MAT.pipe, true); add(B.arrow, MAT.arrow); add(B.water, MAT.water); add(B.deep, MAT.deep);
   const lightMesh = add(B.light, MAT.light);
   for (const w of words) grp.add(w);
@@ -940,6 +1070,13 @@ function buildExit() {
     for (let y = 0.3; y < L.wh; y += 0.32) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 8), rungM); r.rotation.z = Math.PI / 2; r.position.set(0, y, 0); g.add(r); }
     const hatch = new THREE.Mesh(new THREE.CircleGeometry(0.5, 20), new THREE.MeshBasicMaterial({ color: 0xfff3d0, toneMapped: false })); hatch.rotation.x = Math.PI / 2; hatch.position.y = L.wh - 0.01; g.add(hatch);
     const hl = new THREE.PointLight(0xfff0c8, 8, 9, 2); hl.position.y = L.wh - 0.5; g.add(hl);
+  } else if (LV === 4) {
+    const wood = new THREE.MeshStandardMaterial({ color: 0x9a6434, roughness: 0.8, flatShading: true });
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.2, 0.06), new THREE.MeshBasicMaterial({ color: 0xfff2c0, toneMapped: false })); glow.position.y = 1.1; g.add(glow);
+    for (const sx of [-0.66, 0.66]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.45, 0.24), wood); f.position.set(sx, 1.22, 0); g.add(f); }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.18, 0.26), wood); top.position.y = 2.42; g.add(top);
+    const step = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 0.7), wood); step.position.y = 0.06; g.add(step);
+    const hl = new THREE.PointLight(0xffe2a0, 10, 12, 2); hl.position.set(0, 1.4, 0.8); g.add(hl);
   } else {
     const glow = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.2, 0.08), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })); glow.position.y = 1.1; g.add(glow);
     const fm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
@@ -1643,7 +1780,7 @@ function poseMonster(m, o) {
   if (m.userData.kind === 'hood') poseHood(m.rig || (m.rig = hoodRigOf(m)), o);
   else poseTall(m.rig || (m.rig = rigOf(m)), o);
 }
-const monsterScale = (m) => Math.min(1, (L.wh - (L.overhead || 0) - (m.userData.pad || 0.25)) / (m.userData.height || 2.72)); // fits under the ceiling and anything hanging from it
+const monsterScale = (m) => L.outdoor ? 1.12 : Math.min(1, (L.wh - (L.overhead || 0) - (m.userData.pad || 0.25)) / (m.userData.height || 2.72)); // fits under the ceiling and anything hanging from it
 const cellOf = (x, z) => [Math.floor(x / L.cs), Math.floor(z / L.cs)];
 function losFast(ax, az, bx, bz) {
   const cs = L.cs; let i = Math.floor(ax / cs), j = Math.floor(az / cs); const ti = Math.floor(bx / cs), tj = Math.floor(bz / cs);
@@ -1757,8 +1894,10 @@ function updateCreature(dt) {
   const k = monsterScale(c.mesh); c.mesh.scale.setScalar(k);
   let ly = Math.sin(levelTime * 0.5) * 0.7, lp = 0;
   if (c.state === 'chase' || (dist < 14 && sees)) { ly = clamp(wrapPi(Math.atan2(dx, dz) - c.mesh.rotation.y), -1.25, 1.25); lp = clamp(Math.atan2((hooded ? 1.8 : listens ? 3.0 : 2.45) * k - (player.y + player.h), Math.max(0.5, dist)), -0.4, 0.9); }
-  c.mesh.position.set(c.x, floorAt(c.x, c.z), c.z);
-  poseMonster(c.mesh, { phase: c.walkT, amp: c.amp, chase: c.chaseK, t: levelTime, dt, lookYaw: ly, lookPitch: lp, still: watched });
+  if (!L.outdoor || motionTick) { // on Level 94 it moves on twos, like stop motion
+    c.mesh.position.set(c.x, floorAt(c.x, c.z), c.z);
+    poseMonster(c.mesh, { phase: c.walkT, amp: c.amp, chase: c.chaseK, t: levelTime, dt: L.outdoor ? 1 / 12 : dt, lookYaw: ly, lookPitch: lp, still: watched });
+  }
   // does the player see it? (it unsettles you to look)
   const toC = new THREE.Vector3(c.x - camera.position.x, 1.6 - camera.position.y, c.z - camera.position.z), fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
   c.seen = dist < 40 && toC.normalize().dot(fwd) > 0.75 && los(player.x, player.z, c.x, c.z);
@@ -1770,7 +1909,7 @@ const lerpAngle = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - M
 const player = { x: 0, z: 0, y: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, stamina: 100, mind: 100, battery: 100, light: false, crouch: false, h: 0.95, bobT: 0, stepT: 0, dead: false };
 const flashlight = new THREE.SpotLight(0xfff2d8, 0, 32, 0.45, 0.45, 1.1);
 flashlight.position.set(0.12, -0.14, -0.5); flashlight.shadow.mapSize.set(1024, 1024); flashlight.shadow.bias = -0.0004; flashlight.shadow.normalBias = 0.03; flashlight.shadow.camera.near = 0.1; flashlight.shadow.camera.far = 32; camera.add(flashlight); camera.add(flashlight.target); flashlight.target.position.set(0.1, -0.15, -1);
-let myBody = null; const BODY_YAW = 0; const suitAmbient = new THREE.Color(1, 1, 1), _sa = new THREE.Color(), SUIT_AMB = [0.42, 0.26, 0.22, 0.34];
+let myBody = null; const BODY_YAW = 0; const suitAmbient = new THREE.Color(1, 1, 1), _sa = new THREE.Color(), SUIT_AMB = [0.42, 0.26, 0.22, 0.34, 0.5];
 if (hazmatScene) { myBody = buildHazmat(hazmatScene, { local: true }); myBody.visible = false; scene.add(myBody); }
 // the flashlight you hold: in first person it sits low on the right of the view, in third person it is in the suit's hand.
 // the beam comes out of its lens, so it bobs and sways with it
@@ -1861,10 +2000,10 @@ function collide(px, pz, r, crawl = false) {
   for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
     const hw = HOLE_W / 2;
     if (edge(0, i, j)) { const X = (i + 1) * cs, zm = (j + 0.5) * cs;
-      if (crawlHole(0, i, j)) { boxes.push([X - t, j * cs - t, X + t, zm - hw + r], [X - t, zm + hw - r, X + t, (j + 1) * cs + t]); if (!crawl) boxes.push([X - t, zm - hw, X + t, zm + hw]); }
+      if (crawlHole(0, i, j)) { boxes.push([X - t, j * cs - t, X + t, zm - hw + r], [X - t, zm + hw - r, X + t, (j + 1) * cs + t]); if (!crawl && LV !== 4) boxes.push([X - t, zm - hw, X + t, zm + hw]); }
       else boxes.push([X - t, j * cs - t, X + t, (j + 1) * cs + t]); }
     if (edge(1, i, j)) { const Z = (j + 1) * cs, xm = (i + 0.5) * cs;
-      if (crawlHole(1, i, j)) { boxes.push([i * cs - t, Z - t, xm - hw + r, Z + t], [xm + hw - r, Z - t, (i + 1) * cs + t, Z + t]); if (!crawl) boxes.push([xm - hw, Z - t, xm + hw, Z + t]); }
+      if (crawlHole(1, i, j)) { boxes.push([i * cs - t, Z - t, xm - hw + r, Z + t], [xm + hw - r, Z - t, (i + 1) * cs + t, Z + t]); if (!crawl && LV !== 4) boxes.push([xm - hw, Z - t, xm + hw, Z + t]); }
       else boxes.push([i * cs - t, Z - t, (i + 1) * cs + t, Z + t]); }
     const pr = pillar(i, j); if (pr) { const mx = (i + 0.5) * cs, mz = (j + 0.5) * cs; boxes.push([mx - pr - r, mz - pr - r, mx + pr + r, mz + pr + r]); }
   }
@@ -2044,7 +2183,8 @@ function tone(freq, dur, type, vol, to, panV = 0) {
 }
 function sfxStep(surface, run, crouch) {
   const v = (run ? 1 : crouch ? 0.35 : 0.65);
-  if (surface === 'carpet') { burstNoise(0.09, 350, 0.25 * v); burstNoise(0.12, 1800, 0.03 * v, 'bandpass', 2); }
+  if (surface === 'grass') { burstNoise(0.11, 900, 0.2 * v, 'bandpass', 0.8); burstNoise(0.07, 3200, 0.03 * v, 'bandpass', 2); }
+  else if (surface === 'carpet') { burstNoise(0.09, 350, 0.25 * v); burstNoise(0.12, 1800, 0.03 * v, 'bandpass', 2); }
   else if (surface === 'concrete') { burstNoise(0.07, 1400, 0.3 * v, 'bandpass', 1.2); tone(160, 0.05, 'sine', 0.05 * v, 90); }
   else if (surface === 'metal') { burstNoise(0.06, 2200, 0.22 * v, 'bandpass', 3); tone(420 + Math.random() * 80, 0.18, 'triangle', 0.04 * v, 300); }
   else if (surface === 'water') { burstNoise(0.25, 900, 0.3 * v, 'bandpass', 0.8); burstNoise(0.35, 2600, 0.08 * v, 'highpass'); }
@@ -2100,6 +2240,178 @@ function updateAudio(dt) {
   whisperT -= dt; if (player.mind < 45 && whisperT <= 0) { whisperT = 2 + Math.random() * 5; sfxWhisper(); }
 }
 
+
+/* ================= Level 94: sky, sun, far hills, the floating castle ================= */
+let motionTick = true;
+const OUT = { group: null, castle: null, fog: new THREE.Color(0xcfe6ff), night: 0, told: false, tick: 0, clouds: [],
+  dayTop: new THREE.Color(0x4f9dff), dayBot: new THREE.Color(0xd2ebff), nightTop: new THREE.Color(0x070b26), nightBot: new THREE.Color(0x2a2452) };
+function buildOutdoors() {
+  const g = new THREE.Group(); g.visible = false; scene.add(g); OUT.group = g;
+  const skyMat = new THREE.ShaderMaterial({ uniforms: { top: { value: OUT.dayTop.clone() }, bot: { value: OUT.dayBot.clone() } },
+    vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 top, bot; varying vec3 vP; void main(){ float k = smoothstep(-0.02, 0.5, vP.y); gl_FragColor = vec4(mix(bot, top, k), 1.0); }',
+    side: THREE.BackSide, depthWrite: false, fog: false });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(285, 32, 16), skyMat)  /* inside the camera's 320 m far plane, or the middle of the sky gets clipped away */; sky.renderOrder = -10; sky.userData.noShadow = true; g.add(sky); OUT.skyMat = skyMat;
+  // puffy clouds and a soft sun
+  const puff = cnv(256, 128), pg = puff.getContext('2d');
+  for (let k = 0; k < 9; k++) { const x = 40 + k * 22 + Math.random() * 10, y = 70 + Math.sin(k) * 14, r = 26 + Math.random() * 20; const gr = pg.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.7, 'rgba(255,255,255,.95)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); pg.fillStyle = gr; pg.beginPath(); pg.arc(x, y, r, 0, 7); pg.fill(); }
+  const puffT = new THREE.CanvasTexture(puff); puffT.colorSpace = THREE.SRGBColorSpace;
+  for (let k = 0; k < 20; k++) {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffT, fog: false, depthWrite: false, transparent: true, toneMapped: false }));
+    const a = (k / 20) * Math.PI * 2 + Math.random() * 0.3, d = 150 + Math.random() * 95, sc = 36 + Math.random() * 40;
+    m.scale.set(sc, sc / 2, 1); m.position.set(Math.cos(a) * d, 50 + Math.random() * 45, Math.sin(a) * d); g.add(m); OUT.clouds.push(m);
+  }
+  const sunC = cnv(128, 128), sg = sunC.getContext('2d'), gr = sg.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,252,230,1)'); gr.addColorStop(0.3, 'rgba(255,240,190,.95)'); gr.addColorStop(1, 'rgba(255,220,150,0)'); sg.fillStyle = gr; sg.fillRect(0, 0, 128, 128);
+  const sunT = new THREE.CanvasTexture(sunC); sunT.colorSpace = THREE.SRGBColorSpace;
+  OUT.sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunT, fog: false, depthWrite: false, transparent: true, toneMapped: false }));
+  OUT.sunSprite.scale.set(55, 55, 1); OUT.sunSprite.position.set(-135, 150, -160); g.add(OUT.sunSprite);
+  OUT.sun = new THREE.DirectionalLight(0xfff0d2, 2.3); OUT.sun.position.set(-60, 90, -70); g.add(OUT.sun, OUT.sun.target);
+  // rolling hills all the way round, always on the horizon
+  const hillM = new THREE.MeshLambertMaterial({ color: 0x6aae4e });
+  for (let k = 0; k < 22; k++) {
+    const a = (k / 22) * Math.PI * 2 + Math.random() * 0.2, d = 150 + Math.random() * 55, h = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), hillM);
+    h.scale.set(32 + Math.random() * 26, 11 + Math.random() * 15, 32 + Math.random() * 26); h.position.set(Math.cos(a) * d, -1, Math.sin(a) * d); g.add(h);
+  }
+  // grass out to the horizon, under the rooms that are built
+  const gt = TX.grass.clone(); gt.needsUpdate = true; gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(160, 160);
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(700, 48), new THREE.MeshLambertMaterial({ map: gt, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; g.add(ground); OUT.groundTex = gt;
+  // the castle, floating over the way out on a hill you can see through
+  const c = new THREE.Group(); c.visible = false; scene.add(c); OUT.castle = c;
+  const lam = (col) => new THREE.MeshLambertMaterial({ color: col, flatShading: true, fog: false });
+  const rock = new THREE.Mesh(new THREE.ConeGeometry(11, 14, 9), lam(0x8a6a4a)); rock.rotation.x = Math.PI; rock.position.y = 27; c.add(rock);
+  const lawn = new THREE.Mesh(new THREE.CylinderGeometry(11.4, 11, 1.4, 9), lam(0x6fbf55)); lawn.position.y = 34.6; c.add(lawn);
+  const keep = new THREE.Mesh(new THREE.BoxGeometry(8, 7, 8), lam(0xf4c6d2)); keep.position.y = 38.8; c.add(keep);
+  for (let k = 0; k < 16; k++) { const side = k >> 2, t = (k % 4) / 3 - 0.5, m = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), lam(0xf4c6d2)); const along = t * 6.4; m.position.set(side < 2 ? along : (side === 2 ? -4 : 4), 42.8, side < 2 ? (side === 0 ? -4 : 4) : along); c.add(m); }
+  const winM = lam(0x3a3050);
+  for (const [x, z, ry] of [[0, 4.02, 0], [0, -4.02, 0], [4.02, 0, Math.PI / 2], [-4.02, 0, Math.PI / 2]]) for (const dx of [-2, 2]) { const w = new THREE.Mesh(new THREE.BoxGeometry(1, 1.6, 0.1), winM); w.position.set(x + (ry ? 0 : dx), 39.5, z + (ry ? dx : 0)); w.rotation.y = ry; c.add(w); }
+  for (const [x, z] of [[-4.4, -4.4], [4.4, -4.4], [-4.4, 4.4], [4.4, 4.4]]) {
+    const tw = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.7, 11, 10), lam(0xe6d6f8)); tw.position.set(x, 40.5, z); c.add(tw);
+    const rf = new THREE.Mesh(new THREE.ConeGeometry(2.1, 4.2, 10), lam(0xe0525e)); rf.position.set(x, 48.1, z); c.add(rf);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2, 6), lam(0x444444)); pole.position.set(x, 51.1, z); c.add(pole);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.8), new THREE.MeshLambertMaterial({ color: 0xffd23f, side: THREE.DoubleSide, fog: false })); flag.position.set(x + 0.7, 51.6, z); c.add(flag);
+  }
+  const main = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.5, 15, 12), lam(0xfff0c8)); main.position.y = 45; c.add(main);
+  const mr = new THREE.Mesh(new THREE.ConeGeometry(3.1, 6.5, 12), lam(0x5a7bd8)); mr.position.y = 55.7; c.add(mr);
+  const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.13, roughness: 0.08, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+  hill.scale.set(13, 21, 13); c.add(hill);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.3, 27, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, toneMapped: false }));
+  beam.position.y = 13.5; c.add(beam);
+  c.traverse((o) => { o.userData.noShadow = true; });
+}
+// the day runs out: after about a minute and a half the sky goes to dusk, then night, and the windows light up
+function updateOutdoors(dt) {
+  const n = OUT.night = smooth(clamp((levelTime - 80) / 28, 0, 1));
+  OUT.group.position.set(player.x, 0, player.z);
+  OUT.skyMat.uniforms.top.value.copy(OUT.dayTop).lerp(OUT.nightTop, n); OUT.skyMat.uniforms.bot.value.copy(OUT.dayBot).lerp(OUT.nightBot, n);
+  OUT.fog.copy(OUT.dayBot).lerp(OUT.nightBot, n);
+  if (!DEV.on) { hemi.intensity = lerp(0.9, 0.14, n); LAMP_U.bakeK.value = lerp(1, 0.16, n); }
+  OUT.sun.intensity = lerp(2.3, 0.22, n); OUT.sun.color.setRGB(1, lerp(0.94, 0.82, n), lerp(0.82, 1.25, n));
+  renderer.toneMappingExposure = lerp(1.0, 0.85, n);
+  MAT.win.color.setRGB(lerp(0.6, 2.4, n), lerp(0.66, 1.8, n), lerp(0.78, 0.85, n));
+  MAT.glow.color.setRGB(lerp(0.95, 2.8, n), lerp(0.92, 2.2, n), lerp(0.82, 1.1, n));
+  for (const cl of OUT.clouds) cl.material.opacity = lerp(0.95, 0.18, n);
+  OUT.sunSprite.material.opacity = 1 - n;
+  if (n > 0.04 && !OUT.told) { OUT.told = true; toast('The sun is going down. Something comes out at night.', 4); }
+  // stop motion: the clay "boils" and things move 12 times a second
+  OUT.tick += dt; motionTick = false;
+  if (OUT.tick >= 1 / 12) { OUT.tick %= 1 / 12; motionTick = true; for (const m of [MAT.grass, MAT.clay, MAT.roof]) m.map.offset.set((Math.random() - 0.5) * 0.006, (Math.random() - 0.5) * 0.006); }
+}
+// big cartoon eyes and a grin, so the black figure reads as one of Level 94's Animations
+function toonFace(m) {
+  const f = new THREE.Group(), h = m.userData.height || 2.6, white = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), black = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  for (const sx of [-1, 1]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(h * 0.05, 16, 12), white); e.scale.set(1, 1.3, 0.6); e.position.set(sx * h * 0.055, h * 0.9, h * 0.07); f.add(e);
+    const p = new THREE.Mesh(new THREE.SphereGeometry(h * 0.022, 12, 8), black); p.position.set(sx * h * 0.05, h * 0.895, h * 0.1); f.add(p);
+  }
+  const grin = new THREE.Mesh(new THREE.TorusGeometry(h * 0.06, h * 0.008, 6, 24, Math.PI), white); grin.rotation.z = Math.PI; grin.position.set(0, h * 0.82, h * 0.08); f.add(grin);
+  f.visible = false; m.add(f); m.userData.face = f;
+}
+
+
+/* ================= Level 94: grass that moves ================= */
+// About 40,000 real blades in a patch that follows you. They sway in the wind (slow swells, quick flutter and gusts),
+// part around your legs as you walk through, and shrink into the painted ground in the distance.
+// The blades repeat in 4 m tiles, so when the patch re-centres they stay exactly where they were.
+const GRASS = { mesh: null, cx: 1e9, cz: 1e9, TILE: 4, PER: 330, HALF: 7, U: { gTime: { value: 0 }, gPlayer: { value: new THREE.Vector3() }, gCam: { value: new THREE.Vector3() }, gNight: { value: 0 } } };
+function buildGrass() {
+  const rows = 4, pos = [], idx = [];
+  for (let r = 0; r <= rows; r++) { const t = r / rows, w = 0.032 * (1 - t * 0.92); pos.push(-w, t, 0, w, t, 0); }
+  for (let r = 0; r < rows; r++) { const a = r * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+  const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, GRASS.U);
+    sh.vertexShader = 'uniform float gTime, gNight; uniform vec3 gPlayer, gCam; varying float vT; varying vec3 vGC;\n' + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+      .replace('#include <project_vertex>', `
+        vec4 wb = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        vec4 wp = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+        float H = length(instanceMatrix[1].xyz), t = position.y, k = t * t;
+        float h1 = fract(sin(dot(wb.xz, vec2(12.9898, 78.233))) * 43758.5453);
+        // wind: a slow swell rolling across the field, a quicker flutter, and gusts
+        float swell = sin(gTime * 0.9 - wb.x * 0.12 - wb.z * 0.07);
+        float gust = smoothstep(0.3, 1.0, sin(gTime * 0.37 - wb.x * 0.045 + wb.z * 0.02));
+        float flutter = sin(gTime * 4.3 + h1 * 6.283 + wb.x * 1.3) * 0.08;
+        vec2 bend = vec2(0.85, 0.5) * (0.1 + 0.14 * swell + 0.32 * gust) + vec2(flutter, flutter * 0.6);
+        // parted by your legs: pushed away from where you stand
+        vec2 d = wb.xz - gPlayer.xz; float dl = length(d);
+        bend += (d / max(dl, 0.001)) * (1.0 - smoothstep(0.15, 1.2, dl)) * 1.1;
+        float bl = length(bend); if (bl > 1.25) bend *= 1.25 / bl;
+        wp.xz += bend * k * H;
+        wp.y -= dot(bend, bend) * k * H * 0.3;                  // bending keeps the blade's length
+        float fade = 1.0 - smoothstep(20.0, 29.0, distance(wb.xz, gCam.xz));
+        wp.y = wb.y + (wp.y - wb.y) * fade;                      // far blades sink into the painted grass
+        vT = t;
+        vGC = mix(vec3(0.16, 0.42, 0.09), vec3(0.38, 0.62, 0.14), h1);
+        vec4 mvPosition = viewMatrix * wp;
+        gl_Position = projectionMatrix * mvPosition;`);
+    sh.fragmentShader = 'varying float vT; varying vec3 vGC;\n' + sh.fragmentShader
+      .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;') // both sides of a blade catch the sky light
+      .replace('#include <color_fragment>', 'diffuseColor.rgb = vGC * (0.45 + 0.75 * vT) + vec3(0.06, 0.05, 0.0) * vT * vT;');
+  };
+  mat.customProgramCacheKey = () => 'grass-2';
+  const max = (2 * GRASS.HALF + 1) ** 2 * GRASS.PER;
+  const m = new THREE.InstancedMesh(geo, mat, max); m.frustumCulled = false; m.count = 0; m.visible = false; m.userData.noShadow = true;
+  // one 4 m tile of blade spots, repeated
+  GRASS.spots = Array.from({ length: GRASS.PER }, (_, k) => [ihash(k, 1, 301) * GRASS.TILE, ihash(k, 2, 302) * GRASS.TILE]);
+  scene.add(m); GRASS.mesh = m;
+}
+// no grass inside houses, in their walls, or up a tree trunk
+function grassBlocked(x, z) {
+  const cs = L.cs, i = Math.floor(x / cs), j = Math.floor(z / cs), fx = x - i * cs, fz = z - j * cs;
+  if (house(i, j)) return true;
+  const m = 0.3;
+  if ((fx < m && house(i - 1, j)) || (fx > cs - m && house(i + 1, j)) || (fz < m && house(i, j - 1)) || (fz > cs - m && house(i, j + 1))) return true;
+  const pr = pillar(i, j); if (pr && Math.hypot(fx - cs / 2, fz - cs / 2) < 0.35) return true;
+  if (i === exitCell.i && j === exitCell.j && Math.hypot(fx - cs / 2, fz - cs / 2) < 1.2) return true;
+  return false;
+}
+function placeGrass(px, pz) {
+  const T = GRASS.TILE, cx = Math.round(px / T) * T, cz = Math.round(pz / T) * T;
+  GRASS.cx = cx; GRASS.cz = cz;
+  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  let n = 0;
+  for (let a = -GRASS.HALF; a <= GRASS.HALF; a++) for (let b = -GRASS.HALF; b <= GRASS.HALF; b++) {
+    const ox = cx + a * T - T / 2, oz = cz + b * T - T / 2;
+    for (let k = 0; k < GRASS.PER; k++) {
+      const x = ox + GRASS.spots[k][0], z = oz + GRASS.spots[k][1];
+      if (grassBlocked(x, z)) continue;
+      const r1 = ihash(Math.floor(x * 97), Math.floor(z * 97), 303), lush = 0.6 + 0.6 * cnoise(x * 0.08, z * 0.08, 304);
+      const h = (0.28 + r1 * 0.32) * lush;
+      q.setFromAxisAngle(up, ihash(Math.floor(x * 53), Math.floor(z * 53), 305) * Math.PI);
+      M.compose(v.set(x, 0, z), q, sc.set(1, h, 1)); GRASS.mesh.setMatrixAt(n++, M);
+    }
+  }
+  GRASS.mesh.count = n; GRASS.mesh.instanceMatrix.needsUpdate = true;
+}
+function updateGrass(dt) {
+  if (!GRASS.mesh) return;
+  GRASS.U.gTime.value += dt; GRASS.U.gPlayer.value.set(player.x, 0, player.z); GRASS.U.gCam.value.copy(camera.position);
+  if (Math.abs(player.x - GRASS.cx) > GRASS.TILE || Math.abs(player.z - GRASS.cz) > GRASS.TILE) placeGrass(player.x, player.z);
+}
+
 /* ================= game flow ================= */
 let state = 'menu', levelTime = 0, transT = 0, deathReason = '', toastMsg = null, titleT = 0, startEl = 0;
 let seatTheSitter = false;
@@ -2108,6 +2420,9 @@ function toast(t, dur = 2.2) { toastMsg = { t, until: performance.now() + dur * 
 function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = null) {
   water.reset(); wet.was = false;
   LV = n; L = LEVELS[n]; seed = netSeed || Math.floor(Math.random() * 1e6) + 1;
+  HOLE_W = L.outdoor ? 1.3 : 0.95; HOLE_H = L.outdoor ? 2.25 : 1.0; LAMP_U.bakeK.value = 1; motionTick = true;
+  if (L.outdoor && !OUT.group) buildOutdoors();
+  if (L.outdoor && !GRASS.mesh && !software) buildGrass();
   for (const c of chunks.values()) disposeChunk(c);
   chunks.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear();
   if (netExit) exitCell = { i: netExit[0], j: netExit[1] };
@@ -2122,7 +2437,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   bloom.strength = LV === 3 ? 0.25 : LV === 2 ? 0.55 : 0.5; bloom.radius = 0.6; bloom.threshold = 0.85;
   setGrade(grade, LV);
   suitAmbient.set(L.hemi[0]).lerp(_sa.set(L.light), 0.5); if (myBody) setSuitAmbient(myBody, suitAmbient, SUIT_AMB[LV]); if (armVM) setSuitAmbient(armVM, suitAmbient, SUIT_AMB[LV]);
-  renderer.toneMappingExposure = LV === 3 ? 0.72 : LV === 0 ? 1.0 : 1.15; // the Poolrooms' white tile washed everything out
+  renderer.toneMappingExposure = LV === 3 ? 0.72 : LV === 0 || L.outdoor ? 1.0 : 1.15; // the Poolrooms' white tile washed everything out
   Object.assign(player, { x: L.cs / 2, z: L.cs / 2, y: 0, vx: 0, vz: 0, yaw: Math.random() * 6.28, pitch: 0, stamina: 100, mind: keepInventory ? Math.max(player.mind, 70) : 100, light: false, dead: false });
   if (LV === 3) player.mind = Math.max(player.mind, 80);
   Object.assign(player,{jumping:false,jy:0,jumpCd:0,h:.95,crouch:false,fall:null}); pitFade = 0;
@@ -2153,6 +2468,9 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
     creatureMesh.rotation.y = Math.atan2(player.x - c.x, player.z - c.z); creatureMesh.visible = true;
   }
   levelTime = cp?.retry ? 0 : cp?.levelTime || 0;
+  if (GRASS.mesh) { GRASS.mesh.visible = !!L.outdoor; GRASS.cx = GRASS.cz = 1e9; }
+  if (OUT.group) { OUT.group.visible = OUT.castle.visible = !!L.outdoor; OUT.told = false; OUT.tick = 0; if (L.outdoor) { OUT.castle.position.set((exitCell.i + 0.5) * L.cs, 0, (exitCell.j + 0.5) * L.cs); updateOutdoors(0); } }
+  if (tallMesh) { if (!tallMesh.userData.face) toonFace(tallMesh); tallMesh.userData.face.visible = !!L.outdoor; }
   updateChunks(player.x, player.z, 4);
   if (LV === 3) resetGiant(); else if (giant.group) giant.group.visible = false;
   titleT = 4.5;
@@ -2405,7 +2723,7 @@ function drawHUD() {
     g.shadowBlur=5;g.shadowColor='#100b04';g.shadowOffsetY=2;g.textAlign='center';
     g.font='bold 13px "Courier New",monospace';g.fillStyle='#ffda79';g.fillText(L.name.split('').join(' '),W/2,cy-33);
     g.font=Math.min(48,W*.11)+'px Tape,sans-serif';g.fillStyle='#fffbed';g.fillText(L.sub.toUpperCase(),W/2,cy+3);
-    g.font='600 14px system-ui';g.fillText(['Follow the red arrows.','Keep quiet. It hears you.','Find the ladder under a lit hatch.','Stay on the walkways.'][LV],W/2,cy+39);
+    g.font='600 14px system-ui';g.fillText(['Follow the red arrows.','Keep quiet. It hears you.','Find the ladder under a lit hatch.','Stay on the walkways.','Reach the castle before dark.'][LV],W/2,cy+39);
     g.restore();
   }
   if (!locked && !freeLook && !window.__touchLook && state==='play' && titleT<=0) {
@@ -2471,6 +2789,7 @@ function frame(now) {
       scene.fog.color.set(L.fog).multiplyScalar(0.8); scene.fog.density = L.fogD * 0.25; scene.background.copy(scene.fog.color);
       ambient.intensity = 0.95; hemi.intensity = 0.55; DEV.lit = true;
     } else if (DEV.lit) { DEV.lit = false; ambient.intensity = 0.01; hemi.intensity = L.hemi[2] * 0.05; scene.background.copy(darkFog(hallNow)); }
+    if (L.outdoor && OUT.group) { updateOutdoors(dt); updateGrass(dt); }
     if (DEV.on && !devBeacon) devBeacon = makeBeacon();
     if (devBeacon) {
       devBeacon.visible = DEV.on; devBeacon.position.set((exitCell.i + 0.5) * L.cs, 0, (exitCell.j + 0.5) * L.cs);
@@ -2491,7 +2810,7 @@ function frame(now) {
     if (save.elapsed % 10 < dt && state==='play') persist();
   } else if (state === 'transition') {
     transT += dt;
-    if (transT > 1.6 && transT - dt <= 1.6) { if (LV === 3) { ending(); } else { setupLevel(LV + 1, true); } }
+    if (transT > 1.6 && transT - dt <= 1.6) { if (LV === LEVELS.length - 1) { ending(); } else { setupLevel(LV + 1, true); } }
     if (transT > 2.6 && state === 'transition') state = 'play';
   } else if (state === 'dying') {
     transT += dt;
@@ -2507,7 +2826,7 @@ function frame(now) {
   const fear = creature.active ? clamp(1 - Math.hypot(creature.x - player.x, creature.z - player.z) / 20, 0, 1) : 0;
   const frayed = clamp((50 - player.mind) / 50, 0, 1);
   film.uniforms.time.value = t;
-  film.uniforms.grain.value = (save.quality >= 3 && !save.camcorder ? 0.008 : 0.018) + frayed * 0.05 + fear * 0.04 + (save.camcorder ? 0.03 : 0);
+  film.uniforms.grain.value = (LV === 4 ? 0.02 : 0) + (save.quality >= 3 && !save.camcorder ? 0.008 : 0.018) + frayed * 0.05 + fear * 0.04 + (save.camcorder ? 0.03 : 0);
   film.uniforms.ab.value = (save.quality >= 3 && !save.camcorder ? 0.0005 : 0.0015) + frayed * 0.006 + fear * 0.004;
   film.uniforms.warp.value = frayed * 0.8 + (creature.seen ? 0.6 : 0);
   film.uniforms.vhs.value = save.camcorder ? 1 : 0;
@@ -2958,7 +3277,7 @@ function leaveOnline() {
   $$('reQuit').onclick = leaveOnline;
 }
 
-window.__bk = { pitCell, crawlHole, inHole, collide, edge, get pitFade() { return pitFade; }, renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
+window.__bk = { pitCell, crawlHole, inHole, collide, edge, composer, OUT, setLevelTime: (t) => { levelTime = t; }, get exitCell() { return exitCell; }, get state() { return state; }, get tallMesh() { return tallMesh; }, get pitFade() { return pitFade; }, renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
 
 // stir the Poolrooms water: a wake behind you as you wade, a big splash when you drop in, and drips from the ceiling far above
 function stirWater(dt) {

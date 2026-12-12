@@ -49,6 +49,7 @@ const GRADES = [
   { lift: [0.0, 0.008, 0.014], gamma: [0.98, 1.0, 1.03], gain: [0.96, 1.0, 1.04], shadowTint: [-0.008, 0.004, 0.014], highTint: [0.0, 0.004, 0.01], sat: 0.82, contrast: 1.12 }, // Level 1: cold concrete
   { lift: [0.01, 0.004, 0.0], gamma: [1.02, 0.98, 0.94], gain: [1.05, 0.98, 0.9], shadowTint: [-0.01, 0.0, 0.012], highTint: [0.02, 0.008, -0.015], sat: 1.0, contrast: 1.14 }, // Level 2: rust with teal shadows
   { lift: [0.004, 0.012, 0.016], gamma: [1.0, 1.0, 1.02], gain: [0.98, 1.0, 1.02], shadowTint: [-0.006, 0.006, 0.012], highTint: [0.0, 0.006, 0.01], sat: 1.04, contrast: 1.06 }, // Level 3: clean chlorine blue
+  { lift: [0.012, 0.01, 0.0], gamma: [0.98, 0.98, 1.0], gain: [1.05, 1.02, 0.96], shadowTint: [0.004, -0.004, 0.012], highTint: [0.02, 0.012, -0.01], sat: 1.2, contrast: 1.07 }, // Level 94: saturated plasticine
 ];
 export function setGrade(pass, lv) {
   const g = GRADES[lv] || GRADES[0], u = pass.uniforms;
