@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v10.7 (2026-12-12)
+- New detailed thumbnails for Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Odd One Out and Lucky Lane, to match Frostline and Backrooms.
+
 v10.6 (2026-12-12)
 - Chat box in the bottom-right corner of the home page: pick a name and talk to everyone else who's on Pocket Arcade. Links and swears are filtered; messages vanish when everyone leaves.
 
