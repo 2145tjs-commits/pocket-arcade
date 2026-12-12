@@ -1,65 +1,73 @@
 // ---------- the lock (website only; the Chrome extension opens straight away) ----------
-// A puzzle page: four puzzles, each answer is one digit of the code. Typing the code anywhere opens the arcade.
-// Only SHA-256 hashes of the answers and the code are kept here, so reading this file won't give them away.
+// Shows "Site down". Pressing G opens four puzzles; solving all four reveals the digits and a code box.
+// Only SHA-256 hashes are kept here, and each digit is XOR-hidden behind its answer, so the source gives nothing away.
 (function lockScreen() {
   const HASH = '41332273b0913dad65df2ba070dd6406dacff6636e0eccfa267e8d35a6ba6209', KEY = 'pa-unlocked';
-  const open = () => { document.documentElement.classList.add('open'); const p = document.getElementById('puzzle'); if (p) p.remove(); };
+  const root = document.documentElement;
+  const open = () => { root.classList.add('open'); const p = document.getElementById('puzzle'); if (p) p.remove(); };
   try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY); } catch { /* storage off */ }
   if (!/^https?:$/.test(location.protocol)) { open(); return; }
   const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  // Each answer is a word or number (not the digit). The digit is hidden: d = enc XOR first byte of sha256('pa:' + answer).
-  const norm = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
   const shaBytes = async (s) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
+  const norm = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
   const PUZZLES = [
-    { q: 'Three locks, one word. Peel them off in the right order:<br><b class="mono">55 6C 42 5A 56 6B 4E 47 55 67 3D 3D</b>',
-      hint: 'Outer layer: how computers write bytes (base 16). Middle: ends with "==". Inner: a 13-step walk around the alphabet.', h: '80b1509ea37643250da601f2d24fe9b236b76fd3a3d7d18498d760cdd38813b2', e: 29 },
-    { q: 'Count the eggs. Taken out 2, 3, 4, 5 or 6 at a time, exactly 1 is always left over. Taken out 7 at a time, none are left. What is the smallest number of eggs there could be?',
-      hint: 'Leaving 1 behind for 2–6 means the count is 1 more than a multiple of their LCM (60).', h: 'c3ea99f86b2f8a74ef4145bb245155ff5f91cd856f287523481c15a1959d5fd1', e: 6 },
-    { q: 'This word is locked with a key: <b class="mono">UUQGKMECB</b><br>The key is the planet with the shortest day.',
-      hint: 'A Vigenère cipher. Key letters say how far each letter was shifted (A = 0).', h: 'd9e15dc426dd9979ae01e9fe9d36f4ca7a14bc0fbfbf00b3b29d5576a43b818e', e: 37 },
-    { q: 'What comes next? <b class="mono">1 · 2 · 6 · 42 · 1806 · ?</b>',
-      hint: 'Each term is built from the one before it, by itself and its own square.', h: '3c51141018c2fdb1199323c22dfb29ade01a6b0d214905cf473dcd374de0d56a', e: 133 },
+    { q: 'A word sealed four times. Break every seal:<br><b class="mono">124 126 160 123 126 61 112 111 127 125 167 75</b>',
+      hint: 'Outside in: base 8 → text → base64 → read it backwards → a mirror alphabet (A↔Z).', h: '4e2295dd929e424aa1afde7049924cb231f451c9884d7915ae33690b73b227ec', e: 190 },
+    { q: 'Count the zeros at the very end of 2026! (2026 factorial). Multiply that by the number of primes below 100.',
+      hint: 'Trailing zeros come from factors of 5: add ⌊2026/5⌋ + ⌊2026/25⌋ + ⌊2026/125⌋ + ⌊2026/625⌋.', h: 'a7f05049d11062e19726237715696dbf1d790a0536da8c72ba4b0443cec3c123', e: 227 },
+    { q: 'Locked with a key you have already found: <b class="mono">QBJBRORNDIWZ</b>',
+      hint: 'Vigenère. The key is the answer to puzzle 1. Shift each letter back by its key letter (A = 0).', h: '03a62bc60e03586a8b9bf5ca74a0cf291728593a2f9905dd2e46cac6e00a59f4', e: 62 },
+    { q: 'Someone is knocking through the wall:<br><b class="mono tap"><span>••&nbsp;•</span> <span>••••&nbsp;•••••</span> <span>•••&nbsp;•</span> <span>•&nbsp;•••</span> <span>••••&nbsp;••</span> <span>••••&nbsp;•••••</span> <span>•••&nbsp;••</span></b>',
+      hint: 'Prison tap code: a 5×5 letter grid (K is left out). First group = row, second = column.', h: 'f577060eba024252bcbd67f1d9e7cfaea534b7cbb2763bfe4b9dc85453fba3b4', e: 12 },
   ];
-  const HINT_AFTER = 3;
-  let typed = '';
-  const tryCode = async (k) => { typed = (typed + k).slice(-12); for (let n = 1; n <= typed.length; n++) if (await sha(typed.slice(-n)) === HASH) { typed = ''; open(); return true; } return false; };
-  for (const t of ['keydown', 'keyup', 'keypress']) addEventListener(t, async (e) => {
-    if (document.documentElement.classList.contains('open')) return;
-    e.stopImmediatePropagation(); // the arcade menu's own keys don't react while it's locked
-    const inField = e.target && e.target.tagName === 'INPUT';
-    if (!inField) e.preventDefault();
-    if (t === 'keydown' && e.key.length === 1 && !inField) tryCode(e.key);
-  }, true);
+  const HINT_AFTER = 5;
+  let box = null;
+  const down = () => { const d = document.createElement('div'); d.id = 'puzzle'; d.innerHTML = '<div class="down"><h1>Site down</h1><p>Check back later.</p></div>'; document.body.appendChild(d); };
   const build = () => {
-    const box = document.createElement('div'); box.id = 'puzzle';
-    box.innerHTML = `<main class="pz"><h1>Four puzzles. Four digits.</h1><p class="pzSub">Each answer is a word or a number. Solve one and it gives up a digit of the code. Get all four, then type the code anywhere on this page. No guessing your way in.</p>
+    box = document.getElementById('puzzle');
+    box.innerHTML = `<main class="pz"><h1>Four puzzles. Four digits.</h1><p class="pzSub">Answers are words or numbers. Each one you solve gives up a hidden digit. Hints unlock after ${HINT_AFTER} wrong tries.</p>
       <ol class="pzList">${PUZZLES.map((p, i) => `<li class="pzCard" data-i="${i}"><div class="pzNum">${i + 1}</div><div class="pzBody"><p class="pzQ">${p.q}</p>
-        <form class="pzRow" autocomplete="off"><input type="text" placeholder="Your answer" maxlength="12"><button>Check</button><button type="button" class="pzHintBtn">Hint</button></form>
+        <form class="pzRow" autocomplete="off"><input type="text" placeholder="Your answer" maxlength="20"><button>Check</button><button type="button" class="pzHintBtn">Hint</button></form>
         <p class="pzHint" hidden>${p.hint}</p><p class="pzBad"></p></div><div class="pzDigit"></div></li>`).join('')}</ol>
-      <div class="pzCode"><span>Code</span>${PUZZLES.map(() => '<b class="pzSlot">?</b>').join('')}</div></main>`;
-    document.body.appendChild(box);
+      <div class="pzCode"><span>Code</span>${PUZZLES.map(() => '<b class="pzSlot">?</b>').join('')}</div>
+      <form class="pzEnter" hidden autocomplete="off"><input type="password" inputmode="numeric" placeholder="Enter the code" maxlength="8"><button>Unlock</button><p class="pzBad"></p></form></main>`;
     box.querySelectorAll('.pzCard').forEach((card) => {
-      const i = +card.dataset.i, f = card.querySelector('form'), inp = card.querySelector('input'), bad = card.querySelector('.pzBad');
-      let tries = 0; const hb = card.querySelector('.pzHintBtn');
-      hb.disabled = true; hb.textContent = `Hint (after ${HINT_AFTER} tries)`;
+      const i = +card.dataset.i, f = card.querySelector('form'), inp = card.querySelector('input'), bad = card.querySelector('.pzBad'), hb = card.querySelector('.pzHintBtn');
+      let tries = 0; hb.disabled = true; hb.textContent = `Hint (${HINT_AFTER})`;
       hb.onclick = () => { card.querySelector('.pzHint').hidden = false; };
       f.onsubmit = async (e) => {
         e.preventDefault();
         const v = norm(inp.value);
         if (v && await sha(v) === PUZZLES[i].h) {
           const d = String(PUZZLES[i].e ^ (await shaBytes('pa:' + v))[0]);
-          card.classList.add('done'); card.querySelector('.pzDigit').textContent = d; box.querySelectorAll('.pzSlot')[i].textContent = d; box.querySelectorAll('.pzSlot')[i].classList.add('got');
+          card.classList.add('done'); card.querySelector('.pzDigit').textContent = d;
+          const slot = box.querySelectorAll('.pzSlot')[i]; slot.textContent = d; slot.classList.add('got');
           inp.disabled = true; bad.textContent = '';
-          const next = box.querySelector('.pzCard:not(.done) input'); if (next) next.focus(); else { inp.blur(); box.querySelector('.pzCode').classList.add('all'); }
+          const next = box.querySelector('.pzCard:not(.done) input');
+          if (next) next.focus();
+          else { box.querySelector('.pzCode').classList.add('all'); const en = box.querySelector('.pzEnter'); en.hidden = false; en.querySelector('input').focus(); en.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
         } else {
           tries++; bad.textContent = 'Wrong.';
-          if (tries >= HINT_AFTER) { hb.disabled = false; hb.textContent = 'Hint'; } else hb.textContent = `Hint (after ${HINT_AFTER - tries} more)`;
+          if (tries >= HINT_AFTER) { hb.disabled = false; hb.textContent = 'Hint'; } else hb.textContent = `Hint (${HINT_AFTER - tries})`;
           card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
         }
       };
     });
+    const en = box.querySelector('.pzEnter');
+    en.onsubmit = async (e) => {
+      e.preventDefault(); const inp = en.querySelector('input');
+      if (await sha(inp.value.trim()) === HASH) open();
+      else { en.querySelector('.pzBad').textContent = 'Wrong code.'; inp.value = ''; en.classList.remove('shake'); void en.offsetWidth; en.classList.add('shake'); }
+    };
   };
-  if (document.body) build(); else document.addEventListener('DOMContentLoaded', build);
+  for (const t of ['keydown', 'keyup', 'keypress']) addEventListener(t, (e) => {
+    if (root.classList.contains('open')) return;
+    e.stopImmediatePropagation(); // the arcade menu's own keys don't react while it's locked
+    const inField = e.target && e.target.tagName === 'INPUT';
+    if (!inField) e.preventDefault();
+    if (t === 'keydown' && !inField && !box && (e.key === 'g' || e.key === 'G')) build();
+  }, true);
+  if (document.body) down(); else document.addEventListener('DOMContentLoaded', down);
 })();
 
 // extension pages use chrome.runtime.getURL; on the website a plain relative path works
@@ -200,7 +208,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '9.5'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '9.6'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

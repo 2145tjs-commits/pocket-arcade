@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v9.6 (2026-12-11)
+- The website shows 'Site down'. Press G for the puzzles (harder now); solving all four reveals the code and a code box to unlock.
+
 v9.5 (2026-12-11)
 - Much harder puzzle page: answers are words or big numbers, digits stay hidden until solved, hints unlock after 3 wrong tries.
 
