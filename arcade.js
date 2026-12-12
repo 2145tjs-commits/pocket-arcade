@@ -10,8 +10,7 @@
   const show = () => {
     const box = document.createElement('div'); box.id = 'lock';
     box.innerHTML = `<form class="lockCard" autocomplete="off">
-      <div class="lockLogo"><span>POCKET</span><b>ARCADE</b></div>
-      <label for="lockCode">Enter the code to come in</label>
+      <label for="lockCode">Enter code</label>
       <input id="lockCode" type="password" inputmode="numeric" maxlength="12" autofocus>
       <label class="lockKeep"><input type="checkbox" id="lockKeep" checked> Remember this device</label>
       <button type="submit">Unlock</button>
@@ -169,7 +168,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '8.8'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '8.9'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v8.9 (2026-12-11)
+- The website's sign-in screen is now a plain code box with no name on it.
+
 v8.8 (2026-12-11)
 - The website now opens on a Pocket Arcade sign-in screen that asks for a code. Each device remembers it after the first time. The Chrome extension opens straight away as before.
 

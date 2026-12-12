@@ -87,9 +87,9 @@ body.big { position: relative; isolation: isolate; }
 
 /* ---------- lock screen ---------- */
 html:not(.open) body > *:not(#lock) { visibility: hidden; }
-#lock { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: radial-gradient(900px 600px at 50% 30%, #0e2a28, #050808 70%); transition: opacity .35s; }
+#lock { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: #050808; transition: opacity .35s; }
 #lock.bye { opacity: 0; pointer-events: none; }
-.lockCard { width: min(340px, 90vw); display: flex; flex-direction: column; gap: 12px; padding: 28px 26px; border-radius: 18px; background: #0b0f10; border: 1px solid rgba(25,195,177,.35); box-shadow: 0 0 0 1px rgba(0,0,0,.6), 0 30px 70px rgba(0,0,0,.6), 0 0 60px rgba(25,195,177,.12); color: #e9f7f5; font-family: inherit; }
+.lockCard { width: min(340px, 90vw); display: flex; flex-direction: column; gap: 12px; padding: 28px 26px; border-radius: 18px; background: #0b0f10; border: 1px solid rgba(255,255,255,.1); box-shadow: 0 30px 70px rgba(0,0,0,.6); color: #e9f7f5; font-family: inherit; }
 .lockLogo { text-align: center; letter-spacing: .3em; font-size: 13px; color: #19c3b1; margin-bottom: 6px; }
 .lockLogo b { display: block; font-size: 30px; letter-spacing: .12em; color: #fff; }
 .lockCard label { font-size: 13px; opacity: .8; }
