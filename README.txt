@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v11.5 (2026-12-12)
+- Redline Rally 1.3: removed the ghost car (the garage's show car was left parked by the start line during races)
+
 v11.4 (2026-12-12)
 - Backrooms 5.3: Level 94's monster is now Theo's spider, scuttling on six legs
 

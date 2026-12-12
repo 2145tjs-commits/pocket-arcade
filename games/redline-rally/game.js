@@ -513,6 +513,7 @@ const STEP = 1 / 120;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (previewCar) previewCar.visible = state === 'menu'; // the garage's show car only exists in the garage, never on the track during a race
   if (state === 'menu' && previewCar) { // slow turntable beside the start line
     turn += dt * 0.35; previewCar.rotation.y = turn;
     const p = previewCar.position; camera.position.set(p.x + Math.sin(0.9) * 7.5, 2.2, p.z + Math.cos(0.9) * 7.5); camera.lookAt(p.x - 1.6, 0.8, p.z); camera.fov = 45; camera.updateProjectionMatrix();
