@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v9.0 (2026-12-11)
+- The website's sign-in page is white now.
+
 v8.9 (2026-12-11)
 - The website's sign-in screen is now a plain code box with no name on it.
 
