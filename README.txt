@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v11.4 (2026-12-12)
+- Backrooms 5.3: Level 94's monster is now Theo's spider, scuttling on six legs
+
 v11.3 (2026-12-12)
 - Redline Rally 1.2: the cars now wear their real colours (lights, chrome, grilles); new Factory paint plus the custom paints
 

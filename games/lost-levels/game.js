@@ -15,7 +15,7 @@ import { GradeShader, createDust, setGrade, beamGeometry, beamMaterial, flashlig
 import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
 import { createCanvasRenderer } from './fallback.js';
 const loadingStatus=document.getElementById('status');
-const assets=['monstr_black.glb', 'hazmat.glb', 'skinstealer.glb', 'almond_water.glb', 'flashlight.glb', 'bloop.glb', 'anim_idle.glb', 'anim_walk.glb', 'anim_run.glb', 'anim_cidle.glb', 'anim_cwalk.glb', 'anim_jump.glb'];
+const assets=['monstr_black.glb', 'spider.glb', 'hazmat.glb', 'skinstealer.glb', 'almond_water.glb', 'flashlight.glb', 'bloop.glb', 'anim_idle.glb', 'anim_walk.glb', 'anim_run.glb', 'anim_cidle.glb', 'anim_cwalk.glb', 'anim_jump.glb'];
 let loaded=0;
 const files = new Map(assets.map(name=>[name,new GLTFLoader().loadAsync('models/'+name).catch(err=>{
   console.warn('Skipping unavailable model',name,err);return null;
@@ -25,6 +25,7 @@ const monstrGeo = await model('monstr_black.glb'); // the rigged scene
 // Level 3's swimmer: Emery's Bloop model (rigged; bent in code to swim)
 import { buildHazmat, poseHazmat, handPos, setSuitAmbient, setBodyMode, makeArmOnly, poseArm, shoulderPos, setSuitClips, getSuitClips } from './hazmat.js';
 import { retargetClips, buildSkinStealer, poseSkinStealer } from './skinstealer.js';
+import { buildSpider, poseSpider } from './spider.js';
 const hazmatScene = await model('hazmat.glb'); // the player model
 { // Mixamo animations for the suit
   const ld = (f) => files.get(f).then(g => g && ({clip:g.animations[0],scene:g.scene}));
@@ -35,6 +36,8 @@ const hazmatScene = await model('hazmat.glb'); // the player model
 const skinScene = await model('skinstealer.glb');
 let skinClips = null;
 if (skinScene && hazmatScene && getSuitClips()) { const c = getSuitClips(); skinClips = retargetClips(skinScene, hazmatScene, { idle: c.idle, walk: c.walk, run: c.run, cidle: c.cidle }); }
+// Level 94's monster: the spider Theo made
+const spiderScene = await model('spider.glb');
 const bottleScene = await model('almond_water.glb');
 // our own label for the almond water bottle: white with a teal band, plain lettering and a drawn almond
 const bottleTex = (() => {
@@ -1776,6 +1779,7 @@ function poseMonstr(m, o) {
 // any monster: pose it, and size it to the room
 function poseMonster(m, o) {
   if (m.userData.skin) { const now = performance.now(), dt = m.userData.lastT ? (now - m.userData.lastT) / 1000 : 1 / 60; m.userData.lastT = now; return poseSkinStealer(m, { ...o, dt }); }
+  if (m.userData.spider) return poseSpider(m, o);
   if (m.userData.glb) return poseMonstr(m, o);
   if (m.userData.kind === 'hood') poseHood(m.rig || (m.rig = hoodRigOf(m)), o);
   else poseTall(m.rig || (m.rig = rigOf(m)), o);
@@ -2417,7 +2421,7 @@ function updateGrass(dt) {
 /* ================= game flow ================= */
 let state = 'menu', levelTime = 0, transT = 0, deathReason = '', toastMsg = null, titleT = 0, startEl = 0;
 let seatTheSitter = false;
-let creatureMesh = null, tallMesh = null, hoodMesh = null, sitterMesh = null;
+let creatureMesh = null, tallMesh = null, hoodMesh = null, sitterMesh = null, spiderMesh = null;
 function toast(t, dur = 2.2) { toastMsg = { t, until: performance.now() + dur * 1000 }; }
 function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = null) {
   water.reset(); wet.was = false;
@@ -2459,8 +2463,9 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   if (!tallMesh) tallMesh = monstrGeo ? buildMonstr('tall') : buildCreature();
   if (LV === 2 && !hoodMesh) hoodMesh = buildHooded();
   if (LV === 1 && !sitterMesh) { if (skinClips) { sitterMesh = buildSkinStealer(skinScene, skinClips); scene.add(sitterMesh); } else sitterMesh = buildCreature({ kind: 'sitter', legScale: 1.4, armScale: 1.2, thick: 1.22, head: 'cone', tilt: 0.6 }); }
-  for (const mm of [tallMesh, hoodMesh, sitterMesh]) if (mm) mm.visible = false;
-  creatureMesh = LV === 2 ? hoodMesh : LV === 1 ? sitterMesh : tallMesh;
+  if (LV === 4 && !spiderMesh && spiderScene) { spiderMesh = buildSpider(spiderScene); scene.add(spiderMesh); }
+  for (const mm of [tallMesh, hoodMesh, sitterMesh, spiderMesh]) if (mm) mm.visible = false;
+  creatureMesh = LV === 2 ? hoodMesh : LV === 1 ? sitterMesh : LV === 4 && spiderMesh ? spiderMesh : tallMesh;
   Object.assign(creature, { mesh: creatureMesh, active: false, state: 'idle', path: [], spawnT: online() ? 1e9 : L.spawn * (0.8 + Math.random() * 0.4), lastSeen: null });
   creatureMesh.visible = false;
   if (seatTheSitter) { // the first time you meet it on Level 1, it is sitting on the floor, eight rooms along the way out
