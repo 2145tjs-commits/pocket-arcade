@@ -172,9 +172,9 @@ function applyQuality() {
   bloom.enabled = q > 0;
   grade.uniforms.aa.value = q > 0 && q < 3 ? 1 : 0; grade.uniforms.sharp.value = q === 0 ? 0.35 : q === 1 ? 0.22 : q === 2 ? 0.15 : 0.1;
   smaa.enabled = q >= 3;
-  flashlight.shadow.mapSize.set(q >= 3 ? 2048 : 1024, q >= 3 ? 2048 : 1024); if (flashlight.shadow.map) { flashlight.shadow.map.dispose(); flashlight.shadow.map = null; }
+  flashlight.shadow.mapSize.set(q >= 3 ? 3072 : 1024, q >= 3 ? 3072 : 1024); if (flashlight.shadow.map) { flashlight.shadow.map.dispose(); flashlight.shadow.map = null; }
   for (const pl of lightPool) { const sz = q >= 3 ? 1024 : 512; if (pl.shadow.mapSize.x !== sz) { pl.shadow.mapSize.set(sz, sz); if (pl.shadow.map) { pl.shadow.map.dispose(); pl.shadow.map = null; } } }
-  aoPass.uniforms.bounce.value = q >= 3 ? 1.3 : 1.1;
+  aoPass.uniforms.bounce.value = q >= 3 ? 1.45 : 1.1;
   setShadows(!software && q >= 1); lampShadows = !software && q >= 1;
   aoPass.enabled = q >= 1; aoPass.material.defines.LOW = q === 1 ? 1 : 0; aoPass.material.defines.ULTRA = q >= 3 ? 1 : 0; aoPass.material.needsUpdate = true;
   resize();
@@ -190,7 +190,7 @@ addEventListener('resize', resize);
 
 /* ================= procedural textures ================= */
 function cnv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
-function tex(c, srgb = true) { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; }
+function tex(c, srgb = true) { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = software ? 8 : Math.min(16, renderer.capabilities.getMaxAnisotropy()); return t; }
 function ihash(x, y, s) { let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1442695041); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function vnoise(x, y, s, period) {
   const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
@@ -523,10 +523,10 @@ function buildMaterials() {
     m.customProgramCacheKey = () => 'baked-light-3'; return m;
   };
   const std = (map, normal, opt = {}) => baked(new THREE.MeshStandardMaterial({ map, normalMap: normal, vertexColors: true, roughness: 0.92, metalness: 0, ...opt }));
-  MAT.wallpaper = std(TX.wallpaper, TX.wallpaperN, { normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.55 });
-  MAT.carpet = std(TX.carpet, TX.carpetN, { roughness: 1, normalScale: new THREE.Vector2(0.9, 0.9) });
-  MAT.ceiling = std(TX.ceiling, TX.ceilingN, { roughness: 0.78 });
-  MAT.concrete = std(TX.concrete, TX.concreteN, { roughness: 0.7 });
+  MAT.wallpaper = std(TX.wallpaper, TX.wallpaperN, { normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1, roughnessMap: TX.wallpaperR });
+  MAT.carpet = std(TX.carpet, TX.carpetN, { roughness: 1, roughnessMap: TX.carpetR, normalScale: new THREE.Vector2(0.9, 0.9) });
+  MAT.ceiling = std(TX.ceiling, TX.ceilingN, { roughness: 1, roughnessMap: TX.ceilingR });
+  MAT.concrete = std(TX.concrete, TX.concreteN, { roughness: 1, roughnessMap: TX.concreteR });
   MAT.floorConcrete = std(TX.floorConcrete, TX.floorConcreteN, { roughnessMap: TX.floorConcreteR, roughness: 1, metalness: 0.15 });
   MAT.metal = std(TX.metal, TX.metalN, { roughness: 0.7, metalness: 0.45 });
   MAT.grate = std(TX.grate, TX.grateN, { roughness: 0.6, metalness: 0.5 });
@@ -2507,8 +2507,8 @@ function frame(now) {
   const fear = creature.active ? clamp(1 - Math.hypot(creature.x - player.x, creature.z - player.z) / 20, 0, 1) : 0;
   const frayed = clamp((50 - player.mind) / 50, 0, 1);
   film.uniforms.time.value = t;
-  film.uniforms.grain.value = 0.018 + frayed * 0.05 + fear * 0.04 + (save.camcorder ? 0.03 : 0);
-  film.uniforms.ab.value = 0.0015 + frayed * 0.006 + fear * 0.004;
+  film.uniforms.grain.value = (save.quality >= 3 && !save.camcorder ? 0.008 : 0.018) + frayed * 0.05 + fear * 0.04 + (save.camcorder ? 0.03 : 0);
+  film.uniforms.ab.value = (save.quality >= 3 && !save.camcorder ? 0.0005 : 0.0015) + frayed * 0.006 + fear * 0.004;
   film.uniforms.warp.value = frayed * 0.8 + (creature.seen ? 0.6 : 0);
   film.uniforms.vhs.value = save.camcorder ? 1 : 0;
   film.uniforms.vig.value = 0.5 + frayed * 0.35;
@@ -2616,11 +2616,15 @@ buildTextures();
 await Promise.all(['wallpaper','carpet','ceiling','concrete'].map(async name => {
   try {
     const img = new Image(); img.src = './real-' + name + '.webp'; await img.decode();
-    const c = cnv(512,512), ctx = c.getContext('2d');
-    ctx.drawImage(img,0,0,512,512);
-    if(name === 'ceiling') { ctx.fillStyle='rgba(42,38,30,.42)'; for(let i=0;i<512;i+=256){ctx.fillRect(i,0,2,512);ctx.fillRect(0,i,512,2);} }
+    const size = software ? 512 : 1024;
+    const c = cnv(size,size), ctx = c.getContext('2d');
+    ctx.drawImage(img,0,0,size,size);
+    if(name === 'ceiling') { ctx.fillStyle='rgba(42,38,30,.42)'; for(let i=0;i<size;i+=size/2){ctx.fillRect(i,0,2,size);ctx.fillRect(0,i,size,2);} }
     TX[name] = tex(c); TX[name+'N'] = tex(normalMap(c,name==='carpet'?1.4:.75),false);
     if(name==='concrete') { TX.floorConcrete=tex(c); TX.floorConcreteN=TX.concreteN; }
+    const rc=cnv(size,size), rg=rc.getContext('2d'), data=ctx.getImageData(0,0,size,size), out=rg.createImageData(size,size);
+    for(let i=0;i<data.data.length;i+=4){const l=(data.data[i]*.2126+data.data[i+1]*.7152+data.data[i+2]*.0722)/255; const r=Math.round(255*(name==='concrete'? .25+.65*l : name==='carpet'? .83+.15*l : .55+.38*l)); out.data[i]=out.data[i+1]=out.data[i+2]=r;out.data[i+3]=255;}
+    rg.putImageData(out,0,0);TX[name+'R']=tex(rc,false);
   } catch(e) { console.warn('Surface fallback:',name,e); }
 }));
 buildMaterials();

@@ -21,7 +21,7 @@ for(let k of ['level','quality','sens','vol','shake']){
  };
  el.oninput=update;update();
 }
-$('renderInfo').textContent=Screen.gpu?'WebGL 2 active. Ultra increases render resolution.':'Software 3D active. Use Performance for smoother play or Ultra for a sharper image.';
+$('renderInfo').textContent=Screen.gpu?'WebGL 2 active. Ultra enables micro-surface shading, atmospheric haze and higher resolution.':'Software 3D active. Use Performance for smoother play or Ultra for a sharper image.';
 $('audio').onclick=()=>{
  if(settings.vol)lastVolume=settings.vol;
  $('vol').value=settings.vol?0:lastVolume;$('vol').oninput();sound.start();sound.fx('click')

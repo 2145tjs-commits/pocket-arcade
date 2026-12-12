@@ -1,12 +1,12 @@
 'use strict';
 const sky=$('sky').getContext('2d'),fx=$('effects').getContext('2d'),hud=$('hud').getContext('2d'),flurry=$('flurry').getContext('2d');
 let W,H,RW,RH,F,zoom,scaleUI,ready=false,frameClock=0,menuClock=0,handTransform;
-const flakes=Array.from({length:330},()=>[Math.random(),Math.random(),Math.random(),Math.random()]);
+const flakes=Array.from({length:480},()=>[Math.random(),Math.random(),Math.random(),Math.random()]);
 function resize(){
  W=innerWidth;H=innerHeight;
  if(W<2||H<2)return;
- const res=Screen.gpu?[.65,1,1.5]:[.52,.78,1];
- const r=min(res[settings.quality],sqrt((Screen.gpu?3600000:[265000,540000,1300000][settings.quality])/(W*H)));
+ const res=Screen.gpu?[.65,1,1.75]:[.52,.78,1];
+ const r=min(res[settings.quality],sqrt((Screen.gpu?4800000:[265000,540000,1300000][settings.quality])/(W*H)));
  RW=max(1,Math.round(W*r));RH=max(1,Math.round(H*r));Screen.resize(RW,RH);
  for(let ctx of [sky,fx,hud,flurry]){
   let k=ctx===hud?min(2,devicePixelRatio):ctx===flurry?.75:1;
@@ -120,7 +120,7 @@ function overlay(){
   glow(fx,x,y,r*.69,'255,235,174',p.flash*21);
   for(let i=0;i<7;i++){let an=i*.89+elapsed,l=r*random(.25,1.09);path(fx,'#ffd57082',random(2,6),x,y,x+cos(an)*l,y+sin(an)*l)}
  }
- fx.globalCompositeOperation='source-over';snowDust(fx,elapsed,[65,145,275][settings.quality]);
+ fx.globalCompositeOperation='source-over';snowDust(fx,elapsed,[65,145,420][settings.quality]);
  if(damage>0||p.health<30){
   const h=fx.createRadialGradient(W/2,H/2,H*.25,W/2,H/2,hypot(W,H)*.54);
   h.addColorStop(0,'#a30c0000');h.addColorStop(1,'rgba(215,25,3,'+max(damage,p.health<30?.28:0)+')');rect(fx,h,0,0,W,H)

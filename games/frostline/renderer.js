@@ -60,6 +60,7 @@ const Screen=(()=>{
   in vec3 eye;
   uniform vec3 sunRay;
   uniform int stage;
+  uniform int ultra;
   out vec4 result;
   void main(){
     vec3 rgb=texture(surfaces,coords).rgb*color;
@@ -67,6 +68,12 @@ const Screen=(()=>{
     vec3 ray=normalize(eye);
     vec3 normal=normalize(cross(dFdx(eye),dFdy(eye)));
     if(dot(normal,ray)>0.)normal=-normal;
+    if(ultra==1){
+      float h=dot(texture(surfaces,coords).rgb,vec3(.2126,.7152,.0722));
+      vec3 dx=dFdx(eye),dy=dFdy(eye);
+      vec3 perturb=cross(dy,normal)*dFdx(h)+cross(normal,dx)*dFdy(h);
+      normal=normalize(normal-perturb*(.018/max(length(cross(dx,dy)),.000001)));
+    }
     vec3 ref=reflect(ray,normal);
     vec3 sunlight=vec3(1.0,.66,.31);
     float angle=max(0.,dot(ref,sunRay));
@@ -91,6 +98,12 @@ const Screen=(()=>{
       if(stage==3)rgb+=vec3(1.,.65,.32)*pow(max(0.,dot(normal,sunRay)),2.)*.17;
     }
     vec3 air=mix(vec3(.52,.595,.68),vec3(1.,.72,.42),pow(facing,5.)*.84);
+    if(ultra==1){
+      float distanceToEye=length(eye);
+      float lowFog=1.-exp(-distanceToEye*.008*exp(-abs(ray.y)*4.));
+      intensity=1.-(1.-intensity)*(1.-lowFog*.48);
+      rgb=rgb/(1.+max(rgb-vec3(.72),vec3(0.))*.48);
+    }
     result=vec4(mix(rgb,air,intensity),alpha);
   }`));
   gl.linkProgram(prog);
@@ -105,7 +118,7 @@ const Screen=(()=>{
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
   const ext=gl.getExtension('EXT_texture_filter_anisotropic');
-  if(ext)gl.texParameterf(gl.TEXTURE_2D_ARRAY,ext.TEXTURE_MAX_ANISOTROPY_EXT,min(8,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  if(ext)gl.texParameterf(gl.TEXTURE_2D_ARRAY,ext.TEXTURE_MAX_ANISOTROPY_EXT,min(16,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
  }
  function textureId(c){
   let id=maps.push(c)-1;
@@ -145,7 +158,7 @@ const Screen=(()=>{
   view=m;focal=f;viewPass=false;
   const l=point(m,player.x+.535,player.y+.355,player.z+.844);
   screenSunX=halfX+f*l.x/max(.01,l.z);screenSunY=halfY+f*(2*Math.tan(player.pitch)+l.y/max(.01,l.z));
-  if(gl)gl.uniform3f(sunDir,l.x/1.06,l.y/1.06,l.z/1.06);layer(0);
+  if(gl){gl.uniform3f(sunDir,l.x/1.06,l.y/1.06,l.z/1.06);gl.uniform1i(gl.getUniformLocation(prog,'ultra'),settings.quality===2?1:0);}layer(0);
   if(gl){gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniform2f(proj,focal/halfX,focal/halfY);gl.uniform1f(fog,1)}
   else{pixels.fill(0);depth.fill(0)}
  }

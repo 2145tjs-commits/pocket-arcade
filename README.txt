@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v10.8 (2026-12-12)
+- Backrooms 5.0: sharper 1024px textures, roughness maps on walls, carpet, ceiling and concrete, bigger flashlight shadows and less grain on Ultra (pitfalls and crawl holes kept). Frostline 1.1: Ultra adds micro-surface shading, low haze, higher resolution and more snow.
+
 v10.7 (2026-12-12)
 - New detailed thumbnails for Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Odd One Out and Lucky Lane, to match Frostline and Backrooms.
 
