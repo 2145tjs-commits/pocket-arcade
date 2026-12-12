@@ -1,19 +1,51 @@
 // ---------- the lock (website only; the Chrome extension opens straight away) ----------
-// a blank white page: typing the code anywhere opens the arcade. The code is kept only as a SHA-256 hash.
+// A puzzle page: four puzzles, each answer is one digit of the code. Typing the code anywhere opens the arcade.
+// Only SHA-256 hashes of the answers and the code are kept here, so reading this file won't give them away.
 (function lockScreen() {
   const HASH = '41332273b0913dad65df2ba070dd6406dacff6636e0eccfa267e8d35a6ba6209', KEY = 'pa-unlocked';
-  const open = () => document.documentElement.classList.add('open');
+  const open = () => { document.documentElement.classList.add('open'); const p = document.getElementById('puzzle'); if (p) p.remove(); };
   try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY); } catch { /* storage off */ }
   if (!/^https?:$/.test(location.protocol)) { open(); return; }
   const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const WORDS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+  const PUZZLES = [
+    { q: "I'm the only even prime number. What am I?", hint: 'A prime can only be divided by 1 and itself.', h: 'd4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35' },
+    { q: 'Every letter of this word was moved 3 places forward in the alphabet: <b class="mono">RQH</b>. What number is it?', hint: 'Move each letter 3 places back: R → O.', h: '6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b' },
+    { q: 'What comes next? <b class="mono">64 · 32 · 16 · 8 · ?</b>', hint: 'Each number is half of the one before.', h: '4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a' },
+    { q: 'Decode this signal: <b class="mono big">• • • • •</b>', hint: 'It is Morse code for a number.', h: 'ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d' },
+  ];
   let typed = '';
+  const tryCode = async (k) => { typed = (typed + k).slice(-12); for (let n = 1; n <= typed.length; n++) if (await sha(typed.slice(-n)) === HASH) { typed = ''; open(); return true; } return false; };
   for (const t of ['keydown', 'keyup', 'keypress']) addEventListener(t, async (e) => {
     if (document.documentElement.classList.contains('open')) return;
-    e.stopImmediatePropagation(); e.preventDefault(); // nothing on the page reacts while it's locked
-    if (t !== 'keydown' || e.key.length !== 1) return;
-    typed = (typed + e.key).slice(-12);
-    for (let n = 1; n <= typed.length; n++) if (await sha(typed.slice(-n)) === HASH) { typed = ''; open(); return; }
+    e.stopImmediatePropagation(); // the arcade menu's own keys don't react while it's locked
+    const inField = e.target && e.target.tagName === 'INPUT';
+    if (!inField) e.preventDefault();
+    if (t === 'keydown' && e.key.length === 1 && !inField) tryCode(e.key);
   }, true);
+  const build = () => {
+    const box = document.createElement('div'); box.id = 'puzzle';
+    box.innerHTML = `<main class="pz"><h1>Four puzzles. Four digits.</h1><p class="pzSub">Each answer is one digit. Solve them in order to get the code, then type it anywhere on this page.</p>
+      <ol class="pzList">${PUZZLES.map((p, i) => `<li class="pzCard" data-i="${i}"><div class="pzNum">${i + 1}</div><div class="pzBody"><p class="pzQ">${p.q}</p>
+        <form class="pzRow" autocomplete="off"><input type="text" placeholder="Your answer" maxlength="12"><button>Check</button><button type="button" class="pzHintBtn">Hint</button></form>
+        <p class="pzHint" hidden>${p.hint}</p><p class="pzBad"></p></div><div class="pzDigit"></div></li>`).join('')}</ol>
+      <div class="pzCode"><span>Code</span>${PUZZLES.map(() => '<b class="pzSlot">?</b>').join('')}</div></main>`;
+    document.body.appendChild(box);
+    box.querySelectorAll('.pzCard').forEach((card) => {
+      const i = +card.dataset.i, f = card.querySelector('form'), inp = card.querySelector('input'), bad = card.querySelector('.pzBad');
+      card.querySelector('.pzHintBtn').onclick = () => { card.querySelector('.pzHint').hidden = false; };
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        let v = inp.value.trim().toLowerCase(); if (v in WORDS) v = String(WORDS[v]);
+        if (/^\d$/.test(v) && await sha(v) === PUZZLES[i].h) {
+          card.classList.add('done'); card.querySelector('.pzDigit').textContent = v; box.querySelectorAll('.pzSlot')[i].textContent = v; box.querySelectorAll('.pzSlot')[i].classList.add('got');
+          inp.disabled = true; bad.textContent = '';
+          const next = box.querySelector('.pzCard:not(.done) input'); if (next) next.focus(); else { inp.blur(); box.querySelector('.pzCode').classList.add('all'); }
+        } else { bad.textContent = 'Not quite. Try again.'; card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); }
+      };
+    });
+  };
+  if (document.body) build(); else document.addEventListener('DOMContentLoaded', build);
 })();
 
 // extension pages use chrome.runtime.getURL; on the website a plain relative path works
@@ -154,7 +186,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '9.3'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '9.4'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

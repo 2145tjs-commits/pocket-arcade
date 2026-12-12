@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v9.4 (2026-12-11)
+- The website opens on a puzzle page: solve four puzzles to get the four digits of the code, then type it anywhere to get in.
+
 v9.3 (2026-12-11)
 - The website is a blank white page until you type the code; no box or button.
 
