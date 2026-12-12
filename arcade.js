@@ -1,12 +1,11 @@
 // ---------- the lock (website only; the Chrome extension opens straight away) ----------
-// Shows "Site down". Pressing G opens four puzzles; solving all four reveals the digits and a code box.
-// Only SHA-256 hashes are kept here, and each digit is XOR-hidden behind its answer, so the source gives nothing away.
+// Looks like a plain "Site down" page. G = puzzles (solve all four to get the code), O = straight to the code box.
+// Both open a hacker terminal with matrix rain. Only SHA-256 hashes are kept here; each digit is XOR-hidden behind its answer.
 (function lockScreen() {
   const HASH = '41332273b0913dad65df2ba070dd6406dacff6636e0eccfa267e8d35a6ba6209', KEY = 'pa-unlocked';
   const root = document.documentElement;
-  const open = () => { root.classList.add('open'); const p = document.getElementById('puzzle'); if (p) p.remove(); };
   try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY); } catch { /* storage off */ }
-  if (!/^https?:$/.test(location.protocol)) { open(); return; }
+  if (!/^https?:$/.test(location.protocol)) { root.classList.add('open'); return; }
   const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const shaBytes = async (s) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
   const norm = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -21,52 +20,133 @@
       hint: 'Prison tap code: a 5×5 letter grid (K is left out). First group = row, second = column.', h: 'f577060eba024252bcbd67f1d9e7cfaea534b7cbb2763bfe4b9dc85453fba3b4', e: 12 },
   ];
   const HINT_AFTER = 5;
-  let box = null;
-  const down = () => { const d = document.createElement('div'); d.id = 'puzzle'; d.innerHTML = '<div class="down"><h1>Site down</h1><p>Check back later.</p></div>'; document.body.appendChild(d); };
-  const build = () => {
-    box = document.getElementById('puzzle');
-    box.innerHTML = `<main class="pz"><h1>Four puzzles. Four digits.</h1><p class="pzSub">Answers are words or numbers. Each one you solve gives up a hidden digit. Hints unlock after ${HINT_AFTER} wrong tries.</p>
-      <ol class="pzList">${PUZZLES.map((p, i) => `<li class="pzCard" data-i="${i}"><div class="pzNum">${i + 1}</div><div class="pzBody"><p class="pzQ">${p.q}</p>
-        <form class="pzRow" autocomplete="off"><input type="text" placeholder="Your answer" maxlength="20"><button>Check</button><button type="button" class="pzHintBtn">Hint</button></form>
-        <p class="pzHint" hidden>${p.hint}</p><p class="pzBad"></p></div><div class="pzDigit"></div></li>`).join('')}</ol>
-      <div class="pzCode"><span>Code</span>${PUZZLES.map(() => '<b class="pzSlot">?</b>').join('')}</div>
-      <form class="pzEnter" hidden autocomplete="off"><input type="password" inputmode="numeric" placeholder="Enter the code" maxlength="8"><button>Unlock</button><p class="pzBad"></p></form></main>`;
-    box.querySelectorAll('.pzCard').forEach((card) => {
+  let box, term, mode = 'down', rain = null, busy = false, solvedCount = 0;
+  const digits = ['', '', '', ''];
+
+  // ---- matrix rain ----
+  const startRain = () => {
+    const c = document.createElement('canvas'); c.id = 'rain'; box.prepend(c);
+    const g = c.getContext('2d'), CH = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン0123456789ABCDEF<>/{}$#';
+    const st = { speed: 1, fs: 16, drops: [], c };
+    const size = () => { c.width = innerWidth; c.height = innerHeight; st.drops = Array.from({ length: Math.ceil(c.width / st.fs) }, () => Math.random() * -50); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); };
+    size(); addEventListener('resize', size);
+    let last = 0;
+    const tick = (t) => {
+      if (!c.isConnected) return;
+      requestAnimationFrame(tick);
+      if (t - last < 33) return; last = t;
+      g.fillStyle = 'rgba(0,0,0,0.075)'; g.fillRect(0, 0, c.width, c.height);
+      g.font = `${st.fs}px ui-monospace, Consolas, monospace`;
+      st.drops.forEach((y, i) => {
+        const ch = CH[(Math.random() * CH.length) | 0], x = i * st.fs, py = y * st.fs;
+        g.fillStyle = Math.random() < 0.06 ? '#e8ffe8' : (st.red ? '#ff3b3b' : '#22ff66'); g.fillText(ch, x, py);
+        if (py > c.height && Math.random() > 0.975) st.drops[i] = 0; else st.drops[i] = y + st.speed * (0.6 + (i * 7919 % 10) / 20);
+      });
+    };
+    requestAnimationFrame(tick);
+    return st;
+  };
+
+  const typeOut = (el, text, ms = 14) => new Promise((res) => { el.textContent = ''; let i = 0; const t = setInterval(() => { el.textContent = text.slice(0, ++i); if (i >= text.length) { clearInterval(t); res(); } }, ms); });
+  const glitch = (el = term) => { if (!el) return; el.classList.remove('glitch'); void el.offsetWidth; el.classList.add('glitch'); };
+  const redFlash = () => { if (!rain) return; rain.red = true; glitch(); setTimeout(() => { rain.red = false; }, 450); };
+
+  const enterHack = () => {
+    if (mode === 'down') {
+      box.innerHTML = '<div class="scan"></div><div class="term" id="term"></div>';
+      root.classList.add('hackmode'); box.classList.add('hack');
+      rain = startRain();
+    }
+    term = box.querySelector('#term');
+    term.classList.remove('boot'); void term.offsetWidth; term.classList.add('boot');
+  };
+
+  const showCode = async () => {
+    enterHack(); mode = 'code';
+    const known = digits.every(Boolean) ? `<div class="known">recovered: <b>${digits.join(' ')}</b></div>` : '';
+    term.innerHTML = `<div class="bar"><span>root@pocket-arcade:~</span><span class="dots"><i></i><i></i><i></i></span></div>
+      <div class="body"><p class="ln" id="l1"></p><p class="ln dim" id="l2"></p>${known}
+      <form class="codeForm" autocomplete="off"><span class="pr">&gt;</span><input type="password" inputmode="numeric" maxlength="8" spellcheck="false" aria-label="Access code"><span class="caret"></span></form>
+      <p class="err"></p><p class="foot dim">[G] puzzles &nbsp; [Esc] exit</p></div>`;
+    const inp = term.querySelector('input'); setTimeout(() => inp.focus(), 50);
+    typeOut(term.querySelector('#l1'), 'SECURE GATEWAY // AUTH REQUIRED').then(() => typeOut(term.querySelector('#l2'), 'enter access code and press ENTER'));
+    term.querySelector('.codeForm').onsubmit = async (e) => {
+      e.preventDefault(); if (busy) return;
+      if (await sha(inp.value.trim()) === HASH) granted();
+      else { inp.value = ''; term.querySelector('.err').textContent = 'ACCESS DENIED'; redFlash(); }
+    };
+  };
+
+  const showPuzzles = () => {
+    enterHack(); mode = 'puzzles';
+    term.innerHTML = `<div class="bar"><span>root@pocket-arcade:~/cipher</span><span class="dots"><i></i><i></i><i></i></span></div>
+      <div class="body"><p class="ln" id="l1"></p><p class="ln dim">answers are words or numbers · each one leaks a digit · hints unlock after ${HINT_AFTER} fails</p>
+      <ol class="pzList">${PUZZLES.map((p, i) => `<li class="pzCard${digits[i] ? ' done' : ''}" data-i="${i}" style="animation-delay:${0.15 + i * 0.12}s"><div class="pzNum">0${i + 1}</div><div class="pzBody"><p class="pzQ">${p.q}</p>
+        <form class="pzRow" autocomplete="off"><span class="pr">&gt;</span><input type="text" maxlength="24" spellcheck="false" placeholder="answer" ${digits[i] ? 'disabled' : ''}><button>RUN</button><button type="button" class="pzHintBtn">HINT</button></form>
+        <p class="pzHint" hidden>${p.hint}</p><p class="pzBad"></p></div><div class="pzDigit">${digits[i]}</div></li>`).join('')}</ol>
+      <div class="pzCode"><span>key</span>${digits.map((d) => `<b class="pzSlot${d ? ' got' : ''}">${d || '_'}</b>`).join('')}</div>
+      <p class="foot dim">[O] code box &nbsp; [Esc] exit</p></div>`;
+    typeOut(term.querySelector('#l1'), 'DECRYPTING... 4 LOCKS DETECTED');
+    term.querySelectorAll('.pzCard').forEach((card) => {
       const i = +card.dataset.i, f = card.querySelector('form'), inp = card.querySelector('input'), bad = card.querySelector('.pzBad'), hb = card.querySelector('.pzHintBtn');
-      let tries = 0; hb.disabled = true; hb.textContent = `Hint (${HINT_AFTER})`;
+      let tries = 0; hb.disabled = true; hb.textContent = `HINT [${HINT_AFTER}]`;
       hb.onclick = () => { card.querySelector('.pzHint').hidden = false; };
       f.onsubmit = async (e) => {
         e.preventDefault();
         const v = norm(inp.value);
         if (v && await sha(v) === PUZZLES[i].h) {
-          const d = String(PUZZLES[i].e ^ (await shaBytes('pa:' + v))[0]);
-          card.classList.add('done'); card.querySelector('.pzDigit').textContent = d;
-          const slot = box.querySelectorAll('.pzSlot')[i]; slot.textContent = d; slot.classList.add('got');
+          const d = String(PUZZLES[i].e ^ (await shaBytes('pa:' + v))[0]); digits[i] = d;
+          card.classList.add('done'); glitch(card);
+          const dg = card.querySelector('.pzDigit'); scramble(dg, d);
+          const slot = term.querySelectorAll('.pzSlot')[i]; scramble(slot, d); slot.classList.add('got');
           inp.disabled = true; bad.textContent = '';
-          const next = box.querySelector('.pzCard:not(.done) input');
-          if (next) next.focus();
-          else { box.querySelector('.pzCode').classList.add('all'); const en = box.querySelector('.pzEnter'); en.hidden = false; en.querySelector('input').focus(); en.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+          const next = term.querySelector('.pzCard:not(.done) input');
+          if (next) next.focus(); else setTimeout(() => { glitch(); setTimeout(showCode, 260); }, 1100);
         } else {
-          tries++; bad.textContent = 'Wrong.';
-          if (tries >= HINT_AFTER) { hb.disabled = false; hb.textContent = 'Hint'; } else hb.textContent = `Hint (${HINT_AFTER - tries})`;
-          card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+          tries++; bad.textContent = `ERR: invalid key (${tries})`;
+          if (tries >= HINT_AFTER) { hb.disabled = false; hb.textContent = 'HINT'; } else hb.textContent = `HINT [${HINT_AFTER - tries}]`;
+          redFlash(); card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
         }
       };
     });
-    const en = box.querySelector('.pzEnter');
-    en.onsubmit = async (e) => {
-      e.preventDefault(); const inp = en.querySelector('input');
-      if (await sha(inp.value.trim()) === HASH) open();
-      else { en.querySelector('.pzBad').textContent = 'Wrong code.'; inp.value = ''; en.classList.remove('shake'); void en.offsetWidth; en.classList.add('shake'); }
-    };
+    const first = term.querySelector('.pzCard:not(.done) input'); if (first) setTimeout(() => first.focus(), 60);
   };
+
+  const scramble = (el, final) => { let n = 0; const t = setInterval(() => { el.textContent = n++ > 12 ? final : '0123456789ABCDEF'[(Math.random() * 16) | 0]; if (n > 13) clearInterval(t); }, 40); };
+
+  const toDown = () => {
+    if (mode === 'down' || busy) return;
+    glitch(); box.classList.add('fadeout');
+    setTimeout(() => { root.classList.remove('hackmode'); box.className = ''; box.innerHTML = '<div class="down"><h1>Site down</h1><p>Check back later.</p></div>'; rain = null; term = null; mode = 'down'; }, 350);
+  };
+
+  const granted = async () => {
+    busy = true; rain.speed = 3.2;
+    term.classList.add('win');
+    term.querySelector('.body').innerHTML = '<p class="big" id="g1"></p><p class="ln" id="g2"></p><div class="prog"><i></i></div>';
+    await typeOut(term.querySelector('#g1'), 'ACCESS GRANTED', 45);
+    await typeOut(term.querySelector('#g2'), 'loading pocket-arcade ...', 18);
+    term.querySelector('.prog i').style.width = '100%';
+    setTimeout(() => {
+      root.classList.add('open'); root.classList.remove('hackmode');
+      box.classList.add('exit');
+      setTimeout(() => box.remove(), 1100);
+    }, 900);
+  };
+
   for (const t of ['keydown', 'keyup', 'keypress']) addEventListener(t, (e) => {
     if (root.classList.contains('open')) return;
     e.stopImmediatePropagation(); // the arcade menu's own keys don't react while it's locked
     const inField = e.target && e.target.tagName === 'INPUT';
-    if (!inField) e.preventDefault();
-    if (t === 'keydown' && !inField && !box && (e.key === 'g' || e.key === 'G')) build();
+    if (t !== 'keydown') { if (!inField) e.preventDefault(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); toDown(); return; }
+    if (inField || busy) return;
+    e.preventDefault();
+    const k = e.key.toLowerCase();
+    if (k === 'g' && mode !== 'puzzles') { glitch(); showPuzzles(); }
+    else if (k === 'o' && mode !== 'code') { glitch(); showCode(); }
   }, true);
+  const down = () => { box = document.createElement('div'); box.id = 'puzzle'; box.innerHTML = '<div class="down"><h1>Site down</h1><p>Check back later.</p></div>'; document.body.appendChild(box); };
   if (document.body) down(); else document.addEventListener('DOMContentLoaded', down);
 })();
 
@@ -208,7 +288,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '9.6'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '9.7'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v9.7 (2026-12-11)
+- Hacker-terminal lock: matrix rain, CRT and glitch transitions. G = puzzles, O = code box, Esc = back to 'Site down'. ACCESS GRANTED sequence into the arcade.
+
 v9.6 (2026-12-11)
 - The website shows 'Site down'. Press G for the puzzles (harder now); solving all four reveals the code and a code box to unlock.
 
