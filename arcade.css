@@ -94,12 +94,16 @@ html:not(.open), html:not(.open) body { background: #ffffff !important; }
 .lockCard label { font-size: 13px; color: #5a6270; }
 .lockCard input[type=password] { font: 700 22px/1 system-ui, sans-serif; letter-spacing: .5em; text-align: center; padding: 11px; border-radius: 9px; border: 1px solid #d5d9df; background: #f8f9fa; color: #111; outline: none; }
 .lockCard input[type=password]:focus { border-color: #8aa0b8; box-shadow: 0 0 0 3px rgba(120,140,170,.2); }
-.lockKeep { display: flex; align-items: center; gap: 8px; }
 .lockCard button { padding: 11px; border: 0; border-radius: 9px; font: 600 15px system-ui, sans-serif; color: #fff; background: #2b3440; cursor: pointer; }
 .lockCard button:hover { background: #1d242d; }
 .lockMsg { min-height: 18px; margin: 0; text-align: center; color: #c62828; font-size: 13px; }
 .lockCard.shake { animation: lockShake .35s; }
 #lock.closed .lockCard { display: none; }
-#lockBtn { position: fixed; right: 14px; bottom: 14px; width: 30px; height: 30px; padding: 0; border: 1px solid #e3e6ea; border-radius: 50%; background: #fff; color: #c9ced6; font-size: 12px; line-height: 1; cursor: pointer; }
-#lockBtn:hover { color: #6b7480; border-color: #cfd4da; }
+#lockBtn { position: fixed; right: 14px; bottom: 14px; width: 30px; height: 30px; padding: 0; border: 1px solid #d5d9df; border-radius: 50%; background: #fff; color: #9aa2ad; font-size: 12px; line-height: 1; cursor: pointer; display: none; }
+#lockBtn:hover { color: #4b5563; border-color: #b8bfc8; }
+#lockHint { position: fixed; right: 54px; bottom: 18px; font: 600 15px system-ui, sans-serif; color: #4b5563; display: none; white-space: nowrap; animation: hintNudge 1s ease-in-out infinite; }
+#lockHint span { display: inline-block; margin-left: 4px; font-size: 18px; transform: rotate(25deg); }
+#lock.reveal #lockBtn { display: block; }
+#lock.reveal.closed #lockHint { display: block; }
+@keyframes hintNudge { 50% { transform: translateX(5px); } }
 @keyframes lockShake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
