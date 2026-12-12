@@ -1,41 +1,19 @@
-// ---------- the lock screen (website only; the Chrome extension opens straight away) ----------
-// the code is kept only as a SHA-256 hash; once unlocked, the device remembers it
+// ---------- the lock (website only; the Chrome extension opens straight away) ----------
+// a blank white page: typing the code anywhere opens the arcade. The code is kept only as a SHA-256 hash.
 (function lockScreen() {
   const HASH = '41332273b0913dad65df2ba070dd6406dacff6636e0eccfa267e8d35a6ba6209', KEY = 'pa-unlocked';
   const open = () => document.documentElement.classList.add('open');
-  const onSite = /^https?:$/.test(location.protocol);
   try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY); } catch { /* storage off */ }
-  if (!onSite) { open(); return; }
-  // while locked, the menu's own keys (Enter launches a game) must not react to typing the code
-  for (const t of ['keydown', 'keyup', 'keypress']) addEventListener(t, (e) => {
-    if (document.documentElement.classList.contains('open')) return;
-    if (t === 'keydown' && e.code === 'KeyG' && e.target.id !== 'lockCode') { const l = document.getElementById('lock'); if (l) l.classList.add('reveal'); }
-    e.stopImmediatePropagation();
-  }, true);
+  if (!/^https?:$/.test(location.protocol)) { open(); return; }
   const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  const show = () => {
-    const box = document.createElement('div'); box.id = 'lock';
-    box.innerHTML = `<form class="lockCard" autocomplete="off">
-      <label for="lockCode">Enter code</label>
-      <input id="lockCode" type="password" inputmode="numeric" maxlength="12" autofocus>
-      <button type="submit">Unlock</button>
-      <p class="lockMsg" id="lockMsg"></p>
-    </form>`;
-    box.classList.add('closed');
-    const btn = document.createElement('button'); btn.id = 'lockBtn'; btn.type = 'button'; btn.setAttribute('aria-label', 'Open'); btn.innerHTML = '&#9679;';
-    btn.onclick = () => { box.classList.toggle('closed'); if (!box.classList.contains('closed')) setTimeout(() => box.querySelector('#lockCode').focus(), 30); };
-    const hint = document.createElement('div'); hint.id = 'lockHint'; hint.innerHTML = 'press me <span>&#10141;</span>';
-    box.appendChild(hint); box.appendChild(btn);
-    document.body.appendChild(box);
-    const f = box.querySelector('form'), inp = box.querySelector('#lockCode'), msg = box.querySelector('#lockMsg');
-    f.onsubmit = async (e) => {
-      e.preventDefault();
-      if (await sha(inp.value.trim()) === HASH) {
-        box.classList.add('bye'); open(); setTimeout(() => box.remove(), 400);
-      } else { msg.textContent = 'Wrong code'; inp.value = ''; f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); inp.focus(); }
-    };
-  };
-  if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
+  let typed = '';
+  for (const t of ['keydown', 'keyup', 'keypress']) addEventListener(t, async (e) => {
+    if (document.documentElement.classList.contains('open')) return;
+    e.stopImmediatePropagation(); e.preventDefault(); // nothing on the page reacts while it's locked
+    if (t !== 'keydown' || e.key.length !== 1) return;
+    typed = (typed + e.key).slice(-12);
+    for (let n = 1; n <= typed.length; n++) if (await sha(typed.slice(-n)) === HASH) { typed = ''; open(); return; }
+  }, true);
 })();
 
 // extension pages use chrome.runtime.getURL; on the website a plain relative path works
@@ -176,7 +154,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '9.2'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '9.3'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

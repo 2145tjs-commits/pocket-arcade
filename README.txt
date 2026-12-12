@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v9.3 (2026-12-11)
+- The website is a blank white page until you type the code; no box or button.
+
 v9.2 (2026-12-11)
 - The website no longer remembers the code; it asks every time. The corner button stays hidden until you press G.
 
