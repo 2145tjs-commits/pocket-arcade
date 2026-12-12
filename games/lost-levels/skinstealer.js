@@ -59,7 +59,8 @@ export function retargetClips(skinSrc, suitSrc, clips, opts = {}) {
 export function buildSkinStealer(skinSrc, clips) {
   const g = new THREE.Group(); g.name = 'skinstealer';
   const s = cloneSkinned(skinSrc);
-  s.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; } });
+  const black = new THREE.MeshBasicMaterial({ color: 0x000000 }); // a solid black shape: no skin texture, no shine
+  s.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; o.material = black; } });
   s.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(s);
   s.position.set(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2);
@@ -74,13 +75,17 @@ export function buildSkinStealer(skinSrc, clips) {
 
 const _q = new THREE.Quaternion(), _ax = new THREE.Vector3();
 // o: { amp (0 standing .. 1 running), chase, sit, lunge, lookYaw, lookPitch, dt }
+const smooth01 = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+// o: { vel (how fast it is really moving, m/s), amp, chase, sit, lunge, lookYaw, lookPitch, dt }
+// The walk and run play at the speed that matches its stride, so its feet keep up with the floor instead of running on the spot.
 export function poseSkinStealer(m, o) {
-  const A = m.acts, dt = Math.min(0.1, o.dt || 1 / 60), amp = Math.min(1, (o.amp || 0) + (o.chase || 0) * 0.5 + (o.lunge || 0));
-  const sit = Math.min(1, o.sit || 0);
-  const wIdle = Math.max(0, 1 - amp * 2.2), wRun = Math.max(0, (amp - 0.6) / 0.4), wWalk = Math.max(0, 1 - wIdle - wRun);
+  const A = m.acts, dt = Math.min(0.1, o.dt || 1 / 60), sit = Math.min(1, o.sit || 0);
+  const H = m.userData.height * (m.scale.x || 1), size = H / 1.8;          // how much bigger than a person it is
+  const v = o.vel !== undefined ? o.vel + (o.lunge || 0) * 3 : ((o.amp || 0) + (o.chase || 0) * 0.5) * 4;
+  const wIdle = 1 - smooth01(v / 0.7), wRun = smooth01((v - 2.4 * size) / (1.2 * size)), wWalk = Math.max(0, 1 - wIdle - wRun);
   if (A.idle) A.idle.setEffectiveWeight(wIdle * (1 - sit));
-  if (A.walk) { A.walk.setEffectiveWeight(wWalk * (1 - sit)); A.walk.timeScale = 0.6 + amp * 0.5; }
-  if (A.run) { A.run.setEffectiveWeight(wRun * (1 - sit)); A.run.timeScale = 0.75 + amp * 0.25; }
+  if (A.walk) { A.walk.setEffectiveWeight(wWalk * (1 - sit)); A.walk.timeScale = Math.min(2.2, Math.max(0.35, v / (1.35 * size))); }
+  if (A.run) { A.run.setEffectiveWeight(wRun * (1 - sit)); A.run.timeScale = Math.min(2, Math.max(0.45, v / (3.6 * size))); }
   if (A.cidle) A.cidle.setEffectiveWeight(sit);
   m.mixer.update(dt);
   m.rig.pivot.position.y = -sit * m.userData.height * 0.32;

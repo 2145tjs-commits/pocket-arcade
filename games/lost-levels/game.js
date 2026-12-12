@@ -1878,6 +1878,7 @@ function updateCreature(dt) {
     if (target) { const p = bfs(ci, cj, target[0], target[1]); if (p) c.path = p; else if (c.state !== 'chase') c.path = []; }
   }
   const speed = c.state === 'chase' ? L.speed : c.state === 'search' ? L.speed * 0.8 : 1.3;
+  const ox = c.x, oz = c.z; // to measure how fast it really moved this frame
   let tx, tz;
   if (c.state === 'chase' && sees && dist < L.cs * 1.2) { tx = player.x; tz = player.z; }
   else if (c.path.length) { tx = (c.path[0][0] + 0.5) * L.cs; tz = (c.path[0][1] + 0.5) * L.cs; if (Math.hypot(tx - c.x, tz - c.z) < 0.3) c.path.shift(); }
@@ -1888,6 +1889,7 @@ function updateCreature(dt) {
     c.footT -= dt;
     if (c.footT <= 0) { c.footT = 0.9 / Math.max(1, speed) * 1.6; if (!hooded) sfxCreatureStep(dist, Math.atan2(c.z - player.z, c.x - player.x)); }
   }
+  c.realV = lerp(c.realV || 0, Math.hypot(c.x - ox, c.z - oz) / Math.max(dt, 1e-4), 1 - Math.exp(-8 * dt)); // its legs follow this, so it never runs on the spot
   // animate: a long loping walk; folding forward and clenching its hands when it hunts
   c.amp = lerp(c.amp || 0, tx !== undefined && !watched ? Math.min(1, speed / 2.4 + 0.35) : 0, 1 - Math.exp(-5 * dt));
   c.chaseK = lerp(c.chaseK || 0, c.state === 'chase' ? 1 : 0, 1 - Math.exp(-3 * dt));
@@ -1896,7 +1898,7 @@ function updateCreature(dt) {
   if (c.state === 'chase' || (dist < 14 && sees)) { ly = clamp(wrapPi(Math.atan2(dx, dz) - c.mesh.rotation.y), -1.25, 1.25); lp = clamp(Math.atan2((hooded ? 1.8 : listens ? 3.0 : 2.45) * k - (player.y + player.h), Math.max(0.5, dist)), -0.4, 0.9); }
   if (!L.outdoor || motionTick) { // on Level 94 it moves on twos, like stop motion
     c.mesh.position.set(c.x, floorAt(c.x, c.z), c.z);
-    poseMonster(c.mesh, { phase: c.walkT, amp: c.amp, chase: c.chaseK, t: levelTime, dt: L.outdoor ? 1 / 12 : dt, lookYaw: ly, lookPitch: lp, still: watched });
+    poseMonster(c.mesh, { phase: c.walkT, amp: c.amp, chase: c.chaseK, t: levelTime, dt: L.outdoor ? 1 / 12 : dt, lookYaw: ly, lookPitch: lp, still: watched, vel: c.realV });
   }
   // does the player see it? (it unsettles you to look)
   const toC = new THREE.Vector3(c.x - camera.position.x, 1.6 - camera.position.y, c.z - camera.position.z), fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
@@ -3277,7 +3279,7 @@ function leaveOnline() {
   $$('reQuit').onclick = leaveOnline;
 }
 
-window.__bk = { pitCell, crawlHole, inHole, collide, edge, composer, OUT, setLevelTime: (t) => { levelTime = t; }, get exitCell() { return exitCell; }, get state() { return state; }, get tallMesh() { return tallMesh; }, get pitFade() { return pitFade; }, renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
+window.__bk = { creature, devSpawnMonster, pitCell, crawlHole, inHole, collide, edge, composer, OUT, setLevelTime: (t) => { levelTime = t; }, get exitCell() { return exitCell; }, get state() { return state; }, get tallMesh() { return tallMesh; }, get pitFade() { return pitFade; }, renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
 
 // stir the Poolrooms water: a wake behind you as you wade, a big splash when you drop in, and drips from the ceiling far above
 function stirWater(dt) {

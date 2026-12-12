@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v11.1 (2026-12-12)
+- Backrooms 5.2: the Underlot's Skin Stealer is now solid black and its walk follows how fast it really moves (no more running on the spot)
+
 v11.0 (2026-12-12)
 - New game: Redline Rally. 3D circuit racing against five rivals on a mountain track, with Theo's low-poly cars (and a tractor). Pick a car and paint, 3/5/8 laps, three rival levels, handbrake drifts, skid marks, lap records.
 
