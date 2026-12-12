@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v11.3 (2026-12-12)
+- Redline Rally 1.2: the cars now wear their real colours (lights, chrome, grilles); new Factory paint plus the custom paints
+
 v11.2 (2026-12-12)
 - Redline Rally 1.1: every car now faces the way it drives (some were going backwards)
 

@@ -25,7 +25,7 @@ const CARS = [
   { id: 'hauler', name: 'Hauler', vmax: 44, acc: 13.5, grip: 9.4, turn: 0.95, note: '' },
   { id: 'tractor', name: 'Tractor', vmax: 17, acc: 6, grip: 13, turn: 1.25, note: 'Good luck.', mass: 2 },
 ];
-const PAINTS = ['#e0322a', '#1f6fe0', '#f5c518', '#1fa85b', '#f2f2f2', '#1b1d22', '#ff7a1a', '#8a3ad6'];
+const PAINTS = ['factory', '#e0322a', '#1f6fe0', '#f5c518', '#1fa85b', '#f2f2f2', '#1b1d22', '#ff7a1a', '#8a3ad6'];
 const store = (() => { try { return JSON.parse(localStorage.getItem('redline-rally') || '{}'); } catch { return {}; } })();
 const save = () => { try { localStorage.setItem('redline-rally', JSON.stringify(store)); } catch { /* storage off */ } };
 store.car ??= 0; store.paint ??= 0; store.laps ??= 3; store.diff ??= 1; store.best ??= {};
@@ -175,22 +175,47 @@ const loader = new GLTFLoader();
 const GEO = {};
 async function loadCars() {
   await Promise.all(CARS.map(async (c) => { const g = await loader.loadAsync(`models/${c.id}.glb`); let geo = null; g.scene.traverse((o) => { if (o.isMesh && !geo) geo = o.geometry; }); GEO[c.id] = geo; }));
+  // the pack's colour palette (Theo sent it): every face of every car picks one colour from this sheet
+  CAR_TEX = await new THREE.TextureLoader().loadAsync('models/colors.jpg'); CAR_TEX.colorSpace = THREE.SRGBColorSpace; CAR_TEX.anisotropy = 4;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256; const cx = cv.getContext('2d'); cx.drawImage(CAR_TEX.image, 0, 0, 256, 256); PAL = cx.getImageData(0, 0, 256, 256).data;
 }
-// no texture came with the cars yet: paint them by shape. tyres black, windows dark glass, the rest in the chosen paint
-function paintGeometry(geo, paintHex) {
-  geo = geo.index ? geo.toNonIndexed() : geo.clone(); geo.computeBoundingBox();
-  const b = geo.boundingBox, H = b.max.y - b.min.y, Wd = b.max.x - b.min.x, p = geo.attributes.position, n = geo.attributes.normal;
-  const paint = new THREE.Color(paintHex), tyre = new THREE.Color(0x141416), glass = new THREE.Color(0x1d2a36), trim = new THREE.Color(0x2a2c30), cols = new Float32Array(p.count * 3);
-  for (let t = 0; t < p.count; t += 3) {
-    let cy = 0, cx = 0, ny = 0; for (let k = 0; k < 3; k++) { cy += p.getY(t + k); cx += Math.abs(p.getX(t + k)); ny += n ? Math.abs(n.getY(t + k)) : 1; } cy = (cy / 3 - b.min.y) / H; cx = cx / 3 / (Wd / 2); ny /= 3;
-    const c = cy < 0.33 && cx > 0.62 ? tyre : cy > 0.56 && cy < 0.93 && ny < 0.55 ? glass : cy < 0.16 ? trim : paint;
-    for (let k = 0; k < 3; k++) cols.set([c.r, c.g, c.b], (t + k) * 3);
+let CAR_TEX = null, PAL = null; const palUV = new Map(), bodyKey = new Map();
+// where on the palette a paint colour lives (the closest colour on the sheet)
+function paintUV(hex) {
+  if (palUV.has(hex)) return palUV.get(hex);
+  const c = new THREE.Color(hex), R = c.r * 255, G = c.g * 255, B = c.b * 255; let best = 1e9, bx = 0, by = 0;
+  for (let y = 2; y < 254; y += 1) for (let x = 2; x < 254; x += 1) { const i = (y * 256 + x) * 4, d = (PAL[i] - R) ** 2 + (PAL[i + 1] - G) ** 2 + (PAL[i + 2] - B) ** 2; if (d < best) { best = d; bx = x; by = y; } }
+  const uv = [(bx + 0.5) / 256, 1 - (by + 0.5) / 256]; palUV.set(hex, uv); return uv;
+}
+// the car's body colour: the palette spot that covers the most surface (each face uses a single spot)
+function bodyOf(id, geo) {
+  if (bodyKey.has(id)) return bodyKey.get(id);
+  const p = geo.attributes.position, uv = geo.attributes.uv, idx = geo.index, area = new Map(), A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+  const n = idx ? idx.count : p.count;
+  for (let t = 0; t < n; t += 3) {
+    const i0 = idx ? idx.getX(t) : t, i1 = idx ? idx.getX(t + 1) : t + 1, i2 = idx ? idx.getX(t + 2) : t + 2;
+    A.fromBufferAttribute(p, i0); B.fromBufferAttribute(p, i1).sub(A); C.fromBufferAttribute(p, i2).sub(A);
+    const k = Math.round(uv.getX(i0) * 512) + ',' + Math.round(uv.getY(i0) * 512); area.set(k, (area.get(k) || 0) + B.cross(C).length());
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); return geo;
+  let key = null, m = 0; for (const [k, v] of area) if (v > m) { m = v; key = k; }
+  bodyKey.set(id, key); return key;
+}
+// the colour to show for a racer on the map and results: its paint, or its factory body colour
+function shownPaint(r) {
+  if (r.paint !== 'factory') return r.paint;
+  const [u, v] = bodyOf(r.spec.id, GEO[r.spec.id]).split(',').map((n) => n / 512), x = Math.min(255, Math.floor(u * 256)), y = Math.min(255, Math.floor((1 - v) * 256)), i = (y * 256 + x) * 4;
+  return `rgb(${PAL[i]},${PAL[i + 1]},${PAL[i + 2]})`;
+}
+// 'factory' keeps the colours the car came with; any other paint moves just the body onto that colour
+function paintGeometry(id, paintHex) {
+  const src = GEO[id]; if (paintHex === 'factory') return src;
+  const key = bodyOf(id, src), geo = src.clone(), uv = geo.attributes.uv, [tu, tv] = paintUV(paintHex);
+  for (let i = 0; i < uv.count; i++) if (Math.round(uv.getX(i) * 512) + ',' + Math.round(uv.getY(i) * 512) === key) uv.setXY(i, tu, tv);
+  uv.needsUpdate = true; return geo;
 }
 function carMesh(id, paintHex) {
   const g = new THREE.Group();
-  const m = new THREE.Mesh(paintGeometry(GEO[id], paintHex), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.25 }));
+  const m = new THREE.Mesh(paintGeometry(id, paintHex), new THREE.MeshStandardMaterial({ map: CAR_TEX, roughness: 0.38, metalness: 0.25 }));
   m.castShadow = true; m.receiveShadow = true; g.add(m); // the models already face +z, the way the cars drive
   // a soft dark patch under the car so it sits on the road even outside the sun's shadow
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 5.2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false })); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.05; g.add(sh);
@@ -423,7 +448,7 @@ function drawMap() {
   mg.strokeStyle = 'rgba(255,255,255,.85)'; mg.lineWidth = 7; mg.beginPath(); for (let i = 0; i <= NS; i += 4) { const k = i % NS; i ? mg.lineTo(mapX(T.px[k]), mapY(T.pz[k])) : mg.moveTo(mapX(T.px[k]), mapY(T.pz[k])); } mg.stroke();
   mg.strokeStyle = '#3b3e43'; mg.lineWidth = 4; mg.stroke();
   mg.fillStyle = '#fff'; mg.fillRect(mapX(T.px[0]) - 4, mapY(T.pz[0]) - 1.5, 8, 3);
-  for (const r of racers) { mg.fillStyle = r.paint; mg.strokeStyle = r.human ? '#fff' : '#000'; mg.lineWidth = 2; mg.beginPath(); mg.arc(mapX(r.x), mapY(r.z), r.human ? 6 : 4.5, 0, 7); mg.fill(); mg.stroke(); }
+  for (const r of racers) { mg.fillStyle = shownPaint(r); mg.strokeStyle = r.human ? '#fff' : '#000'; mg.lineWidth = 2; mg.beginPath(); mg.arc(mapX(r.x), mapY(r.z), r.human ? 6 : 4.5, 0, 7); mg.fill(); mg.stroke(); }
 }
 function standings() { return [...racers].sort((a, b) => (a.finished && b.finished ? a.finishT - b.finishT : a.finished ? -1 : b.finished ? 1 : b.prog - a.prog)); }
 function updateHud(dt) {
@@ -448,7 +473,7 @@ function finishRace() {
     const tb = $('resTable'); tb.innerHTML = '';
     order.forEach((r, i) => { const tr = document.createElement('tr'); if (r.human) tr.className = 'me';
       const togo = laps - r.lap, t = r.finished ? fmtT(r.finishT) : togo <= 1 ? 'on last lap' : `${togo} laps to go`;
-      tr.innerHTML = `<td>${ORD[i]}</td><td><span class="sw" style="background:${r.paint}"></span>${r.name}</td><td>${r.spec.name}</td><td>${t}</td>`; tb.appendChild(tr); });
+      tr.innerHTML = `<td>${ORD[i]}</td><td><span class="sw" style="background:${shownPaint(r)}"></span>${r.name}</td><td>${r.spec.name}</td><td>${t}</td>`; tb.appendChild(tr); });
     const place = order.indexOf(me);
     $('resTitle').textContent = place === 0 ? 'YOU WIN!' : `YOU FINISHED ${ORD[place].toUpperCase()}`;
     $('resRec').textContent = `Best lap ${fmtT(me.best)} · record for the ${me.spec.name}: ${fmtT(store.best[me.spec.id] ?? Infinity)}`;
@@ -473,7 +498,7 @@ function syncGarage() {
 }
 function pickCar(d) { store.car = (store.car + d + CARS.length) % CARS.length; syncGarage(); }
 $('prev').onclick = () => pickCar(-1); $('next').onclick = () => pickCar(1);
-PAINTS.forEach((p, i) => { const b = document.createElement('button'); b.style.background = p; b.title = 'Paint'; b.onclick = () => { store.paint = i; syncGarage(); }; $('paints').appendChild(b); });
+PAINTS.forEach((p, i) => { const b = document.createElement('button'); b.style.background = p === 'factory' ? 'conic-gradient(#e0322a, #f5c518, #1fa85b, #1f6fe0, #8a3ad6, #e0322a)' : p; b.title = p === 'factory' ? 'Factory colours' : 'Paint'; b.onclick = () => { store.paint = i; syncGarage(); }; $('paints').appendChild(b); });
 document.querySelectorAll('#lapsSeg button').forEach((b) => (b.onclick = () => { store.laps = +b.dataset.v; syncGarage(); }));
 document.querySelectorAll('#diffSeg button').forEach((b) => (b.onclick = () => { store.diff = +b.dataset.v; syncGarage(); }));
 $('go').onclick = startRace; $('again').onclick = startRace;

@@ -32,4 +32,4 @@ Original generated artwork for the title screen.
 
 PeerJS 1.5.5 (shared/peerjs.min.js), used by the home-page chat: Copyright (c) 2015 Michelle Bu and Eric Zhang, MIT License. https://peerjs.com
 
-Redline Rally cars: "LowPoly Cars 01" 3D model pack (FBX), supplied by the player; source and license to be confirmed. Converted to glTF, scaled to metres and painted by shape until the pack's colour texture is added.
+Redline Rally cars: "LowPoly Cars 01" 3D model pack (FBX) with its colour palette texture, supplied by the player; source and license to be confirmed. Converted to glTF and scaled to metres; custom paints move the body onto another colour of the same palette.
