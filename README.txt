@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v10.4 (2026-12-12)
+- Lock puzzles are now meme questions only kids would know (6-7, Tung Tung Tung Sahur, Bombardiro Crocodilo, the Wimpy Kid Christmas dance). Hints unlock after 3 tries.
+
 v10.3 (2026-12-12)
 - Backrooms 4.9: pitfalls in the floor (fall in and wake up somewhere else, shaken), crawl holes at the foot of some walls (crouch to get through; the creature can't follow), and no body in first person.
 

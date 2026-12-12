@@ -10,16 +10,12 @@
   const shaBytes = async (s) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
   const norm = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
   const PUZZLES = [
-    { q: 'A word sealed four times. Break every seal:<br><b class="mono">124 126 160 123 126 61 112 111 127 125 167 75</b>',
-      hint: 'Outside in: base 8 → text → base64 → read it backwards → a mirror alphabet (A↔Z).', h: '4e2295dd929e424aa1afde7049924cb231f451c9884d7915ae33690b73b227ec', e: 190 },
-    { q: 'Count the zeros at the very end of 2026! (2026 factorial). Multiply that by the number of primes below 100.',
-      hint: 'Trailing zeros come from factors of 5: add ⌊2026/5⌋ + ⌊2026/25⌋ + ⌊2026/125⌋ + ⌊2026/625⌋.', h: 'a7f05049d11062e19726237715696dbf1d790a0536da8c72ba4b0443cec3c123', e: 227 },
-    { q: 'Locked with a key you have already found: <b class="mono">QBJBRORNDIWZ</b>',
-      hint: 'Vigenère. The key is the answer to puzzle 1. Shift each letter back by its key letter (A = 0).', h: '03a62bc60e03586a8b9bf5ca74a0cf291728593a2f9905dd2e46cac6e00a59f4', e: 62 },
-    { q: 'Someone is knocking through the wall:<br><b class="mono tap"><span>••&nbsp;•</span> <span>••••&nbsp;•••••</span> <span>•••&nbsp;•</span> <span>•&nbsp;•••</span> <span>••••&nbsp;••</span> <span>••••&nbsp;•••••</span> <span>•••&nbsp;••</span></b>',
-      hint: 'Prison tap code: a 5×5 letter grid (K is left out). First group = row, second = column.', h: 'f577060eba024252bcbd67f1d9e7cfaea534b7cbb2763bfe4b9dc85453fba3b4', e: 12 },
+    { q: "Someone says &ldquo;six or seven.&rdquo; What does every kid yell back while doing the hands?", hint: "Two numbers, said together. Hands go up and down like a scale.", a: [{"h":"49d180ecf56132819571bf39d9b7b342522a2ac6d23c1418d3338251bfe469c8","e":129},{"h":"ed227bb0d191d168545bec592e8b9c1199ef4ffa122a7395ededa0cf888dc09f","e":113},{"h":"556de6ab93ee62c5abe7ae54909075ba49cdb6eb3a0e62997dc51394d92108a7","e":44},{"h":"49d180ecf56132819571bf39d9b7b342522a2ac6d23c1418d3338251bfe469c8","e":129},{"h":"ed227bb0d191d168545bec592e8b9c1199ef4ffa122a7395ededa0cf888dc09f","e":113}] },
+    { q: "Finish it: <b class=\"mono\">Tung tung tung tung tung tung tung tung tung ___</b>", hint: "Italian brainrot. A wooden guy with a bat.", a: [{"h":"ebd0eee162aeeb4e3f48cee7f9bdbfdde813eeafd48496620707a48e93812533","e":239},{"h":"d05e0abe70adec4454a8fe3f4cc55e1a7527c52c3bb6ee4513b3767329413472","e":159},{"h":"c2c0ea6c0da02f4d74f4d80828cf3bb8624e4212c43ba5bb146760c5797822eb","e":121}] },
+    { q: "Finish it: <b class=\"mono\">Bombardiro ___</b>", hint: "Italian brainrot. Half bomber plane, half reptile.", a: [{"h":"4bfa32ef333e222cefc445aa4288a4303a39dece3b75edeb55d05b156244e1ec","e":65},{"h":"f40ce690ff45517de906598dda4d76dcbaf58c35f8d1ea3f9d063f41c91d9c96","e":109},{"h":"02766f3002eaa501317fc1ac658a30ec6fba6be867f2624ce7d2b8bc31a83ca8","e":52},{"h":"5853af818e9af7a695de05fc568a373dead956c1b422ca7a1f929b5a8f308d62","e":60},{"h":"708f0ebf093652ecdc3d772330a68ca7466b71bfd9f45fd0a39d8eae86cd9136","e":176}] },
+    { q: "This month a Diary of a Wimpy Kid Christmas clip of the characters dancing went viral. What are they dressed as?", hint: "Santa's little helpers.", a: [{"h":"6b6369ececf2d9adeb81172bf873c67b62ebc854276a044ae13523c629450b11","e":239},{"h":"780d84b20d7ae7e6292919399348bdbf96025270136198083fc8a4da398b5ca9","e":132},{"h":"c244760b43eea221a3dce84eacba3f8d0f2e0bb2da9f3591465ad683b322041d","e":160},{"h":"bb12d9dada705eeb6ceebe10376d0fcdd97eaef4fecd95df69f4d568ac4a0446","e":219},{"h":"20fe15ae8465e4a83011dd7cc7f0e1ccc66579c17ddd692f8447cab6d2de6e86","e":204}] },
   ];
-  const HINT_AFTER = 5;
+  const HINT_AFTER = 3;
   let box, term, mode = 'down', rain = null, busy = false, solvedCount = 0;
   const digits = ['', '', '', ''];
 
@@ -80,13 +76,13 @@
   const showPuzzles = () => {
     enterHack(); mode = 'puzzles';
     term.innerHTML = `<div class="bar"><span>root@pocket-arcade:~/cipher</span><span class="dots"><i></i><i></i><i></i></span></div>
-      <div class="body"><p class="ln" id="l1"></p><p class="ln dim">answers are words or numbers · each one leaks a digit · hints unlock after ${HINT_AFTER} fails</p>
+      <div class="body"><p class="ln" id="l1"></p><p class="ln dim">only real ones know these · each answer leaks a digit · hints unlock after ${HINT_AFTER} fails</p>
       <ol class="pzList">${PUZZLES.map((p, i) => `<li class="pzCard${digits[i] ? ' done' : ''}" data-i="${i}" style="animation-delay:${0.15 + i * 0.12}s"><div class="pzNum">0${i + 1}</div><div class="pzBody"><p class="pzQ">${p.q}</p>
         <form class="pzRow" autocomplete="off"><span class="pr">&gt;</span><input type="text" maxlength="24" spellcheck="false" placeholder="answer" ${digits[i] ? 'disabled' : ''}><button>RUN</button><button type="button" class="pzHintBtn">HINT</button></form>
         <p class="pzHint" hidden>${p.hint}</p><p class="pzBad"></p></div><div class="pzDigit">${digits[i]}</div></li>`).join('')}</ol>
       <div class="pzCode"><span>key</span>${digits.map((d) => `<b class="pzSlot${d ? ' got' : ''}">${d || '_'}</b>`).join('')}</div>
       <p class="foot dim">[O] code box &nbsp; [Esc] exit</p></div>`;
-    typeOut(term.querySelector('#l1'), 'DECRYPTING... 4 LOCKS DETECTED');
+    typeOut(term.querySelector('#l1'), 'VIBE CHECK... 4 QUESTIONS DETECTED');
     term.querySelectorAll('.pzCard').forEach((card) => {
       const i = +card.dataset.i, f = card.querySelector('form'), inp = card.querySelector('input'), bad = card.querySelector('.pzBad'), hb = card.querySelector('.pzHintBtn');
       let tries = 0; hb.disabled = true; hb.textContent = `HINT [${HINT_AFTER}]`;
@@ -94,8 +90,9 @@
       f.onsubmit = async (e) => {
         e.preventDefault();
         const v = norm(inp.value);
-        if (v && await sha(v) === PUZZLES[i].h) {
-          const d = String(PUZZLES[i].e ^ (await shaBytes('pa:' + v))[0]); digits[i] = d;
+        const hv = v && await sha(v), hit = hv && PUZZLES[i].a.find((x) => x.h === hv);
+        if (hit) {
+          const d = String(hit.e ^ (await shaBytes('pa:' + v))[0]); digits[i] = d;
           card.classList.add('done'); glitch(card);
           const dg = card.querySelector('.pzDigit'); scramble(dg, d);
           const slot = term.querySelectorAll('.pzSlot')[i]; scramble(slot, d); slot.classList.add('got');
@@ -289,7 +286,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '10.3'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '10.4'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });
