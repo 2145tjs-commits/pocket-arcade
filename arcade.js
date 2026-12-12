@@ -6,6 +6,8 @@
   const onSite = /^https?:$/.test(location.protocol);
   let saved = null; try { saved = localStorage.getItem(KEY) || sessionStorage.getItem(KEY); } catch { /* storage off */ }
   if (!onSite || saved === HASH) { open(); return; }
+  // while locked, the menu's own keys (Enter launches a game) must not react to typing the code
+  for (const t of ['keydown', 'keyup', 'keypress']) addEventListener(t, (e) => { if (!document.documentElement.classList.contains('open')) e.stopImmediatePropagation(); }, true);
   const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const show = () => {
     const box = document.createElement('div'); box.id = 'lock';
@@ -16,6 +18,10 @@
       <button type="submit">Unlock</button>
       <p class="lockMsg" id="lockMsg"></p>
     </form>`;
+    box.classList.add('closed');
+    const btn = document.createElement('button'); btn.id = 'lockBtn'; btn.type = 'button'; btn.setAttribute('aria-label', 'Open'); btn.innerHTML = '&#9679;';
+    btn.onclick = () => { box.classList.toggle('closed'); if (!box.classList.contains('closed')) setTimeout(() => box.querySelector('#lockCode').focus(), 30); };
+    box.appendChild(btn);
     document.body.appendChild(box);
     const f = box.querySelector('form'), inp = box.querySelector('#lockCode'), msg = box.querySelector('#lockMsg');
     f.onsubmit = async (e) => {
@@ -25,7 +31,6 @@
         box.classList.add('bye'); open(); setTimeout(() => box.remove(), 400);
       } else { msg.textContent = 'Wrong code'; inp.value = ''; f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); inp.focus(); }
     };
-    setTimeout(() => inp.focus(), 50);
   };
   if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
 })();
@@ -168,7 +173,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '9.0'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '9.1'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

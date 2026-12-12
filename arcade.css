@@ -99,4 +99,7 @@ html:not(.open), html:not(.open) body { background: #ffffff !important; }
 .lockCard button:hover { background: #1d242d; }
 .lockMsg { min-height: 18px; margin: 0; text-align: center; color: #c62828; font-size: 13px; }
 .lockCard.shake { animation: lockShake .35s; }
+#lock.closed .lockCard { display: none; }
+#lockBtn { position: fixed; right: 14px; bottom: 14px; width: 30px; height: 30px; padding: 0; border: 1px solid #e3e6ea; border-radius: 50%; background: #fff; color: #c9ced6; font-size: 12px; line-height: 1; cursor: pointer; }
+#lockBtn:hover { color: #6b7480; border-color: #cfd4da; }
 @keyframes lockShake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }

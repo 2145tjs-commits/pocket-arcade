@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v9.1 (2026-12-11)
+- The website opens on a plain white page; the small button in the bottom-right corner opens the code box. Pressing Enter in the code box no longer launches a game by accident.
+
 v9.0 (2026-12-11)
 - The website's sign-in page is white now.
 
