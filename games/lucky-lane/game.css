@@ -243,3 +243,16 @@ body { padding-bottom: env(safe-area-inset-bottom); }
   #pSlider { width: 100%; height: 28px; } #pRaise { padding: 13px; }
   .pside { margin: 0; justify-content: space-between; }
 }
+/* Woven baize, the stitched rail and foil card stock */
+body[data-visual] :is(.felt,.pfelt){
+ background:repeating-linear-gradient(49deg,rgba(255,255,242,var(--weave)) 0 .55px,transparent .6px 3px),
+ repeating-linear-gradient(-49deg,rgba(2,19,20,var(--weave)) 0 1px,transparent 1px 3px),
+ radial-gradient(ellipse at 46% 29%,#297f68,#0c594d 53%,#032b26);
+ outline:1px dashed #ebce8e99;outline-offset:-18px;
+ box-shadow:inset 0 0 0 2px #8b7048,inset 0 0 0 6px #271818,inset 0 0 0 10px #392b21,inset 0 0 0 12px #947848,inset 0 4px 43px #000a,0 13px 28px #0006
+}
+body[data-visual] .chip:after{content:"";position:absolute;inset:0;border-radius:100%;background:linear-gradient(142deg,#ffffff69,transparent 45%,#1412216b);box-shadow:inset 0 0 0 1px #fff7,inset 0 -2px 4px #0005}
+body[data-visual]:not([data-visual="0"]) :is(.pcard,.card).back{background:repeating-conic-gradient(#295473 0 25%,#173850 0 50%) center/8px 8px;outline:1px solid #f1c985;outline-offset:-9px}
+body[data-visual]:not([data-visual="0"]) :is(.pcard,.card):not(.back){background:radial-gradient(ellipse at 28% 21%,#fff,#f9f5ee 60%,#e6dcc9);box-shadow:0 2px #d9ccb9,0 8px 16px #0214189c,inset 0 0 0 1px #fff;outline:1px solid #bd9b5429;outline-offset:-5px}
+body:is([data-visual="3"],[data-visual="4"]) .card:after{pointer-events:none;content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(114deg,transparent 25%,#fff6 40%,transparent 48%);background-size:300% 100%;animation:cardSheen 1.4s ease-out both}
+@keyframes cardSheen{0%{background-position:110% 0}100%{background-position:-20% 0}}

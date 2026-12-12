@@ -11,6 +11,15 @@ function createBase(){
    box(0,h-.46,0,w+.15,.36,d+.14,flame);
    roof(0,h,0,w+.46,d+.46);
    const f=-d/2;
+   for(let j=0;j<24;j++){
+    const x=w*(j/24-.48),drop=.09+.46*(.5+.5*sin(j*86))**3;
+    box(x,h+.092-drop*.5,f-.268,.039,drop,.049,0xc2ddf7,'snow');
+    box(x,h+.084-drop,f-.265,.018,drop*.48,.024,0xe1f1ff,'snow');
+   }
+   for(let j of [-1,1]){
+    box(j*w*.465,h*.52,f-.23,.086,h*.94,.086,0x8c9ca7,'grit',1,4);
+    for(let k=1;k<6;k++)box(j*w*.465,k*h/6,f-.23,.132,.058,.123,0x333c43);
+   }
    s.plane(0,h*.49,f-.14,w,h*1.025,0xeef6ff,'depot',1,1,true);
    for(let i of [-1,1]){
     box(i*(w*.5-.096),h*.5,f-.17,.19,h,.32,steel,'grit');
@@ -177,7 +186,10 @@ function makeDrone(type){
    for(let k of [-1,1])s.beam([i*.32,-.025,j*.27],[x+k*.236,.01,z],.034,ink);
    s.vertical(x,.15,z,.107,.183,charcoal,8);
    s.vertical(x,.106,z,.339,.018,0x57656a,11);
-   s.box(x,.184,z,.681,.02,.045,ink);
+   for(let k=0;k<8;k++){
+    const a=k*TAU/8;
+    s.box(x+.416*sin(a),.185,z+.416*cos(a),.031,.024,.031,steel);
+   }
    s.box(x,.136,z+j*.445,.125,.077,.031,flame);
   }
   if(type>0){
@@ -291,10 +303,14 @@ function makeGear(alt){
  s.at(transform(-.069,-.099,.304,.18,.33,.24),()=>{
   body(0,0,0,.048,.053,.124,.016,ink,'cloth');body(0,.012,.014,.051,.043,.06,.016,0x3c403d,'cloth');
  });
+ // Reinforced cuff stitching and ridged rubber on the gloves.
+ for(let j=0;j<8;j++){
+  s.box(-.069,-.073+j*.004,.271+j*.009,.045,.002,.003,j%3?0x54595c:0x8e8575,'cloth');
+ }
  return s.finish()
 }
 function models(){
- buildMaps();createBase();
+ buildMaps();createBase();alpineModels();
  skimmers=[0,1,2].map(makeDrone);gear=[makeGear(false),makeGear(true)];
  const s=new Shape();s.bevel(0,.35,0,.88,.59,.57,.076,0xe7eeeb);
  s.box(0,.39,0,.91,.081,.59,0x212c35);

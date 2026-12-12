@@ -1,12 +1,12 @@
 'use strict';
 const sky=$('sky').getContext('2d'),fx=$('effects').getContext('2d'),hud=$('hud').getContext('2d'),flurry=$('flurry').getContext('2d');
 let W,H,RW,RH,F,zoom,scaleUI,ready=false,frameClock=0,menuClock=0,handTransform;
-const flakes=Array.from({length:480},()=>[Math.random(),Math.random(),Math.random(),Math.random()]);
+const flakes=Array.from({length:1080},()=>[Math.random(),Math.random(),Math.random(),Math.random()]);
 function resize(){
  W=innerWidth;H=innerHeight;
  if(W<2||H<2)return;
- const res=Screen.gpu?[.65,1,1.75]:[.52,.78,1];
- const r=min(res[settings.quality],sqrt((Screen.gpu?4800000:[265000,540000,1300000][settings.quality])/(W*H)));
+ const res=Screen.gpu?[.65,.9,1.15,1.5,1.85]:[.52,.75,.92,1,1.14];
+ const r=min(res[settings.quality]*ArcQuality.getScale(),sqrt((Screen.gpu?6800000:[315000,625000,1120000,1820000,2550000][settings.quality])/(W*H)));
  RW=max(1,Math.round(W*r));RH=max(1,Math.round(H*r));Screen.resize(RW,RH);
  for(let ctx of [sky,fx,hud,flurry]){
   let k=ctx===hud?min(2,devicePixelRatio):ctx===flurry?.75:1;
@@ -16,9 +16,9 @@ function resize(){
 }
 function snowDust(g,t,num,menu=false){
  for(let i=0;i<num;i++){
-  const [a,b,c,d]=flakes[i],z=.17+c*c,x=((a+t*.019*z+sin(t*.54+d*21)*.015)%1+1)%1*W,y=((b+t*.085*z)%1)*H;
+  const [a,b,c,d]=flakes[i],z=.17+c*c,x=((a+(t*.061-.125*cos(.57*t))*z+sin(t*.54+d*21)*.015)%1+1)%1*W,y=((b+t*.085*z)%1)*H;
   g.fillStyle='rgba(255,255,255,'+(.16+.46*d)*(menu?.68:1)+')';
-  g.beginPath();g.ellipse(x,y,z*(menu?1.35:1.16),z*2.17,-.54,0,TAU);g.fill();
+  g.beginPath();g.ellipse(x,y,z*(menu?1.35:1.16),z*(2.7+1.6*sin(.57*t)),-.74-.28*sin(.57*t),0,TAU);g.fill();
  }
 }
 const ridgeImg=new Image();
@@ -61,7 +61,7 @@ function mountain(p){
  }
  const haze=sky.createLinearGradient(0,y-h*.75,0,y-h*.56);
  haze.addColorStop(0,'#26364c');haze.addColorStop(1,'#26364c00');
- rect(sky,haze,0,0,W,H);
+ rect(sky,haze,0,0,W,H);weather(sky,p,y,h);
 }
 function project(x,y,z){
  let a=point(view,x,y,z);if(a.z<.09)return null;
@@ -80,15 +80,15 @@ function glow(g,x,y,r,color,intensity=1){
 }
 function overlay(){
  const p=player;
- fx.clearRect(0,0,W,H);
+ fx.clearRect(0,0,W,H);trail(p);
  for(const e of enemies){
   const sh=project(e.x-.68*e.y,.02,e.z-1.12*e.y);
-  if(sh&&visible(e.x-.68*e.y,.035,e.z-1.12*e.y)){
+  if(ArcQuality.shadows&&sh&&visible(e.x-.68*e.y,.035,e.z-1.12*e.y)){
    const w=min(300,sh.r*e.size*1.6);fx.save();fx.translate(sh.x,sh.y);fx.scale(1,clamp((p.y/sh.z)*1.5,.07,.75));glow(fx,0,0,w,'25,46,73',.48);fx.restore()
   }
  }
  fx.globalCompositeOperation='lighter';
- for(let b of lamps){
+ if(ArcQuality.lighting)for(let b of lamps){
   let u=project(b.x,b.y,b.z);
   if(!u||u.x<0||u.x>W||!visible(b.x,b.y,b.z))continue;
   glow(fx,u.x,u.y,min(120,u.r*b.w*2.4),b.c===0xff2400?'255,32,6':'255,159,74',.62)
@@ -106,11 +106,15 @@ function overlay(){
   if(!a||!c||!visible(b.x,b.y,b.z))continue;
   glow(fx,a.x,a.y,min(165,a.r*.47),'255,47,0');path(fx,'#ff4c0e',clamp(.11*a.r,3,17),c.x,c.y,a.x,a.y);path(fx,'#fff4a6',clamp(a.r*.048,1.5,5),c.x,c.y,a.x,a.y)
  }
- for(let b of particles){
+ if(ArcQuality.particles)for(let b of particles){
   const a=project(b.x,b.y,b.z),u=b.life/b.age;
   if(!a)continue;
   const r=clamp(a.r*b.size,1,45);
-  if(b.smoke){glow(fx,a.x,a.y,r*(8+16*(1-u)),b.ice?'205,232,255':'255,106,35',u*.87);continue}
+  if(b.smoke){
+   if(!b.ice&&stormSheet){
+    fx.save();fx.globalCompositeOperation='source-over';fx.globalAlpha=.61*u;fx.translate(a.x,a.y);fx.rotate(2.6*u);fx.drawImage(stormSheet,-r*9,-r*6,r*18,r*12);fx.restore()
+   }
+   glow(fx,a.x,a.y,r*(8+16*(1-u)),b.ice?'205,232,255':'255,106,35',u*.87);continue}
   fx.globalAlpha=u;path(fx,b.ice?'#dcefff':'#ffac3c',r,a.x,a.y,a.x-b.vx*r*.74,a.y+b.vy*r*.74);
  }
  fx.globalAlpha=1;
@@ -120,7 +124,7 @@ function overlay(){
   glow(fx,x,y,r*.69,'255,235,174',p.flash*21);
   for(let i=0;i<7;i++){let an=i*.89+elapsed,l=r*random(.25,1.09);path(fx,'#ffd57082',random(2,6),x,y,x+cos(an)*l,y+sin(an)*l)}
  }
- fx.globalCompositeOperation='source-over';snowDust(fx,elapsed,[65,145,420][settings.quality]);
+ fx.globalCompositeOperation='source-over';if(ArcQuality.particles)snowDust(fx,elapsed,floor((Screen.gpu?.21:1)*[65,175,350,620,1040][settings.quality]*(.69+.29*sin(elapsed*.57))));
  if(damage>0||p.health<30){
   const h=fx.createRadialGradient(W/2,H/2,H*.25,W/2,H/2,hypot(W,H)*.54);
   h.addColorStop(0,'#a30c0000');h.addColorStop(1,'rgba(215,25,3,'+max(damage,p.health<30?.28:0)+')');rect(fx,h,0,0,W,H)
@@ -134,7 +138,8 @@ function display(){
  view=inverse(transform(p.x,p.y,p.z,p.yaw+j*random(-.006,.006),p.pitch+p.recoil*.012+j*random(-.006,.006),j*random(-.012,.012)));
  mountain(p);
  Screen.begin(view,F*RH/H);
- if(settings.quality>0){
+ if(settings.quality>0)Screen.draw(massif);
+ if(ArcQuality.reflections){
   Screen.layer(2);const mirror=transform();mirror[4]=-1;
   Screen.draw(buildings,mirror);
   for(const e of enemies)Screen.draw(skimmers[e.t],multiply(mirror,transform(e.x,e.y,e.z,e.yaw,e.tilt,e.roll,e.size)));
@@ -143,7 +148,12 @@ function display(){
  for(let b of packs)if(!b.gone)Screen.draw(aidMesh,transform(b.x,.015,b.z,elapsed*.24));
  for(let e of enemies){
   let a=point(view,e.x,e.y,e.z);
-  if(a.z>-3&&abs(a.x)<a.z*W/(2*F)+4)Screen.draw(skimmers[e.t],transform(e.x,e.y,e.z,e.yaw,e.tilt,e.roll,e.size))
+  if(a.z>-3&&abs(a.x)<a.z*W/(2*F)+4){
+   const m=transform(e.x,e.y,e.z,e.yaw,e.tilt,e.roll,e.size);
+   if(a.z>18&&!visible(e.x,e.y+1.25,e.z)&&!visible(e.x-1.45,e.y,e.z)&&!visible(e.x+1.45,e.y,e.z))continue;
+   Screen.draw(skimmers[e.t],m);
+   if(a.z<12+9*settings.quality)for(const i of [-1,1])for(const j of [-1,1])Screen.draw(rotor,multiply(m,transform(.91*i,.207,.52*j,i*j*elapsed*31.7)));
+  }
  }
  Screen.hands(.91*RH);
  let side=1-p.ads,sw=sin(p.switching/.33*Math.PI),load=sin(p.reload/g.time*Math.PI),bob=sin(p.bob)*p.stride,depth=.477-.077*p.ads;
@@ -261,7 +271,7 @@ function lighting(){
  const sun=project(p.x+535,p.y+355,p.z+844);
  const sunVis=sun&&visible(p.x+535,p.y+355,p.z+844)?clamp((sun.x+H*.56)/H,0,1)*clamp((W+H*.56-sun.x)/H,0,1)*clamp((sun.y+H*.36)/H,0,1)*clamp((H+H*.36-sun.y)/H,0,1):0;
  const g=fx;
- if(settings.quality){
+ if(ArcQuality.volumetrics){
   if(!mistMap)mistMap=atmosphereMap();
   g.save();
   for(let i=0;i<24;i++){
@@ -300,9 +310,17 @@ function lighting(){
   g.strokeStyle='rgba(255,52,10,.6)';g.lineWidth=1.5;g.beginPath();g.arc(cx,cy,6,0,TAU);g.stroke()
  }
  g.restore();
- if(sunVis){
+ if(sunVis&&ArcQuality.lighting){
   g.save();g.globalCompositeOperation='screen';
   const {x,y}=sun;
+  if(ArcQuality.volumetrics){
+   for(let i=0;i<29;i++){
+    const a=.58+i*.083+.011*sin(elapsed*.21+i),r=H*(.38+.53*(.5+.5*sin(i*17.1)));
+    g.save();g.translate(x,y);g.rotate(a);const s=g.createLinearGradient(0,0,r,0);
+    s.addColorStop(0,'rgba(255,212,148,'+.052*sunVis+')');s.addColorStop(1,'#ffdc9800');
+    g.fillStyle=s;g.beginPath();g.moveTo(0,0);g.lineTo(r,-r*.048);g.lineTo(r,r*.048);g.fill();g.restore();
+   }
+  }
   glow(g,x,y,H*.84,'255,158,71',.39*sunVis);
   glow(g,x,y,H*.244,'255,200,105',.48*sunVis);
   // A small number of lens ghosts follow the optical axis.
@@ -311,7 +329,7 @@ function lighting(){
   g.restore()
  }
  // Filmic shadow color and a fine, low-contrast grain.
- if(settings.quality===2){
+ if(settings.quality>=3){
   if(!lighting.grain){
    const n=fresh(192),a=n.getContext('2d'),data=a.createImageData(192,192);
    for(let i=0;i<data.data.length;i+=4){

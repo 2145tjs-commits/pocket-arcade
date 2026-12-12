@@ -681,6 +681,16 @@ function drawPitch() {
     g.addColorStop(0, "rgba(255,255,255,0.5)"); g.addColorStop(0.5, "rgba(255,255,255,0)"); g.addColorStop(1, "rgba(255,255,255,0.35)");
     ctx.fillStyle = g; ctx.fillRect(FL, FT, FR - FL, FB - FT);
   }
+  StudioArt.surface(ctx,M.hoops?'oak':M.puck?'ice':'grass',FL,FT,FR-FL,FB-FT);
+  if(ArcQuality.q){
+   for(let x of [FL,FR])for(let y of [FT,FB])StudioArt.pool(ctx,x,y,280,255,'#daf8ff40');
+   const time=performance.now()*.0008;
+   for(let x of [FL,FR])for(let i=0;i<ArcQuality.q*4;i++){
+     const y=FT+(i+.5)*(FB-FT)/(ArcQuality.q*4);
+     ctx.save();ctx.translate(x,y);if(x===FR)ctx.rotate(Math.PI);ctx.rotate(.12*Math.sin(time+i));
+     StudioArt.beam(ctx,0,0,135,'#c4e9ff11');ctx.fillStyle='#ecffffa0';ctx.fillRect(0,-4,2,8);ctx.restore();
+   }
+  }
   ctx.fillStyle = "rgba(255,143,46,0.07)"; ctx.fillRect(FL, FT, FR - FL, CY - FT);
   ctx.fillStyle = "rgba(61,155,255,0.07)"; ctx.fillRect(FL, CY, FR - FL, FB - CY);
   ctx.restore();
@@ -731,6 +741,18 @@ function drawPitch() {
 }
 
 function drawCar(c) {
+  if(ArcQuality.q){
+   StudioArt.pool(ctx,c.x+2,c.y+5,33,24,'#010318b8');
+   ctx.save();ctx.translate(c.x,c.y);ctx.rotate(c.a);
+   for(let y of [-7,7])StudioArt.beam(ctx,16,y,61,'#daf8ff5c');
+   if(c.boosting){
+    for(let j=0;j<ArcQuality.q*5;j++){
+     const u=(performance.now()*.0027+j*.618)%1;
+     ctx.fillStyle=j%2?'#fff9ab':'#ff8e36';ctx.globalAlpha=1-u;ctx.fillRect(-21-52*u,Math.sin(j*46)*(6+u*9),7-u*4,1.5)
+    }
+   }
+   ctx.restore()
+  }
   const mine = c === cars[myIdx];
   if (mine && (teamSize > 1 || net.connected)) {
     ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 2; ctx.setLineDash([6, 5]); circle(c.x, c.y, 26); ctx.stroke(); ctx.setLineDash([]);
@@ -759,6 +781,7 @@ function shade(hex, amt) {
 }
 
 function drawBall() {
+  if(ArcQuality.q>1)StudioArt.pool(ctx,ball.x,ball.y,48,48,"#d4fffd60");
   const r = ball.r;
   const glow = M.homing && ball.homeTeam !== null ? TEAM_COLOR[ball.homeTeam] : M.puck ? "#5b6b80" : "#9ff7e6";
   trail.forEach((p, i) => { ctx.globalAlpha = (i / trail.length) * 0.25; ctx.fillStyle = glow; circle(p.x, p.y, r * (0.5 + i / trail.length / 2)); ctx.fill(); });
@@ -1138,3 +1161,5 @@ requestAnimationFrame(frame);
 window.__state = () => ({ phase, mode: modeKey, score: [...score], clock, role: net.role, connected: net.connected, myIdx,
   cars: cars.map((c) => ({ x: c.x, y: c.y, a: c.a, team: c.team, remote: c.remote, boost: c.boost, boosting: c.boosting, power: c.power })),
   ball: { x: ball.x, y: ball.y } });
+
+ArcQuality.bind(null,()=>{document.body.dataset.visual=String(ArcQuality.q);},true);

@@ -28,6 +28,20 @@ function buildMaps(){
  function photo(img,i,name,filter='none'){
   const c=fresh(512),g=c.getContext('2d'),h=img.naturalHeight/2;
   g.filter=filter;g.drawImage(img,(i%2)*h+2,(i>>1)*h+2,h-4,h-4,0,0,512,512);
+  g.filter='none';
+  if(['freight','freightBlue','depot','hull','supply'].includes(name)){
+   const weather=rng(104+name.length);
+   for(let j=0;j<680;j++){
+    const x=weather()*512,y=weather()*512;
+    if(j<90)path(g,'#4d1e0d33',weather()*3,x,y,x-.7,y+weather()*46);
+    else path(g,j%2?'#ecf4ff53':'#2d1b133f',.55+weather(),x,y,x+weather()*8,y-weather()*3);
+   }
+   for(let j=0;j<512;j++){
+    const extent=5+f[j]*7+weather()*3;
+    rect(g,'#ebf6ff96',j,0,1,extent);
+    rect(g,'#a8c5db60',j,extent,1,weather()*7);
+   }
+  }
   mat[name]=Screen.textureId(c);return c;
  }
  photo(atlasImg,0,'freight');
@@ -257,8 +271,12 @@ function buildFloor(){
   let t=fresh(512);t.getContext('2d').drawImage(c,-512*x,-512*y);
   const id=Screen.textureId(t),a=x*16-32,b=32-y*16;
   for(let u=0;u<8;u++)for(let v=0;v<8;v++){
-   let X=a+2*u,Z=b-2*v;
-   s.quad([X,0,Z],[X+2,0,Z],[X+2,0,Z-2],[X,0,Z-2],0xffffff,id,.1249,.1249,null,true,u/8,v/8);
+   const count=Screen.gpu?4:2,step=2/count,corner=(x,z)=>[x,reliefHeight(x,z),z];
+   for(let j=0;j<count;j++)for(let k=0;k<count;k++){
+    let X=a+2*u+j*step,Z=b-2*v-k*step;
+    let shade=clamp(1+2.15*(reliefHeight(X-.16,Z-.21)-reliefHeight(X+.16,Z+.21)),.78,1);
+    s.quad(corner(X,Z),corner(X+step,Z),corner(X+step,Z-step),corner(X,Z-step),Math.round(255*shade)*65793,id,step/16-.00002,step/16-.00002,null,true,(X-a)/16,(b-Z)/16);
+   }
   }
  }
  return s.finish();

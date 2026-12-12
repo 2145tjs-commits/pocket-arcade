@@ -8,7 +8,7 @@
 <link rel="preload" href="rooms.webp" as="image">
 <link rel="preload" href="BebasNeue_400Regular.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="game.css">
-</head>
+<link rel="stylesheet" href="../../shared/quality.css"></head>
 <body class="titleScreen">
 <canvas id="view"></canvas><canvas id="hud"></canvas>
 <div id="menu" class="overlay menu">
@@ -32,7 +32,7 @@
       <button data-pop="help"><svg class="i book" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C10 4 6 4 2 5v14q6-2 10 0 4-2 10 0V5q-6-2-10 1v13"/></svg>How to play</button>
     </nav>
   </main>
-  <footer><div class="tape"><svg class="i tape" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM7 19l1-3h8l1 3M7 8h10a2 2 0 1 1 0 4H7a2 2 0 1 1 0-4ZM7 8a2 2 0 1 1 0 4M17 8a2 2 0 1 0 0 4"/></svg> <span>VHS</span><span class="version">V4.8</span><span id="best"></span></div>
+  <footer><div class="tape"><svg class="i tape" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM7 19l1-3h8l1 3M7 8h10a2 2 0 1 1 0 4H7a2 2 0 1 1 0-4ZM7 8a2 2 0 1 1 0 4M17 8a2 2 0 1 0 0 4"/></svg> <span>VHS</span><span class="version">V5.4</span><span id="best"></span></div>
     <div class="rec"><i></i> REC <time id="tc">00:00:00:00</time></div>
   </footer>
 </div>
@@ -110,6 +110,7 @@
 <div id="journal" class="overlay" hidden><div class="panel"><h2>JOURNAL</h2><p id="journalInv" class="mono dim"></p><div id="journalList"></div><button id="journalClose">Close journal</button></div></div>
 <div id="death" class="overlay dark" hidden><div class="panel small"><h1 id="deathTitle"></h1><p id="deathSub" class="dim"></p><button id="retry" class="big">TRY THIS LEVEL AGAIN</button><button id="deathMenu">Title screen</button></div></div>
 <div id="end" class="overlay light" hidden><div class="panel small"><h1>YOU WOKE UP</h1><p>The light faded into an ordinary morning. The hum is gone. Mostly.</p><p class="mono">Time lost: <b id="endTime"></b><br>Notes found: <b id="endNotes"></b></p><button id="endMenu" class="big">TITLE SCREEN</button></div></div>
+<script src="../../shared/quality.js"></script>
 <script src="controls.js"></script>
 <script src="../../shared/touch.js"></script>
 <script type="module" src="game.js"></script>

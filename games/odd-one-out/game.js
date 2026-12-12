@@ -405,6 +405,14 @@ function prerenderMap() {
     if (fl(i, j)) {
       const room = m.roomAt[j * m.W + i] >= 0;
       c.fillStyle = room ? ((i + j) % 2 ? th.floor : th.floor2) : shade(th.floor2, 0.82); c.fillRect(i * PX, j * PX, PX, PX);
+      if(ArcQuality.q){
+        const x=i*PX,y=j*PX;
+        StudioArt.polished(c,x+1,y+1,PX-2,PX-2);
+        c.fillStyle='#02131966';c.fillRect(x+2,y+PX-3,PX-4,1);
+        if(!fl(i,j-1)){c.fillStyle='#09112963';c.fillRect(x,y,PX,6);c.fillStyle='#9dfcff';c.fillRect(x+PX*.25,y,PX*.5,1.5)}
+        if(ArcQuality.q>=2)for(const dx of [3,PX-5])for(const dy of [3,PX-5]){c.fillStyle='#04132295';c.fillRect(x+dx,y+dy,2,2);c.fillStyle='#d6ffff78';c.fillRect(x+dx,y+dy+1,2,1)}
+        if(ArcQuality.q>2&&((i*7+j*5)%5===2))for(let v=0;v<ArcQuality.q;v++){c.fillStyle='#080f2355';c.fillRect(x+PX*.21,y+PX*.33+v*3,PX*.59,1.3)}
+      }
       c.strokeStyle = th.line; c.globalAlpha = 0.25; c.strokeRect(i * PX + 0.5, j * PX + 0.5, PX - 1, PX - 1); c.globalAlpha = 1;
     } else {
       let near = false; for (let b = -1; b <= 1 && !near; b++) for (let a = -1; a <= 1; a++) if (fl(i + a, j + b)) { near = true; break; }
@@ -460,6 +468,10 @@ function drawBlob(c, x, y, s, col, o = {}) {
     rr(c, x0 * s, y0 * s, w * s, h * s, 0.08 * s); fillOut('#101820');
     c.save(); c.clip();
     c.fillStyle = 'rgba(90,220,255,.07)'; for (let k = 0; k < 6; k++) c.fillRect(x0 * s, (y0 + (k + 0.5) * h / 6) * s, w * s, Math.max(1, s * 0.012)); // scan lines
+    if(ArcQuality.q>0){
+      StudioArt.pool(c,(x0+w*.64)*s,(y0+h*.19)*s,w*s,h*s,'#51cbff92');
+      c.fillStyle='#ddffff30';c.fillRect((x0+(.45+.35*Math.sin(t*1.2))*w)*s,y0*s,s*.024,s*h)
+    }
     eyes(); c.fillStyle = 'rgba(255,255,255,.16)'; c.beginPath(); c.moveTo(x0 * s, y0 * s); c.lineTo((x0 + w * 0.45) * s, y0 * s); c.lineTo((x0 + w * 0.2) * s, (y0 + h) * s); c.lineTo(x0 * s, (y0 + h) * s); c.fill(); // glare
     c.restore();
   };
@@ -556,6 +568,15 @@ function render() {
   c.fillStyle = m.theme.bg; c.fillRect(0, 0, VW, VH);
   c.drawImage(mapCv, camX * PX, camY * PX, VW / sc, VH / sc, 0, 0, VW, VH);
   const toS = (x, y) => [(x - camX) * s, (y - camY) * s];
+  if(ArcQuality.q>1){
+   const t=performance.now()*.001;
+   for(let j=Math.max(0,Math.floor(camY));j<Math.min(m.H,camY+VH/s);j++)for(let i=Math.max(0,Math.floor(camX));i<Math.min(m.W,camX+VW/s);i++){
+    if(m.grid[j*m.W+i]&&!m.grid[(j-1)*m.W+i]&&i%3===0){
+      let [x,y]=toS(i+.5,j);StudioArt.pool(c,x,y,s*1.54,s*.92,'#6cf4ff38');
+      if(ArcQuality.q===4)StudioArt.pool(c,x,y+Math.sin(t+i)*4,s*.67,s*.33,'#bffeff58');
+    }
+   }
+  }
   // my tasks glow
   const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300);
   if (!me.imp) for (const t of me.tasks) if (!t.done) { const sp = m.tasks[t.tid], [x, y] = toS(sp.x, sp.y); c.strokeStyle = `rgba(255,214,51,${0.5 + pulse * 0.5})`; c.lineWidth = 3; c.strokeRect(x - s * 0.45, y - s * 0.5, s * 0.9, s * 0.8); }
@@ -997,3 +1018,5 @@ setInterval(() => { if (NET.role === 'host' && !G) { const now = performance.now
 $('netBack').onclick = () => { if (NET.peers.length || NET.host) { location.reload(); return; } stopHosting(); $('online').hidden = true; $('menu').hidden = false; };
 
 window.__oo = { save, get G() { return G; }, get me() { return me; }, get NET() { return NET; }, act, tick, soloStart, K, startMeeting, useTarget, request };
+
+ArcQuality.bind(null,()=>{document.body.dataset.visual=String(ArcQuality.q);if(G&&mapCv)prerenderMap();},true);

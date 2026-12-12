@@ -6,7 +6,7 @@
 <title>Frostline · Pocket Arcade</title>
 <link rel="icon" href="icons/icon32.png">
 <link rel="stylesheet" href="game.css">
-</head>
+<link rel="stylesheet" href="../../shared/quality.css"></head>
 <body>
 <svg style="display:none" xmlns="http://www.w3.org/2000/svg">
  <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6m3-9q6 6 0 12"/></symbol>
@@ -78,7 +78,7 @@
   </div>
   <div id="prefs">
    <label>Difficulty<select id="level"><option value="0">Recruit</option><option value="1">Standard</option><option value="2">Veteran</option></select></label>
-   <label>Graphics<select id="quality"><option value="0">Performance</option><option value="1">Balanced</option><option value="2">Ultra</option></select></label>
+   <label>Graphics<select id="quality"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option><option value="4">Cinematic</option></select></label>
    <label>Look sensitivity<input type="range" id="sens" min="20" max="220" step="5"><output for="sens"></output></label>
    <label>Volume<input type="range" id="vol" min="0" max="100" step="5"><output for="vol"></output></label>
    <label>Camera shake<input type="checkbox" id="shake"></label>
@@ -91,6 +91,7 @@
   <div class="location"><span></span>Alpine relay &nbsp; / &nbsp; 3,840 m</div>
  </footer>
 </main>
-<script src="renderer.js"></script><script src="art.js"></script><script src="models.js"></script><script src="audio.js"></script><script src="simulation.js"></script><script src="display.js"></script><script src="game.js"></script>
+<script src="../../shared/quality.js"></script>
+<script src="renderer.js"></script><script src="art.js"></script><script src="alpine.js"></script><script src="models.js"></script><script src="audio.js"></script><script src="simulation.js"></script><script src="display.js"></script><script src="game.js"></script>
 </body>
 </html>

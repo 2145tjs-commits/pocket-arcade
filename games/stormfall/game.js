@@ -1,3 +1,5 @@
+import {device} from '../../shared/software.js';
+import {landscape,scenic} from '../../shared/terrain.js';
 // Stormfall: an original 3D battle royale with online play.
 // Every model, name, texture and sound here is generated in code.
 import * as THREE from './vendor/three.module.js';
@@ -152,7 +154,7 @@ function vol3(x, y, z, range = 260) {
 
 /* ================= renderer and scene ================= */
 const view = $('view'), hud = $('hud'), hctx = hud.getContext('2d');
-const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true, powerPreference: 'high-performance' });
+const renderer = device({ canvas: view, antialias: true, powerPreference: 'high-performance' },'island');
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
 const scene = new THREE.Scene();
@@ -544,9 +546,9 @@ const groundTex = new THREE.CanvasTexture(mapCanvas); groundTex.colorSpace = THR
     sh.fragmentShader = 'uniform sampler2D tDetail; varying vec3 vWorldG;\n' + sh.fragmentShader.replace('#include <map_fragment>',
       '#include <map_fragment>\n\tvec3 dA = texture2D(tDetail, vWorldG.xz * 0.21).rgb, dB = texture2D(tDetail, vWorldG.xz * 0.037 + 0.3).rgb;\n\tdiffuseColor.rgb *= mix(vec3(1.0), dA * 1.15, 0.85) * mix(vec3(1.0), dB * 1.2, 0.6);\n\t{ float gl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(gl) * vec3(0.95, 1.0, 0.78), 0.4) * 0.88; }');
   };
-  const ground = new THREE.Mesh(geo, gm); ground.receiveShadow = true; scene.add(ground);
+  landscape(gm,'island');const ground = new THREE.Mesh(geo, gm); ground.receiveShadow = true; scene.add(ground);
   const water = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: 0x2aa7d8, roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.9 }));
-  water.rotation.x = -Math.PI / 2; water.position.y = -0.7; scene.add(water);
+  landscape(water.material,'sea');water.rotation.x = -Math.PI / 2; water.position.y = -0.7; scene.add(water);
   const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
   for (let k = 0; k < 24; k++) {
     const cg = new THREE.Group();
@@ -2540,6 +2542,7 @@ function update(dt) {
 }
 let last = performance.now(), acc = 0, fpsS = 60;
 function frame(now) {
+  weather104(now,phase==='play'&&!paused);
   requestAnimationFrame(frame);
   const rawDt = (now - last) / 1000, dt = Math.min(0.1, rawDt); last = now; if (rawDt > 0) fpsS += (1 / rawDt - fpsS) * 0.05;
   if (phase === 'play' && !(paused && NET.role === 'off')) {
@@ -2552,7 +2555,7 @@ function frame(now) {
   syncWorld(dt);
   updateGrass(performance.now() / 1000);
   skyDome.position.copy(camera.position); skyMat.uniforms.horizon.value.copy(scene.fog.color); skyMat.uniforms.top.value.copy(scene.background).multiplyScalar(0.62);
-  if (save.quality === 'pretty') composer.render(); else renderer.render(scene, camera);
+  if (ArcQuality.lighting&&!renderer.software) composer.render(); else renderer.render(scene, camera);
   drawHUD();
 }
 
@@ -2623,7 +2626,7 @@ function setupMenu() {
   seg('outfits', OUTFITS.map((o) => `<span class="sw" style="background:linear-gradient(135deg,${o.shirt} 50%,${o.accent} 50%)"></span>${o.name}`), () => save.outfit, (i) => (save.outfit = i));
   seg('diffs', DIFFS.map((d) => d.name), () => save.diff, (i) => (save.diff = i));
   seg('counts', COUNTS.map((n) => n + ' players'), () => save.count, (i) => (save.count = i));
-  seg('quality', ['Fast', 'Pretty (shadows)'], () => (save.quality === 'pretty' ? 1 : 0), (i) => { save.quality = i ? 'pretty' : 'fast'; applyQuality(); });
+  seg('quality', ['Fast', 'Pretty (shadows)'], () => (save.quality === 'pretty' ? 1 : 0), (i) => { save.quality = i ? 'pretty' : 'fast'; ArcQuality.preset(i?2:0); });
   const slider = (id, key, fmt) => { const el = $(id), out = $(id + 'V'); el.value = save[key]; out.textContent = fmt(save[key]); el.oninput = () => { save[key] = +el.value; out.textContent = fmt(save[key]); persist(); }; };
   slider('sens', 'sens', (v) => v.toFixed(1) + '×'); slider('fov', 'fov', (v) => v + '°');
   $('fps').checked = !!save.showFps; $('fps').onchange = () => { save.showFps = $('fps').checked; persist(); };
@@ -2659,3 +2662,5 @@ window.__debug = {
   editPiece, startEdit, confirmEdit, get editing() { return editing; }, collideWalls, pieceBoxes,
   press: (code) => { keys[code] = true; }, release: (code) => { keys[code] = false; }, mouse: (down) => { mouseDown = down; if (down) clickEdge = true; },
 };
+
+const weather104=scenic({renderer,scene,sun,resize,game:'island',composer,aoPass,camera,update:c=>{save.quality=c.q?'pretty':'fast';blobMat.visible=!c.shadows}});

@@ -3,6 +3,9 @@ let touchMode=matchMedia('(pointer:coarse)').matches;
 const prefsKey='pocket-frostline-v1';
 let settings={vol:65,level:1,quality:2,sens:100,shake:true,best:[0,0,0]},lastVolume=65;
 try{Object.assign(settings,JSON.parse(localStorage.getItem(prefsKey))||{})}catch{}
+if(settings.quality===2&&!settings.visual104)settings.quality=3;
+settings.visual104=true;
+let boundVisuals=false;
 function save(){
  try{localStorage.setItem(prefsKey,JSON.stringify(settings))}catch{}
  $('best').textContent=settings.best[settings.level].toLocaleString();
@@ -16,7 +19,7 @@ for(let k of ['level','quality','sens','vol','shake']){
   settings[k]=k==='shake'?el.checked:+el.value;
   if(k==='sens'||k==='vol')el.nextElementSibling.textContent=el.value+'%';
   if(k==='vol')sound.volume();
-  if(k==='quality')resize();
+  if(k==='quality'&&boundVisuals)ArcQuality.preset(settings.quality);
   save();
  };
  el.oninput=update;update();
@@ -143,7 +146,13 @@ function release(e){
 }
 addEventListener('pointerup',release);addEventListener('pointercancel',release);
 addEventListener('resize',resize);resize();save();
+ArcQuality.bind(settings.quality,auto=>{
+ settings.quality=ArcQuality.q;$('quality').value=settings.quality;resize();if(!auto)save()
+});
+boundVisuals=true;
 function frame(now){
+ $('arc-visual').hidden=state==='play';
+ if(state==='play')ArcQuality.tick(now);
  if(state==='play'){
   let dt=clamp((now-frameClock)/1000,0,.105);frameClock=now;
   while(dt>0){let delta=min(.012,dt);tick(delta);dt-=delta}
@@ -162,7 +171,7 @@ async function boot(){
   const skies={alps:ridgeImg,base:skyImg,atlas:atlasImg,finishes:finishImg};
   for(const [key,image] of Object.entries(skies))image.src=window.offlineMaps?.[key]||'assets/'+key+'.webp';
   await Promise.all([document.fonts.load('700 20px Barlow'),...Object.values(skies).map(img=>img.decode())]);
-  prepareSky();models();ready=true;$('deploy').disabled=false;$('deploy').querySelector('span').textContent='Deploy'
+  prepareSky();models();prepareClouds().catch(()=>{cloudRenderer=null});ready=true;$('deploy').disabled=false;$('deploy').querySelector('span').textContent='Deploy'
  }catch(e){$('status').textContent='Unable to load the outpost. '+e.message;console.error(e)}
 }
 requestAnimationFrame(frame);boot();

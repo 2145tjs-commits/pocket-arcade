@@ -1,5 +1,17 @@
 POCKET ARCADE
 
+Website
+Serve this folder from a static web server and open index.html. It contains the original website access screen.
+Keep the same origin, browser profile and site data to retain local saves. An unpacked extension should be updated in its existing folder and reloaded.
+The included games use JavaScript modules. Opening index.html directly from a file manager may block module loading.
+
+Graphics
+Open Graphics from a game menu or use F8. Presets range from Low through Cinematic.
+Backrooms and Frostline also have preset selectors in Settings.
+For lower frame rates, try Medium with dynamic resolution. Ultra and Cinematic are intended for faster GPUs.
+The five 2D games use artwork detail presets. The five 3D games include individual rendering controls.
+See RELEASE-10.4.txt for rendering paths, tests and limitations.
+
 Install
 1. Unzip this folder.
 2. Open chrome://extensions (or edge://extensions) and turn on Developer mode.
@@ -12,6 +24,9 @@ Each game keeps its own saves. Saves from the old separate extensions don't carr
 because Chrome keeps every extension's storage apart.
 
 What's new
+
+v11.6 (2026-12-12)
+- Emery's graphics upgrade merged: Graphics menu (F8) with Low to Cinematic presets in nine games, new Backrooms materials, lighting, reflections and room acoustics, Frostline snow and mountains, and new detail in the other games; Level 94, pits, crawl holes and the spider kept
 
 v11.5 (2026-12-12)
 - Redline Rally 1.3: removed the ghost car (the garage's show car was left parked by the start line during races)

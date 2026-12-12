@@ -16,7 +16,10 @@ Car models used in Nitro Pitch
 Backrooms player model: "backrooms hazmat (mixamo rigged)" by cooklittlelambs on Sketchfab.
 The creator says anyone can use it. Reduced in detail and resized for the game; the animation is done in code.
 
-Backrooms Level 1 monster: "Skin Stealer (The Backrooms)" Blender model, supplied by the player; source and license to be confirmed. Reduced in detail; Mixamo animations retargeted onto its skeleton.
+Backrooms Level 1 monster
+  The Skin Stealer was created and supplied by the Pocket Arcade project owner.
+  v10.4 includes the same model, rig, animation files and animation code as v10.3.
+  The animation clips use the original Mixamo retargeting. No standalone asset license is granted.
 
 Stormfall soldier: the "Soldier" character from the three.js examples (a Mixamo character by Adobe, free to use in games),
 animated with Mixamo motion capture. Stormfall's guns are original models built in code.
@@ -26,7 +29,7 @@ Frostline
   Title art, icon source, mountain panoramas and material textures generated with OpenAI image generation.
   Barlow Condensed Bold, Copyright 2017 The Barlow Project Authors. SIL OFL 1.1, see games/frostline/assets/OFL.txt.
 
-Backrooms 4.8
+Backrooms 4.9
 Bebas Neue by Dharma Type, copyright 2010. SIL Open Font License 1.1 in games/lost-levels/OFL.txt.
 Original generated artwork for the title screen.
 
@@ -34,3 +37,8 @@ PeerJS 1.5.5 (shared/peerjs.min.js), used by the home-page chat: Copyright (c) 2
 
 Redline Rally cars: "LowPoly Cars 01" 3D model pack (FBX) with its colour palette texture, supplied by the player; source and license to be confirmed. Converted to glTF and scaled to metres; custom paints move the body onto another colour of the same palette.
 Backrooms Level 94 monster: spider sculpture (OBJ), made and supplied by the player. Converted to glTF and scaled; its six legs walk with a shader-driven tripod gait.
+
+Pocket Arcade v10.4 artwork
+  The two Backrooms material and fixture atlases were generated for Pocket Arcade with OpenAI image generation.
+  The additional shading, environments, clouds, particle effects, animated props and 2D surface patterns were built for this release.
+  The credits and licenses for the original collection remain in place.

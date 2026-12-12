@@ -1,3 +1,5 @@
+import {device} from '../../shared/software.js';
+import {landscape,scenic} from '../../shared/terrain.js';
 // Neon Bay Nights 3D — an original open-city driving game with a short story campaign.
 import * as THREE from "./vendor/three.module.js";
 import { EffectComposer } from "./vendor/postprocessing/EffectComposer.js";
@@ -260,7 +262,7 @@ const RAMPS = [
 
 // ---------- renderer & scene ----------
 const stage = $("stage"), glCanvas = $("view"), hud = $("hud"), hx = hud.getContext("2d");
-const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true });
+const renderer = device({ canvas: glCanvas, antialias: true },'bay');
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x87c6ff, 70, 260);
@@ -383,7 +385,7 @@ const mapCanvas = document.createElement("canvas");
 const groundTex = new THREE.CanvasTexture(groundCanvas);
 groundTex.colorSpace = THREE.SRGBColorSpace;
 groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), new THREE.MeshLambertMaterial({ map: groundTex, alphaTest: 0.35 }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), landscape(new THREE.MeshStandardMaterial({ map: groundTex, alphaTest:.35,roughness:.8 }),'bay'));
 ground.rotation.x = -Math.PI / 2; ground.position.set(LAND.x0 + GW / 2, 0, LAND.z0 + GH / 2);
 scene.add(ground);
 // the bridges: railings with posts, and piers down into the water
@@ -430,7 +432,7 @@ const waveCanvas = document.createElement("canvas"); waveCanvas.width = waveCanv
 })();
 const waveTex = new THREE.CanvasTexture(waveCanvas);
 waveTex.wrapS = waveTex.wrapT = THREE.RepeatWrapping; waveTex.repeat.set(120, 120); waveTex.colorSpace = THREE.SRGBColorSpace;
-const ocean = new THREE.Mesh(new THREE.PlaneGeometry(4800, 4800), new THREE.MeshLambertMaterial({ map: waveTex }));
+const ocean = new THREE.Mesh(new THREE.PlaneGeometry(4800, 4800), landscape(new THREE.MeshStandardMaterial({map:waveTex,roughness:.23,metalness:.24}),'sea'));
 ocean.rotation.x = -Math.PI / 2; ocean.position.set((LAND.x0 + LAND.x1) / 2, -0.15, (LAND.z0 + LAND.z1) / 2);
 scene.add(ocean);
 
@@ -636,7 +638,7 @@ function bikeMesh(kind, color) {
 let carEnv = null;
 function paintMat(color) { // car paint with a clear coat and its own soft reflections
   const k = "paint" + color; if (matCache[k]) return matCache[k];
-  if (!carEnv) { const pm = new THREE.PMREMGenerator(renderer); carEnv = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
+  if (!carEnv&&!renderer.software) { const pm = new THREE.PMREMGenerator(renderer); carEnv = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
   return (matCache[k] = new THREE.MeshPhysicalMaterial({ color, metalness: 0.45, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.07, envMap: carEnv, envMapIntensity: 0.55 }));
 }
 const trimMatDark = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.55, metalness: 0.3 });
@@ -1385,7 +1387,7 @@ window.addEventListener("keydown", (e) => {
   if (paused) return;
   if (e.code === "KeyE" || e.code === "KeyF" || e.code === "Enter") { if (!tryInteract()) useVehicle(); }
   if (e.code === "Space" && !player.car && player.y <= 0 && !player.swim && player.downT <= 0) { player.vy = 6.8; tone(300, 0.1, "sine", 0.05, 520); }
-  if (e.code === "KeyG") { gfx = (gfx + 2) % 3; applyGfx(); note(["Graphics: low", "Graphics: medium (glow)", "Graphics: high (shadows, glow, shading)"][gfx]); }
+  if (e.code === "KeyG") { gfx = (gfx + 2) % 3; ArcQuality.preset(gfx); note(["Graphics: low", "Graphics: medium (glow)", "Graphics: high (shadows, glow, shading)"][gfx]); }
   if (e.code === "KeyR") { if (!player.car && MAG[inv.cur] && !player.swim) { if (!startReload()) note(magOf(inv.cur) >= MAG[inv.cur] ? "Magazine is full" : "No spare ammo"); } else { station = (station + 1) % STATIONS.length; note(`📻 ${STATIONS[station].name}`); music.next = 0; } }
   if (e.code === "KeyH" && player.car) horn();
   if (e.code === "KeyC") camMode = (camMode + 1) % 2;
@@ -2880,13 +2882,14 @@ function wrapText(text, width) {
 // ---------- loop ----------
 let last = performance.now();
 function frame(now) {
+  weather104(now,started&&!paused&&!menuOpen);
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (started && !paused && !menuOpen && !mapOpen) update(dt);
   if (!started) { dayT += dt * 0.5; const a = now / 9000; camPos.set(SPAWN.x - 40 + Math.cos(a) * 60, 40, SPAWN.z + Math.sin(a) * 60); }
   sync(dt);
   if (!started) { camera.position.copy(camPos); camera.lookAt(SPAWN.x - 40, 0, SPAWN.z); }
-  if (glowOn) composer.render(); else renderer.render(scene, camera);
+  if (glowOn&&!renderer.software) composer.render(); else renderer.render(scene, camera);
   drawHud();
 }
 
@@ -2913,3 +2916,5 @@ window.__state = () => ({ hp: player.hp, weapon: inv.cur, ammo: { ...inv.ammo },
   mission: mission && mission.def.title, obj: mission && mission.obj, vehicles: vehicles.length, cops: vehicles.filter((v) => v.driver === "cop").length, peds: peds.length });
 window.__teleport = (x, z) => { const P = playerPos(); P.x = x; P.z = z; P.vx = 0; P.vz = 0; snapCamera(); };
 window.__debug = { get vehicles() { return vehicles; }, makeVehicle, player, camera, scene, sync, get pgun() { return pgun; }, startReload, setGfx: (v) => { gfx = v; applyGfx(); }, setDriverMesh, step: (n, dt = 1 / 30) => { for (let k = 0; k < n; k++) update(dt); }, RAMPS, SHOPS, ARMORY_SHOP, MYGARAGE, LAND, openArmory, openGarage, get robbing() { return robbing; }, setMap: (v) => { mapOpen = v; }, clearMission: () => { cleanupMission(); mission = null; dialog.t = 0; }, marisol, vance, inv, pickups, get peds() { return peds; }, player, spawnGang, setStory: (n) => { storyIdx = n; }, STORY_MARK, GARAGE, DOCKS, corner, starter, get car() { return player.car; }, get mission() { return mission; }, setDay: (t) => { dayT = t; }, wantedSet: (w) => { wanted = w; } };
+
+const weather104=scenic({renderer,scene,sun,resize,game:'bay',composer,aoPass,camera,update:c=>{gfx=Math.min(2,c.q);applyGfx();glowOn=c.lighting;blobMat.visible=!c.shadows}});

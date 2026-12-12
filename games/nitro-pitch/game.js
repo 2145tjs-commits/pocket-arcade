@@ -1,3 +1,5 @@
+import {device} from '../../shared/software.js';
+import {landscape,scenic} from '../../shared/terrain.js';
 // Nitro Pitch: rendering, cameras, input (keyboard, mouse, controllers), sound, HUD and menus.
 import * as THREE from './vendor/three.module.js';
 import { F, CAR, createGame, step, arenaSD, BOT_NAMES } from './sim.js';
@@ -17,7 +19,7 @@ const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(sett
 
 /* ================= renderer and scene ================= */
 const canvas = $('view'), hud = $('hud'), hctx = hud.getContext('2d');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const renderer = device({ canvas, antialias: true, powerPreference: 'high-performance' },'pitch');
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
 renderer.setScissorTest(true);
@@ -27,7 +29,7 @@ scene.add(new THREE.HemisphereLight(0xc8dcff, 0x2a3a2c, 4.5)); // kept low so th
 const sun = new THREE.DirectionalLight(0xfff6e8, 5.0); sun.position.set(0, 120, 0); scene.add(sun); scene.add(sun.target);
 // reflections: a soft studio-like environment the car paint, ball and floor reflect (three.js RoomEnvironment, open source)
 // reflections go on the cars, ball and goals only: on the pitch they filled in every shadow
-let envTex; { const pm = new THREE.PMREMGenerator(renderer); envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
+let envTex; if(!renderer.software){ const pm = new THREE.PMREMGenerator(renderer); envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
 function applyEnv(obj, k = 0.55) { obj.traverse((o) => { if (!o.isMesh) return; for (const m of [].concat(o.material)) if (m.isMeshStandardMaterial && !m.envMap && !m.userData.noEnv) { m.envMap = envTex; m.envMapIntensity = k; m.needsUpdate = true; } }); }
 // real shadows from the stadium light under the cars and ball
 // the light is straight overhead, so every shadow sits exactly under what casts it (the ball's shadow marks where it is above the pitch)
@@ -159,7 +161,7 @@ function buildArena() {
       '#include <map_fragment>\n\t{ vec3 b1 = texture2D(tBlade, vTurfW.xz * 0.9).rgb, b2 = texture2D(tBlade, vTurfW.xz * 0.13 + 0.37).rgb;\n\tdiffuseColor.rgb *= (0.55 + b1 * 0.9) * (0.8 + b2 * 0.4); }');
   };
   bladeTex.repeat.set(60, 75);
-  turf.userData.noEnv = true;
+  landscape(turf,'pitch');turf.userData.noEnv = true;
   const floor = new THREE.Mesh(fgeo, turf); floor.receiveShadow = true; scene.add(floor);
   // ceiling
   const cgeo = new THREE.ShapeGeometry(shape, 24); cgeo.rotateX(Math.PI / 2); cgeo.translate(0, H, 0);
@@ -633,6 +635,7 @@ addEventListener('resize', resize); resize();
 let last = performance.now(), acc = 0;
 const STEP = 1 / 120;
 function frame(now) {
+  weather104(now,running&&!paused);
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   const w = innerWidth, h = innerHeight;
@@ -962,3 +965,5 @@ function setupOnline() {
     stopHosting(); $('online').hidden = true; $('menu').hidden = false;
   };
 }
+
+const weather104=scenic({renderer,scene,sun,resize,game:'pitch',});

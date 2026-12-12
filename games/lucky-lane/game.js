@@ -196,6 +196,10 @@ function drawReels() {
     }
     const sh = rx.createLinearGradient(0, 0, 0, rc.height); sh.addColorStop(0, 'rgba(0,0,0,.45)'); sh.addColorStop(0.25, 'rgba(0,0,0,0)'); sh.addColorStop(0.75, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.45)');
     rx.fillStyle = sh; rx.fillRect(i * RW, 0, RW, rc.height);
+    if(ArcQuality.q){
+     StudioArt.polished(rx,i*RW,0,RW,rc.height);
+     if(ArcQuality.q>1)StudioArt.pool(rx,(i+.42)*RW,rc.height*.43,RW*.96,RH*.65,'#fffdd34b')
+    }
     if (i) { rx.fillStyle = '#c9c2ad'; rx.fillRect(i * RW - 2, 0, 4, rc.height); }
     rx.restore();
   }
@@ -298,7 +302,8 @@ function drawBoard() {
   for (let r = 0; r < ROWS; r++) for (let i = 0; i < r + 3; i++) {
     const x = pegX(r, i), y = pegY(r), lit = pegHit.get(r + ':' + (i - 1)) || pegHit.get(r + ':' + i) ? 0 : 0;
     g.fillStyle = 'rgba(255,255,255,.08)'; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill();
-    g.fillStyle = '#d9f6f2'; g.beginPath(); g.arc(x, y, 4.5, 0, 7); g.fill();
+    const chrome=g.createRadialGradient(x-2,y-2,.3,x,y,5);chrome.addColorStop(0,'#fff');chrome.addColorStop(.35,'#b7fff4');chrome.addColorStop(.84,'#3f8494');chrome.addColorStop(1,'#183147');
+    g.fillStyle = ArcQuality.q?chrome:'#d9f6f2'; g.beginPath(); g.arc(x, y, 4.5, 0, 7); g.fill();
   }
   for (const [key, v] of pegHit) { const [r, i] = key.split(':').map(Number), x = pegX(r, i + 1), y = pegY(r); g.fillStyle = `rgba(25,195,177,${v * 0.8})`; g.beginPath(); g.arc(x, y, 6 + (1 - v) * 10, 0, 7); g.fill(); }
   const M = MULT[balls.length ? balls[0].risk : risk];
@@ -355,6 +360,10 @@ function drawDie(g, d, t) {
   g.save(); g.translate(d.x, d.y); g.rotate(d.a);
   g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.roundRect(-s / 2 + 8, -s / 2 + 12, s, s, 18); g.fill(); // shadow
   g.scale(1, 1 - Math.abs(tilt));
+  if(ArcQuality.q){
+    g.fillStyle='#92a7b2';g.beginPath();g.roundRect(-s/2,-s/2+5,s,s,18);g.fill();
+    g.fillStyle='#c7d9e2';g.beginPath();g.roundRect(-s/2,-s/2+2,s,s,18);g.fill();
+  }
   const gr = g.createLinearGradient(-s / 2, -s / 2, s / 2, s / 2); gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#dcdfe2');
   g.fillStyle = gr; g.beginPath(); g.roundRect(-s / 2, -s / 2, s, s, 18); g.fill();
   g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = 2; g.stroke();
@@ -423,3 +432,5 @@ const poker = initPoker({ take, pay, tone, fmt, rnd, getBal: () => bal, setBusy:
 if (save.tab && save.tab !== 'bj') document.querySelector(`#tabs button[data-tab="${save.tab}"]`)?.click();
 window.__ll = { get bal() { return bal; }, setBal, BJ, STRIPS, PAY3, MULT, DBETS };
 window.__pk = poker;
+
+ArcQuality.bind(null,()=>{document.body.dataset.visual=String(ArcQuality.q);document.body.style.setProperty('--weave',(.035+.021*ArcQuality.q).toString());},true);

@@ -131,7 +131,7 @@ export function flashlightCookie() {
 /* ---------- ambient occlusion from the depth buffer: corners, where walls meet the floor, under pipes, around bodies ---------- */
 export const AOShader = {
   uniforms: {
-    tDiffuse: { value: null }, tDepth: { value: null }, proj: { value: new THREE.Matrix4() }, projInv: { value: new THREE.Matrix4() },
+    tDiffuse: { value: null }, tDepth: { value: null },reflectFloor:{value:0},mist:{value:0},lamp104:{value:new THREE.Vector4()},clock104:{value:0},lastFrame:{value:null},previous:{value:new THREE.Matrix4()},world:{value:new THREE.Matrix4()},temporal:{value:0}, proj: { value: new THREE.Matrix4() }, projInv: { value: new THREE.Matrix4() },
     radius: { value: 0.55 }, strength: { value: 1.1 }, maxDist: { value: 22 }, time: { value: 0 }, bounce: { value: 1.1 }, giRadius: { value: 2.4 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -141,7 +141,7 @@ export const AOShader = {
     #ifndef ULTRA
     #define ULTRA 0
     #endif
-    uniform sampler2D tDiffuse, tDepth; uniform mat4 proj, projInv; uniform float radius, strength, maxDist, time, bounce, giRadius; varying vec2 vUv;
+    uniform sampler2D tDiffuse, tDepth, lastFrame; uniform mat4 previous,world; uniform float temporal,reflectFloor,mist,clock104; uniform vec4 lamp104; uniform mat4 proj, projInv; uniform float radius, strength, maxDist, time, bounce, giRadius; varying vec2 vUv;
     vec3 viewPos(vec2 uv){ float d = texture2D(tDepth, uv).x; vec4 v = projInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
     #if defined(LOW) && LOW == 1
     #define GI_N 4
@@ -198,6 +198,60 @@ export const AOShader = {
       float ao = 1.0 - (occ / float(S)) * strength;
       ao = mix(1.0, clamp(ao, 0.0, 1.0), 1.0 - smoothstep(maxDist * 0.6, maxDist, dist));
       float fadeGI = 1.0 - smoothstep(maxDist * 0.6, maxDist, dist);
-      gl_FragColor = vec4(col.rgb * ao + gi * bounce * fadeGI * (0.4 + 0.6 * ao), col.a);
+      vec3 lit=col.rgb * ao + gi * bounce * fadeGI * (0.4 + 0.6 * ao);
+      vec3 Pw=(world*vec4(P,1.)).xyz;
+      vec3 Nw=mat3(world)*N;
+      // Ray march visible reflected surroundings along the view-space depth field.
+      if(reflectFloor>.0&&Nw.y>.87&&abs(Pw.y)<.115&&dist<14.){
+        vec3 D=reflect(normalize(P),N);
+        vec3 q104=P+N*.048;
+        for(int k=0;k<22;k++){
+          float stepLength=.082+float(k)*.038;
+          q104+=D*stepLength;
+          vec4 clip104=proj*vec4(q104,1.);
+          if(clip104.w<=.0)break;
+          vec2 st=clip104.xy/clip104.w*.5+.5;
+          if(any(lessThan(st,vec2(.001)))||any(greaterThan(st,vec2(.999))))break;
+          float zHit=viewPos(st).z-q104.z;
+          if(zHit>0.&&zHit<stepLength*1.75){
+            vec2 edge=min(st,1.-st);
+            float fr=pow(clamp(1.-abs(dot(normalize(P),N)),0.,1.),2.);
+            float mask=reflectFloor*(.17+.83*fr)*smoothstep(.0,.085,min(edge.x,edge.y));
+            lit=mix(lit,texture2D(tDiffuse,st).rgb,mask);break;
+          }
+        }
+      }
+      if(mist>.0&&lamp104.w>0.){
+        vec3 eye104=world[3].xyz;
+        vec3 seg=Pw-eye104;
+        float optical=0.;
+        for(int i104=0;i104<8;i104++){
+          vec3 p104=eye104+seg*((float(i104)+.5)*.125);
+          vec3 delta=lamp104.xyz-p104;
+          float flow=sin(dot(p104,vec3(.77,1.14,.49))+clock104*.42);
+          float density=.72+.28*sin(p104.z*1.52-clock104*.25+flow);
+          optical+=density*max(0.,delta.y)/(1.+dot(delta,delta)*1.4);
+        }
+        lit+=vec3(1.,.92,.69)*mist*optical*min(length(seg),16.)*.125;
+      }
+      if(temporal>.5){
+        vec4 hist=previous*world*vec4(P,1.);
+        vec2 st=hist.xy/max(.001,hist.w)*.5+.5;
+        vec2 stepUV=1./vec2(textureSize(tDiffuse,0));
+        vec3 lo=col.rgb,hi=lo;
+        for(int i=0;i<4;i++){
+          vec2 offset=i<2?vec2(i==0?-1.:1.,0.):vec2(0.,i==2?-1.:1.);
+          vec3 tap=texture2D(tDiffuse,vUv+offset*stepUV).rgb;
+          lo=min(lo,tap);hi=max(hi,tap);
+        }
+        if(all(greaterThan(st,vec2(0.)))&&all(lessThan(st,vec2(1.)))){
+          vec3 history=clamp(texture2D(lastFrame,st).rgb,lit+lo-col.rgb-.015,lit+hi-col.rgb+.015);
+          float velocity=length((vUv-st)/stepUV);
+          lit=mix(lit,history,.72/(1.+velocity*.18));
+          vec2 trail=clamp((st-vUv)*.15,-stepUV*2.,stepUV*2.);
+          lit=mix(lit,texture2D(tDiffuse,vUv+trail).rgb,.08*smoothstep(2.,9.,velocity));
+        }
+      }
+      gl_FragColor=vec4(lit,col.a);
     }`,
 };

@@ -615,6 +615,16 @@ function drawMap() {
   const showdown = mode === "showdown", th = map.theme;
   const floorA = th.a, floorB = th.b;
   for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) { ctx.fillStyle = (tx + ty) % 2 ? floorA : floorB; ctx.fillRect(tx * T, ty * T, T, T); }
+  StudioArt.surface(ctx,'sand',x0*T,y0*T,(x1-x0+1)*T,(y1-y0+1)*T);
+  if(ArcQuality.q>0){
+    for(let ty=y0;ty<=y1;ty++)for(let tx=x0;tx<=x1;tx++){
+      if((tx*17+ty*23)%5)continue;
+      const x=tx*T+T*.5,y=ty*T+T*.5;
+      ctx.save();ctx.translate(x,y);ctx.rotate(Math.sin(matchT*1.8+ty)*.22);
+      for(let i=-2;i<=2;i++){ctx.fillStyle=i%2?'#1e474836':'#fffcc44a';ctx.beginPath();ctx.ellipse(i*2,0,1.3,4+Math.sin(tx+i),i*.5,0,7);ctx.fill()}
+      ctx.restore()
+    }
+  }
   if (!showdown) {
     ctx.fillStyle = "rgba(61,155,255,0.14)"; ctx.fillRect(0, map.ph - 4 * T, map.pw, 4 * T);
     ctx.fillStyle = "rgba(255,92,92,0.14)"; ctx.fillRect(0, 0, map.pw, 4 * T);
@@ -626,12 +636,15 @@ function drawMap() {
   const t = performance.now() / 1000;
   for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
     const v = map.t[ty * map.W + tx], x = tx * T, y = ty * T;
-    if (v === WATER) { ctx.fillStyle = "#3aa7d6"; ctx.fillRect(x, y, T, T); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x + 22 + Math.sin(t + tx) * 6, y + 22, 8, 3.6, 5.8); ctx.stroke(); }
+    if (v === WATER) { const lagoon=ctx.createLinearGradient(x,y,x,y+T);lagoon.addColorStop(0,'#2394c1');lagoon.addColorStop(.76,'#41c4cc');lagoon.addColorStop(1,'#6cded7');ctx.fillStyle=lagoon;ctx.fillRect(x,y,T,T);
+    for(let i=0;i<ArcQuality.q*2;i++){ctx.fillStyle='#c8ffff70';ctx.fillRect(x+T*.42+Math.sin(t*1.4+i*34+ty)*.33*T,y+(i+.5)*T/(ArcQuality.q*2),5,1)} ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x + 22 + Math.sin(t + tx) * 6, y + 22, 8, 3.6, 5.8); ctx.stroke(); }
   }
   for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
     const v = map.t[ty * map.W + tx], x = tx * T, y = ty * T;
     if (v === WALL) {
+      if(ArcQuality.q)StudioArt.pool(ctx,x+T*.69,y+T*.96,T*.97,T*.64,'#1122399e');
       ctx.fillStyle = th.side; ctx.fillRect(x, y + 8, T, T - 8 + 6);
+      if(ArcQuality.q>1)StudioArt.polished(ctx,x,y+8,T,T-2);
       ctx.fillStyle = th.top; rr(x + 1, y - 6, T - 2, T, 6); ctx.fill();
       ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.fillRect(x + 6, y - 2, T - 12, 4);
     } else if (v === CRATE) {
@@ -659,6 +672,7 @@ function drawBushes() {
 
 function drawBrawler(b) {
   const ally = b.team === player.team, hidden = inBush(b) && b.revealT <= 0;
+  if(ArcQuality.q>0)StudioArt.pool(ctx,b.x+2,b.y+20,38,16,ally?'#34baff91':'#ff554780');
   ctx.globalAlpha = ally && hidden ? 0.55 : 1;
   ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.beginPath(); ctx.ellipse(b.x, b.y + 20, 20, 8, 0, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = b === player ? "#7cf7a8" : ally ? "#4fa3ff" : "#ff5c5c"; ctx.lineWidth = 3;
@@ -920,3 +934,5 @@ requestAnimationFrame(frame);
 window.__state = () => ({ running, mode, matchT, alive: brawlers.filter((b) => b.alive).length, player: player && { hp: player.hp, alive: player.alive, crystals: player.crystals, kills: player.kills, superCharge: player.superCharge },
   crystals: crystals.length, gasR, save: { ...save } });
 window.__debug = { get brawlers() { return brawlers; }, get player() { return player; }, endMatch, startMatch };
+
+ArcQuality.bind(null,()=>{document.body.dataset.visual=String(ArcQuality.q);},true);

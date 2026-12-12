@@ -1,5 +1,8 @@
 // LOST LEVELS: an original first-person Backrooms-style horror game.
-// Every texture, sound, room and creature is generated in code; the levels go on forever.
+// Procedurally assembled environments, original material atlases and the arcade's rigged characters.
+import {roomBus} from './ambience.js';
+import {roomMirror} from './optics.js';
+import {plates,surfaceMaps} from './surfaces.js';
 import * as THREE from './vendor/three.module.js';
 import { Peer, NET_MAX, Signal, makeCode, cleanCode, roomId } from './net.js';
 import { EffectComposer } from './vendor/postprocessing/EffectComposer.js';
@@ -63,7 +66,7 @@ const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
 /* ================= settings and save ================= */
 const SAVE_KEY = 'lost-levels-1';
-const save = { level: -1, notes: [], water: 0, batteries: 0, elapsed: 0, best: 0, sens: 1, fov: 75, quality: 1, camcorder: false, bob: true, volume: 0.8, brightness:1, calm:matchMedia("(prefers-reduced-motion:reduce)").matches, minimal:false };
+const save = { level: -1, notes: [], water: 0, batteries: 0, elapsed: 0, best: 0, sens: 1, fov: 67, quality: 1, camcorder: false, bob: true, volume: 0.8, brightness:1, calm:matchMedia("(prefers-reduced-motion:reduce)").matches, minimal:false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
 // Only solo play may advance the local run. Old saves without a checkpoint still load by level.
 let networkSession = false;
@@ -82,19 +85,22 @@ function persist(capture = state === 'play') {
 const canvas = $('view'), hud = $('hud'), hctx = hud.getContext('2d');
 const context = canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance'});
 const software = !context;
+if(!software && !matchMedia('(pointer: coarse)').matches){
+  try{if(JSON.parse(localStorage.getItem(SAVE_KEY)||'{}')?.quality==null)save.quality=2;}catch{}
+}
 const renderer = software ? createCanvasRenderer(canvas) : new THREE.WebGLRenderer({ canvas,context,antialias:false,powerPreference:'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2;
 const scene = new THREE.Scene();
 const dust=software ? null : createDust(scene,620,12);
 function updateDust(time){
   if(!dust)return;
-  dust.points.visible=save.quality>0 && LV!==3 && !L.outdoor && state==='play'; // indoor dust only: against Level 94's bright sky it reads as a glowing dome
+  dust.points.visible=ArcQuality.particles && LV!==3 && !L.outdoor && state==='play'; // indoor dust only: against Level 94's bright sky it reads as a glowing dome
   if(!dust.points.visible)return;
   const u=dust.material.uniforms;
   u.cam.value.copy(camera.position);
   u.time.value=time;
   u.color.value.set(L.light);
-  u.amount.value=(player.light ? .115 : .038)*(LV===0?1:.8);
+  u.amount.value=(player.light ? .11 : .025)*(LV===0?1:.8);
   u.px.value=renderer.getPixelRatio()*.44;
   u.roomHeight.value=L.wh;
 }
@@ -118,12 +124,31 @@ const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 // ambient occlusion reads the depth the scene was drawn with
 for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.depthTexture = new THREE.DepthTexture(); rt.depthTexture.type = THREE.UnsignedIntType; }
+const history=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:false});
+let temporalFrame=0,canReuse=false;
 const aoPass = new ShaderPass(AOShader);
 aoPass.render = function (rdr, writeBuffer, readBuffer) {
   this.uniforms.tDiffuse.value = readBuffer.texture; this.uniforms.tDepth.value = readBuffer.depthTexture;
   this.uniforms.proj.value.copy(camera.projectionMatrix); this.uniforms.projInv.value.copy(camera.projectionMatrixInverse);
+  const u=this.uniforms, temporal=save.quality===4&&!save.calm;
+  if(temporal&&(history.width!==readBuffer.width||history.height!==readBuffer.height)){
+    history.setSize(readBuffer.width,readBuffer.height);canReuse=false;
+  }
+  u.temporal.value=temporal&&canReuse?1:0;
+  u.lastFrame.value=u.temporal.value?history.texture:null;
+  u.world.value.copy(camera.matrixWorld);
+  u.reflectFloor.value=ArcQuality.reflections&&save.quality>=3&&(LV===1||LV===2||LV===3)?(LV===2?.14:.22):0;
+  u.mist.value=ArcQuality.volumetrics&&save.quality>=2?(LV===3?.034:.019):0;
+  u.clock104.value=performance.now()*.001;
+  u.lamp104.value.set(...lightPool[0].position.toArray(),0);
+  u.lamp104.value.w=lightPool[0].intensity>0?1:0;
   this._fsQuad.material = this.material;
   if (this.renderToScreen) { rdr.setRenderTarget(null); this._fsQuad.render(rdr); } else { rdr.setRenderTarget(writeBuffer); if (this.clear) rdr.clear(); this._fsQuad.render(rdr); }
+  if(temporal){
+    u.previous.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    rdr.initRenderTarget(history);rdr.copyTextureToTexture(writeBuffer.texture,history.texture);
+  }
+  canReuse=temporal;
 };
 composer.addPass(aoPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.35, 0.5, 0.9);
@@ -134,14 +159,15 @@ const FilmShader = {
   fragmentShader: `uniform sampler2D tDiffuse; uniform float time, grain, vig, ab, vhs, stat, fade, warp; uniform vec3 fadeColor; varying vec2 vUv;
     float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + time*7.13) * 43758.5453); }
     void main(){
-      vec2 uv = vUv;
+      vec2 lens=vUv-.5;
+      vec2 uv=.5+lens*(1.+(.056+.065*vhs)*(dot(lens,lens)-.5));
       uv += warp * 0.006 * vec2(sin(uv.y*18.0 + time*2.3), cos(uv.x*15.0 + time*1.7));
       if (vhs > 0.0) { float line = floor(uv.y * 240.0); uv.x += (rnd(vec2(line, floor(time * 24.0))) - 0.5) * 0.0025 * vhs + sin(uv.y * 30.0 + time * 2.0) * 0.0007 * vhs; }
       vec2 c = uv - 0.5; float r2 = dot(c, c);
       vec2 d = c * (ab + vhs * 0.002) * (0.5 + r2 * 3.0);
       vec3 col = vec3(texture2D(tDiffuse, uv + d).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - d).b);
       col *= 1.0 - vig * smoothstep(0.12, 0.62, r2 * 1.7);
-      col += (rnd(uv * 1000.0) - 0.5) * grain;
+      col += (rnd(uv * 1000.0) - 0.5) * grain * (0.12 + 0.85 * sqrt(max(0.,dot(col,vec3(.299,.587,.114)))));
       if (vhs > 0.0) { col *= 0.93 + 0.07 * sin(uv.y * 800.0); col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), 0.18 * vhs); col.rb *= vec2(1.04, 0.96); }
       col = mix(col, vec3(rnd(uv * 400.0 + time)), stat);
       col = mix(col, fadeColor, fade);
@@ -154,7 +180,7 @@ composer.addPass(new OutputPass());
 const grade = new ShaderPass(GradeShader); composer.addPass(grade);
 renderer.shadowMap.type = THREE.PCFShadowMap;
 let shadowsOn = false, lampShadows = false;
-function setShadows(on) { // only the flashlight casts real-time shadows (High), everything else is baked into the level
+function setShadows(on) { // Real-time light shadows supplement the baked room light.
   if (on === shadowsOn) return; shadowsOn = on;
   renderer.shadowMap.enabled = on; flashlight.castShadow = on; flashlight.map = on ? (flashlight.map || flashlightCookie()) : null;
   scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
@@ -169,17 +195,21 @@ function shadowSweep() { // monsters and props join the shadow pass as they appe
   });
 }
 function applyQuality() {
-  const q = save.quality; // 0 low, 1 medium, 2 high
-  renderer.setPixelRatio(q === 0 ? 0.7 : q === 1 ? 1 : q === 2 ? Math.min(devicePixelRatio, 1.6) : Math.min(devicePixelRatio, 2));
+  const q = save.quality;canReuse=false;
+  reliefDepth.value=ArcQuality.textures&&q>=3?(q===4?.006:.0035):0;
+  for(const m of Object.values(MAT))if(m?.normalScale&&m!==MAT.water&&m!==MAT.deep){
+    m.userData.scale??=m.normalScale.clone();m.normalScale.copy(m.userData.scale).multiplyScalar(ArcQuality.textures?1:0);
+  }
+  renderer.setPixelRatio(Math.min(2.35,ArcQuality.getScale()*[.7,1,Math.max(1.06,Math.min(devicePixelRatio,1.5)),Math.max(1.25,Math.min(devicePixelRatio,1.8)),Math.max(1.5,Math.min(devicePixelRatio,2))][q]));
   composer.setPixelRatio(renderer.getPixelRatio());
-  bloom.enabled = q > 0;
+  bloom.enabled = ArcQuality.lighting;
   grade.uniforms.aa.value = q > 0 && q < 3 ? 1 : 0; grade.uniforms.sharp.value = q === 0 ? 0.35 : q === 1 ? 0.22 : q === 2 ? 0.15 : 0.1;
-  smaa.enabled = q >= 3;
-  flashlight.shadow.mapSize.set(q >= 3 ? 3072 : 1024, q >= 3 ? 3072 : 1024); if (flashlight.shadow.map) { flashlight.shadow.map.dispose(); flashlight.shadow.map = null; }
+  smaa.enabled = q===3||q===4&&(save.calm||!ArcQuality.lighting);
+  flashlight.shadow.mapSize.set(q >= 3 ? 2048 : 1024, q >= 3 ? 2048 : 1024); if (flashlight.shadow.map) { flashlight.shadow.map.dispose(); flashlight.shadow.map = null; }
   for (const pl of lightPool) { const sz = q >= 3 ? 1024 : 512; if (pl.shadow.mapSize.x !== sz) { pl.shadow.mapSize.set(sz, sz); if (pl.shadow.map) { pl.shadow.map.dispose(); pl.shadow.map = null; } } }
-  aoPass.uniforms.bounce.value = q >= 3 ? 1.45 : 1.1;
-  setShadows(!software && q >= 1); lampShadows = !software && q >= 1;
-  aoPass.enabled = q >= 1; aoPass.material.defines.LOW = q === 1 ? 1 : 0; aoPass.material.defines.ULTRA = q >= 3 ? 1 : 0; aoPass.material.needsUpdate = true;
+  aoPass.uniforms.bounce.value = q >= 3 ? 1.3 : 1.1;
+  setShadows(!software && ArcQuality.shadows); lampShadows = !software && ArcQuality.shadows;
+  aoPass.enabled = ArcQuality.lighting; aoPass.material.defines.LOW = q === 1 ? 1 : 0; aoPass.material.defines.ULTRA = q >= 3 ? 1 : 0; aoPass.material.needsUpdate = true;
   resize();
 }
 function resize() {
@@ -193,7 +223,7 @@ addEventListener('resize', resize);
 
 /* ================= procedural textures ================= */
 function cnv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
-function tex(c, srgb = true) { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = software ? 8 : Math.min(16, renderer.capabilities.getMaxAnisotropy()); return t; }
+function tex(c, srgb = true) { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; }
 function ihash(x, y, s) { let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1442695041); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function vnoise(x, y, s, period) {
   const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
@@ -236,9 +266,10 @@ function stains(c, n, color, minR, maxR, seed, yBias = 0) {
 }
 const TX = {};
 let WORDS = {};
-function buildTextures() {
+function buildTextures(images) {
+  let p; if(!images[0]){
   // Level 0: chevron-striped yellow wallpaper, damp carpet, ceiling tiles
-  let p = pixels(512, (x, y) => {
+  p = pixels(512, (x, y) => {
     const n = fbm(x / 64, y / 64, 3, 8), cx = x % 128;
     const band = (v, lo, hi) => clamp(Math.min(v - lo, hi - v) / 0.8 + 0.5, 0, 1); // 1 inside [lo, hi], with a soft one-pixel edge
     let ink = Math.max(band(cx, 2, 5), band(cx, 23, 26)); // two thin rules
@@ -279,6 +310,7 @@ function buildTextures() {
   });
   stains(p.color, 6, 'rgba(40,35,30,A)', 0.05, 0.2, 44, 0.3);
   TX.concrete = tex(p.color); TX.concreteN = tex(normalMap(p.height, 2.5), false);
+  }
   const wetMask = (x, y) => smooth((fbm(x / 120, y / 120, 51, 4.27) - 0.55) * 6);
   p = pixels(512, (x, y) => { const n = fbm(x / 30, y / 30, 52, 17.07, 5), w = wetMask(x, y), k = (0.6 + n * 0.3) * (1 - w * 0.35); return [105 * k, 106 * k, 108 * k, n]; });
   TX.floorConcrete = tex(p.color); TX.floorConcreteN = tex(normalMap(p.height, 2), false);
@@ -391,7 +423,7 @@ const NOTES = [
 ];
 const LEVELS = [
   { name: 'LEVEL 0', sub: 'The Yellow Rooms', cs: 3.6, wh: 2.85, fog: 0xcdbd78, fogD: 0.026, hemi: [0xfff4cf, 0x8a7a45, 1.1], amb: 0.38, light: 0xfff1c8, lightI: 3.6, lightD: 10,
-    bake: { amb: 0.02, I: 2.3, r0: 1.55, R: 10, col: [1, 0.93, 0.74] }, darkT: 0.63, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x6b5330, exitDist: 20, spawn: 55, speed: 3.7, notes: [0, 1, 2], surface: 'carpet', hum: 1, water: 0.012, battery: 0.004, dark: false },
+    bake: { amb: 0.05, I: 3.05, r0: 1.63, R: 8.65, col: [1, 0.904, 0.68] }, darkT: 0.63, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x6b5330, exitDist: 20, spawn: 55, speed: 3.7, notes: [0, 1, 2], surface: 'carpet', hum: 1, water: 0.012, battery: 0.004, dark: false },
   { name: 'LEVEL 1', sub: 'The Underlot', cs: 5, wh: 4.2, fog: 0x3a414a, fogD: 0.034, hemi: [0xb0c0d0, 0x3a3f46, 0.85], amb: 0.24, light: 0xdfe8ff, lightI: 10, lightD: 22,
     bake: { amb: 0.008, I: 2.4, r0: 2.6, R: 15, col: [0.86, 0.93, 1] }, darkT: 0.58, wall: 'concrete', floor: 'floorConcrete', ceil: 'concrete', trim: 0x3a3c40, exitDist: 15, spawn: 40, speed: 4.1, notes: [3, 4], surface: 'concrete', hum: 0.6, water: 0.01, battery: 0.016, dark: false },
   // a low crawlspace ceiling with pipes crossing under it (overhead: how far the lowest of them hangs below the ceiling).
@@ -551,7 +583,7 @@ function lightIn(i, j) {
   if (darkZone(i, j)) return null;
   if (LV === 4) return null; // daylight, no lamps
   if (LV!==3 && i===0 && j===0) return {off:false,flicker:false};
-  if (LV === 0) return chash(31, i, j) < 0.8 ? { off: chash(32, i, j) < 0.04, flicker: chash(33, i, j) < 0.07 } : null;
+  if (LV === 0) return chash(31,i,j)<(nearStart(i,j) ? .81:.59+cnoise(i*.27,j*.27,89)*.3) ? { off: chash(32, i, j) < 0.04, flicker: chash(33, i, j) < 0.07 } : null;
   if (LV === 1) return ((i & 1) || (j & 1)) && chash(31, i, j) < 0.55 ? { off: chash(32, i, j) < 0.1, flicker: chash(33, i, j) < 0.12 } : null;
   if (LV === 2) return chash(31, i, j) < 0.3 ? { off: chash(32, i, j) < 0.08, flicker: chash(33, i, j) < 0.25 } : null;
   return { off: false, flicker: false };
@@ -559,6 +591,7 @@ function lightIn(i, j) {
 
 /* ================= materials ================= */
 const MAT = {};
+const reliefDepth={value:0};
 const LAMP_U = { lampA: { value: new THREE.Vector4(0, -99, 0, 0) }, lampB: { value: new THREE.Vector4(0, -99, 0, 0) }, bakeK: { value: 1 } };
 function buildMaterials() {
   const baked = (m) => {
@@ -568,13 +601,42 @@ function buildMaterials() {
       sh.fragmentShader = 'uniform vec4 lampA, lampB; uniform float bakeK; varying vec3 vWP;\n' + sh.fragmentShader.replace('#include <color_fragment>', '').replace('#include <lights_fragment_end>',
         '#include <lights_fragment_end>\n\tfloat handA = lampA.w * (1.0 - smoothstep(0.5, 5.5, distance(vWP.xz, lampA.xz)));\n\tfloat handB = lampB.w * (1.0 - smoothstep(0.5, 5.5, distance(vWP.xz, lampB.xz)));\n\treflectedLight.indirectDiffuse += diffuseColor.rgb * vColor.rgb * bakeK * (1.0 - 0.62 * max(handA, handB));');
     };
-    m.customProgramCacheKey = () => 'baked-light-4'; return m;
+    if(m.map?.relief){
+      const {raw,s}=m.map.relief;
+      const atlas=new THREE.DataTexture(raw,s,s);
+      atlas.wrapS=atlas.wrapT=THREE.RepeatWrapping;atlas.generateMipmaps=true;atlas.minFilter=THREE.LinearMipmapLinearFilter;atlas.magFilter=THREE.LinearFilter;atlas.anisotropy=8;atlas.needsUpdate=true;
+      m.aoMap=m.roughnessMap=m.metalnessMap=atlas;
+      if(m.map===TX.cabinet||m.map===TX.louver)m.metalness=.5;
+      const bake=m.onBeforeCompile;
+      m.onBeforeCompile=sh=>{
+        bake(sh);sh.uniforms.reliefDepth=reliefDepth;
+        sh.fragmentShader='uniform float reliefDepth;\n'+sh.fragmentShader.replace('#include <map_fragment>',`
+         vec2 uv104=vMapUv,dx104=dFdx(vMapUv),dy104=dFdy(vMapUv);
+         vec3 dX104=dFdx(-vViewPosition),dY104=dFdy(-vViewPosition);
+         vec3 direction104=normalize(vViewPosition);
+         if(reliefDepth>0.&&length(vViewPosition)<8.){
+           vec3 n104=normalize(cross(dX104,dY104));
+           vec3 T104=cross(dY104,n104),B104=cross(n104,dX104);
+           vec2 travel104=(dx104*dot(T104,direction104)+dy104*dot(B104,direction104))/max(dot(dX104,T104),.00000001);
+           vec2 step104=travel104*reliefDepth/(10.*max(.24,dot(n104,direction104)));
+           for(int i104=0;i104<10;i104++){
+             if(float(i104)*.1>=1.-textureGrad(roughnessMap,uv104,dx104,dy104).a)break;
+             uv104-=step104;
+           }
+         }
+         diffuseColor*=textureGrad(map,uv104,dx104,dy104);
+         #define vNormalMapUv uv104
+         #define vRoughnessMapUv uv104
+         `);
+      };
+      m.customProgramCacheKey=()=>'relief-104b';
+    }else m.customProgramCacheKey = () => 'baked-light-4'; return m;
   };
-  const std = (map, normal, opt = {}) => baked(new THREE.MeshStandardMaterial({ map, normalMap: normal, vertexColors: true, roughness: 0.92, metalness: 0, ...opt }));
-  MAT.wallpaper = std(TX.wallpaper, TX.wallpaperN, { normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1, roughnessMap: TX.wallpaperR });
-  MAT.carpet = std(TX.carpet, TX.carpetN, { roughness: 1, roughnessMap: TX.carpetR, normalScale: new THREE.Vector2(0.9, 0.9) });
-  MAT.ceiling = std(TX.ceiling, TX.ceilingN, { roughness: 1, roughnessMap: TX.ceilingR });
-  MAT.concrete = std(TX.concrete, TX.concreteN, { roughness: 1, roughnessMap: TX.concreteR });
+  const std = (map, normal, opt = {}) => baked(new THREE.MeshStandardMaterial({ map, normalMap: normal||null, vertexColors: true, roughness: 0.92, metalness: 0, ...opt }));
+  MAT.wallpaper = std(TX.wallpaper, TX.wallpaperN, { normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.55 });
+  MAT.carpet = std(TX.carpet, TX.carpetN, { roughness: 1, normalScale: new THREE.Vector2(0.9, 0.9) });
+  MAT.ceiling = std(TX.ceiling, TX.ceilingN, { roughness: 0.78 });
+  MAT.concrete = std(TX.concrete, TX.concreteN, { roughness: 0.7 });
   MAT.floorConcrete = std(TX.floorConcrete, TX.floorConcreteN, { roughnessMap: TX.floorConcreteR, roughness: 1, metalness: 0.15 });
   MAT.metal = std(TX.metal, TX.metalN, { roughness: 0.7, metalness: 0.45 });
   MAT.grate = std(TX.grate, TX.grateN, { roughness: 0.6, metalness: 0.5 });
@@ -587,7 +649,9 @@ function buildMaterials() {
   MAT.paint = baked(new THREE.MeshStandardMaterial({ color: 0xf6f0e4, roughness: 0.7, vertexColors: true, flatShading: true }));
   MAT.glow = new THREE.MeshBasicMaterial({ color: 0xfff1c0, toneMapped: false });
   MAT.win = new THREE.MeshBasicMaterial({ map: TX.window, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
-  MAT.trim = baked(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+  MAT.trim = baked(new THREE.MeshStandardMaterial({ map:TX.trim||null,vertexColors: true, roughness: 0.57 }));
+  for(const key of ['cabinet','louver','outlet'])MAT[key]=std(TX[key]||null,TX[key+'N']||null,{roughness:key==='outlet' ? .39:.64,side:THREE.DoubleSide});
+  MAT.leak=std(TX.leak,null,{transparent:true,depthWrite:false,roughness:.65,polygonOffset:true,polygonOffsetFactor:-1});
   MAT.pipe = baked(new THREE.MeshStandardMaterial({ color: 0x8a7a6a, roughness: 0.55, metalness: 0.3, vertexColors: true }));
   MAT.light = new THREE.MeshBasicMaterial({ map: TX.panel, vertexColors: true, toneMapped: false });
   MAT.arrow = baked(new THREE.MeshStandardMaterial({ map: TX.arrow, transparent: true, depthWrite: false, roughness: 0.95, vertexColors: true, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: -2 }));
@@ -629,11 +693,12 @@ class Builder {
 function wallFace(b, x0, z0, x1, z1, nx, nz, y0, y1, ts) {
   const ys = [y0, y0 + 0.16, y0 + 0.55, y1 - 0.3, y1], cs = [0.55, 0.78, 0.96, 0.96, 0.8];
   const len = Math.hypot(x1 - x0, z1 - z0), along0 = nx !== 0 ? z0 : x0, dir = (nx !== 0 ? z1 - z0 : x1 - x0) / (len || 1);
-  const segs = len > 1.2 ? 3 : 1;
+  const segs = len > 1.2 ? (LV===0?4:3) : 1;
   for (let sg = 0; sg < segs; sg++) {
     const ta = sg / segs, tb = (sg + 1) / segs;
     const ax = lerp(x0, x1, ta), az = lerp(z0, z1, ta), bx = lerp(x0, x1, tb), bz = lerp(z0, z1, tb);
-    const ua = (along0 + dir * len * ta) / ts, ub = (along0 + dir * len * tb) / ts;
+    const uoff=LV===0?ihash(Math.floor((nx!==0?x0:z0)*14),nx,nz)*.7:0;
+    const ua = (along0 + dir * len * ta) / ts+uoff, ub = (along0 + dir * len * tb) / ts+uoff;
     for (let k = 0; k < 4; k++) {
       const ya = ys[k], yb = ys[k + 1];
       b.quad([ax, ya, az], [bx, ya, bz], [bx, yb, bz], [ax, yb, az], [nx, 0, nz], [[ua, ya / ts], [ub, ya / ts], [ub, yb / ts], [ua, yb / ts]], [cs[k], cs[k], cs[k + 1], cs[k + 1]]);
@@ -652,7 +717,7 @@ function flatFace(b, ax, az, bx, bz, nx, nz, y0, y1, ts, k = 0.85) {
   b.quad([ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az], [nx, 0, nz], [[ua, y0 / ts], [ub, y0 / ts], [ub, y1 / ts], [ua, y1 / ts]], [k, k, k, k]);
 }
 function trimBox(b, x0, z0, x1, z1, h) {
-  const c = [0.7, 0.7, 0.9, 0.9], uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const c = [0.44, 0.44, 1.08, 1.08], uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
   b.quad([x1, 0, z0], [x0, 0, z0], [x0, h, z0], [x1, h, z0], [0, 0, -1], uv, c);
   b.quad([x0, 0, z1], [x1, 0, z1], [x1, h, z1], [x0, h, z1], [0, 0, 1], uv, c);
   b.quad([x0, 0, z0], [x0, 0, z1], [x0, h, z1], [x0, h, z0], [-1, 0, 0], uv, c);
@@ -672,10 +737,92 @@ function cylinder(b, ax, ay, az, bx, by, bz, r, col = 0.9) {
   }
 }
 
+// Detail geometry is deterministic per wall. Boxes, plates and piping share each
+// chunk's existing draw batches; none of these occupy walkable cells.
+const FULL_UV=[[0,0],[1,0],[1,1],[0,1]];
+const fill4=x=>[x,x,x,x];
+function utilityWall(B,axis,i,j,cs,t,wh){
+  const h=k=>chash(k+axis*81,i,j);
+  const side=h(165)<.5?-1:1;
+  const nx=axis===0?side:0,nz=axis===1?side:0;
+  const x=axis===0?(i+1)*cs:(i+.5)*cs,z=axis===1?(j+1)*cs:(j+.5)*cs;
+  const pt=(u,y,d)=>[x+nz*u+nx*(t+d),y,z-nx*u+nz*(t+d)];
+  const face=(bucket,u,y,w,r,d,k)=>bucket.quad(pt(u-w/2,y-r/2,d),pt(u+w/2,y-r/2,d),pt(u+w/2,y+r/2,d),pt(u-w/2,y+r/2,d),[nx,0,nz],FULL_UV,fill4(k));
+  function plate(mat,u,y,w,r,d){
+    face(B.pipe,u+.002,y-.005,w+.011,r+.012,.004,.19);
+    for(const a of [-1,1]){
+      const b=u+w*a/2,c=y-r/2,e=y+r/2;
+      B.pipe.quad(pt(b,c,.001),pt(b,c,d),pt(b,e,d),pt(b,e,.001),[a*nz,0,-a*nx],FULL_UV,fill4(.63));
+    }
+    B.pipe.quad(pt(u-w/2,y+r/2,d),pt(u+w/2,y+r/2,d),pt(u+w/2,y+r/2,0),pt(u-w/2,y+r/2,0),[0,1,0],FULL_UV,fill4(1));
+    face(B[mat],u,y,w,r,d,1);
+  }
+  const u=cs*(.29+h(167)*.07)*(h(166)>.5?1:-1),r=h(168);
+  if(LV===0 && r<.49)plate('outlet',u,.34,.104,.161,.012);
+  if((LV===0&&r>.938)||(LV===1&&r>.68)||(LV===2&&r>.88)){
+    const y=LV===2 ? .75:1.37,sz=LV===0 ? .34:LV===2 ? .38:.57;
+    plate('cabinet',u,y,sz,sz*1.24,.079);
+    const end=wh-.04;
+    for(const k of [-.075,.075]){
+      const a=pt(u+k,y+sz*.62,.044),b=pt(u+k,end,.044);
+      cylinder(B.pipe,...a,...b,.019,1.35);
+      for(let v=y+sz*.62+.08;v<end;v+=.62)cylinder(B.pipe,...pt(u+k,v,.044),...pt(u+k,v+.033,.044),.029,.4);
+    }
+  }
+  if(LV===0&&r>.65&&r<.78)plate('louver',u,wh-.35,.56,.26,.023);
+  if(LV===1&&h(160)>.7) {
+    const u0=cs*.25;
+    for(let k=0;k<2;k++)cylinder(B.pipe,...pt(-u0*2,wh-.31-k*.18,.09),...pt(u0*2,wh-.31-k*.18,.09),.057,1.24-k*.5);
+  }
+  if(LV===2 && h(161)>.5){
+    const y=wh-.42;
+    cylinder(B.pipe,...pt(-cs/2,y,.09),...pt(cs/2,y,.09),.045,.82);
+    for(const u of [-.68,.68])cylinder(B.pipe,...pt(u-.04,y,.09),...pt(u+.04,y,.09),.056,1.38);
+  }
+  if(LV===0 && h(170)<.31)face(B.leak,(h(171)-.5)*1.5,wh*.5,1.6+h(173)*.9,wh-.02,.0065,1);
+}
+function ceilingDetails(B,i,j,x0,z0,wh) {
+  const r=chash(120,i,j);
+  const x=x0+.9,z=z0+(chash(127,i,j)<.5 ? .9:2.7);
+  const plate=(bucket,w,d,y,k)=>bucket.quad([x-w,y,z-d],[x+w,y,z-d],[x+w,y,z+d],[x-w,y,z+d],[0,-1,0],FULL_UV,fill4(k));
+  if(r>.34)return;
+  plate(B.pipe,.307,.307,wh-.01,.34);
+  if(r>.09){plate(B.louver,.29,.29,wh-.015,1.27);return;}
+  plate(B.pipe,.29,.29,wh-.016,.011);
+  // A fallen acoustic tile and the loose lead underneath it.
+  const y=wh-.024,drop=.12+chash(121,i,j)*.27;
+  B.ceil.quad([x-.28,y,z-.28],[x+.28,y,z-.28],[x+.28,y-drop,z+.11],[x-.28,y-drop,z+.11],
+    [0,-.89,-.46],[[.01,.01],[.24,.01],[.24,.24],[.01,.24]],[.29,.35,.88,.95]);
+  cylinder(B.pipe,x-.28,y-drop,z+.11,x+.28,y-drop,z+.11,.008,.64);
+  if(r<.065) {
+    const cable=t=>[x-.22+.45*t,wh-.026-(drop+.21)*4*t*(1-t),z+.20+.035*Math.sin(3.14*t)];
+    for(let k=0;k<9;k++)cylinder(B.pipe,...cable(k/9),...cable((k+1)/9),.007,.065);
+  }
+}
+function dampDecal(){
+  const c=cnv(512,512),g=c.getContext('2d'),data=g.createImageData(512,512);
+  for(let x=0;x<512;x++){
+    const dx=x/512,falloff=Math.max(0,1-4*(dx-.5)**2);
+    const streak=vnoise(x*.13,0,473,100)**6;
+    for(let y=0;y<512;y++){
+      const ny=y/512,noise=fbm(x/108,y/118,509,7,4);
+      const front=.33*falloff*falloff+.15*(noise-.5)+.07*streak-ny;
+      const bottom=ny-1+.23*falloff*noise;
+      const wet=smooth(Math.max(front,bottom)*36);
+      const rim=Math.max(0,1-Math.abs(Math.max(front,bottom))*188);
+      const a=(wet*(.23+noise*.23)+rim*.45+.31*streak*Math.max(0,.9-ny))*falloff;
+      const k=(y*512+x)*4;
+      data.data[k]=74;data.data[k+1]=48;data.data[k+2]=15;
+      data.data[k+3]=Math.round(255*a*(.86+.34*ihash(x,y,467)));
+    }
+  }
+  g.putImageData(data,0,0);return tex(c);
+}
+
 /* ================= baked lighting ================= */
 // light bounced off the floor (k: how much comes back) and the walls' color that tints the light filling the room
 const BOUNCE = [
-  { k: 0.5, floor: [0.75, 0.62, 0.32], wall: [1.0, 0.92, 0.55], fill: 0.18 },
+  { k: 0.43, floor: [0.75, 0.62, 0.32], wall: [1.0, 0.92, 0.55], fill: 0.14 },
   { k: 0.35, floor: [0.6, 0.62, 0.64], wall: [0.7, 0.74, 0.78], fill: 0.1 },
   { k: 0.4, floor: [0.55, 0.32, 0.16], wall: [0.7, 0.42, 0.24], fill: 0.12 },
   { k: 0.45, floor: [0.85, 0.95, 0.97], wall: [0.85, 0.95, 0.97], fill: 0.15 },
@@ -685,8 +832,8 @@ function lightsForBake(i, j) {
   const cs = L.cs, P = L.bake, cx = (i + 0.5) * cs, cz = (j + 0.5) * cs;
   if (abyss(i, j)) return mod(i, 3) === 0 && mod(j, 3) === 0 ? [{ x: cx, y: HIGH - 0.3, z: cz, I: 1.1, R: 32, r0: 11, noLos: true, col: P.col }] : [];
   const li = lightIn(i, j); if (!li || li.off) return [];
-  const v = (LV===0 ? 0.39 : 0.55) + (LV===0 ? 1.1 : 0.9) * chash(37, i, j), warm = (chash(38, i, j) - 0.5) * 0.16;
-  const lamp = { x: cx, y: (LV === 1 ? L.wh - 0.45 : L.wh - 0.05), z: cz, I: P.I * v * (li.flicker ? 0.6 : 1), R: P.R, r0: P.r0, col: [P.col[0] * (1 + warm), P.col[1], P.col[2] * (1 - warm)] };
+  const v = LV===0 ? ((i===0&&j===0)?1.21:.49+1.04*chash(37,i,j)) : .55+.9*chash(37,i,j), warm = (chash(38, i, j) - 0.5) * 0.16;
+  const lamp = { x: cx, y: (LV === 1 ? L.wh - 0.45 : L.wh - 0.05), z: cz+(LV===0 ? .3:0), I: P.I * v * (li.flicker ? 0.6 : 1), R: P.R, r0: P.r0, col: [P.col[0] * (1 + warm), P.col[1], P.col[2] * (1 - warm)] };
   const fa = BOUNCE[LV].floor, bounce = { x: cx, y: 0.04, z: cz, I: lamp.I * BOUNCE[LV].k, R: P.R * 0.8, r0: P.r0 * 1.6, col: [lamp.col[0] * fa[0], lamp.col[1] * fa[1], lamp.col[2] * fa[2]], bounce: true };
   return [lamp, bounce];
 }
@@ -702,7 +849,7 @@ function makeBaker(i0, j0) {
       for (const l of ls) {
         const dx = l.x - px, dy = l.y - py, dz = l.z - pz, d = Math.hypot(dx, dy, dz);
         if (d > l.R) continue;
-        const wrap = 0.3 + 0.7 * Math.max(0, (dx * nx + dy * ny + dz * nz) / (d || 1));
+        const wrap = (LV===0 ? .145:.3)+(LV===0 ? .855:.7)*Math.max(0, (dx * nx + dy * ny + dz * nz) / (d || 1));
         if (!l.noLos && !losFast(px, pz, l.x, l.z)) continue;
         if (l.bounce && ny > 0.5) continue; // the floor doesn't light itself
         const k = (l.I / (1 + (d / l.r0) * (d / l.r0))) * smooth(1 - d / l.R) * wrap;
@@ -713,7 +860,16 @@ function makeBaker(i0, j0) {
     // light that has bounced off the walls fills in the room, tinted their color; corners get less of everything
     const ao = cornerShade(px, py, pz, nx, ny, nz);
     r = (r + fr) * ao; g = (g + fg) * ao; b = (b + fb) * ao;
-    return [Math.min(r, 1.8), Math.min(g, 1.8), Math.min(b, 1.8)];
+    const face=ny>.85?1:ny<-.85?-1:0;
+    // A moving person sees actual light pools. Keep the ceiling darker than the
+    // paper below it. Water stains on the carpet follow the room, not the tile UV.
+    let scale=1;
+    if(LV===0){
+      const blot=face===1?cnoise(px*.45,pz*.45,276):.5;
+      const patch=1-.39*smooth((blot-.53)*4);
+      scale=(face===-1 ? .64:face===1?1.09:.90)*patch;
+    }
+    return [Math.min(r*scale, 2.0), Math.min(g*scale, 2.0), Math.min(b*scale, 2.0)];
   };
 }
 // darker where walls meet each other, the floor and the ceiling (light has fewer ways to reach a corner)
@@ -725,9 +881,9 @@ function cornerShade(px, py, pz, nx, ny, nz) {
   if (edge(0, ci, cj)) walls.push(Math.abs((ci + 1) * cs - t - px)); if (edge(0, ci - 1, cj)) walls.push(Math.abs(px - (ci * cs + t)));
   if (edge(1, ci, cj)) walls.push(Math.abs((cj + 1) * cs - t - pz)); if (edge(1, ci, cj - 1)) walls.push(Math.abs(pz - (cj * cs + t)));
   let k = 1;
-  for (const d of walls) { if (d > 0.02) { k *= 0.72 + 0.28 * smooth(d / 1.1); near = Math.min(near, d); } } // a wall the vertex isn't on
+  for (const d of walls) { if (d > 0.02) { k *= .62 + .38 * smooth(d / 1.02); near = Math.min(near, d); } } // a wall the vertex isn't on
   const toFloor = py - floorAt(px, pz), toCeil = L.wh - py;
-  if (Math.abs(ny) < 0.5) { k *= 0.78 + 0.22 * smooth(toFloor / 0.7); k *= 0.8 + 0.2 * smooth(toCeil / 0.6); } // walls: darker at the bottom and top edge
+  if (Math.abs(ny) < 0.5) { k *= 0.78 + 0.22 * smooth(toFloor / 0.7); k *= .64 + .36 * smooth(toCeil / .58); } // walls: darker at the bottom and top edge
   return k;
 }
 
@@ -813,8 +969,8 @@ let worldGroup = new THREE.Group(); scene.add(worldGroup);
 const BEAM = [{ rt: 0.45, rb: 1.5, h: 2.5, flat: 0.6, s: 0.07 }, { rt: 1.0, rb: 2.2, h: 3.4, flat: 0.32, s: 0.09 }, { rt: 0.09, rb: 0.9, h: 1.35, flat: 1, s: 0.1 }, { rt: 1.6, rb: 2.6, h: 7, flat: 0.55, s: 0.035 }, { rt: 0.5, rb: 1.5, h: 2.5, flat: 0.6, s: 0.05 }];
 let lightList = [], itemList = [], picked = new Set(), exitObj = null;
 function buildChunk(cx, cz) {
-  const cs = L.cs, wh = L.wh, t = LV === 2 ? 0.16 : 0.11, ts = LV === 1 ? 4 : LV === 2 ? 2 : LV === 3 ? 1.6 : 1.4;
-  const B = { roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
+  const cs = L.cs, wh = L.wh, t = LV === 2 ? 0.16 : 0.11, ts = LV === 1 ? 4 : LV === 2 ? 2 : LV === 3 ? 1.6 : LV === 4 ? 1.4 : 2.45;
+  const B = { outlet:new Builder(), louver:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
   const words = [];
   const grp = new THREE.Group(), lights = [], items = [];
   const i0 = cx * N, j0 = cz * N;
@@ -824,17 +980,17 @@ function buildChunk(cx, cz) {
     // floor with darker edges where walls meet it
     const wE = edge(0, i, j), wW = edge(0, i - 1, j), wN = edge(1, i, j), wS = edge(1, i, j - 1);
     const pit = pitCell(i, j);
-    const xs = [x0, x0 + 0.4, (x0+x1)/2, x1 - 0.4, x1], zs = [z0, z0 + 0.4, (z0+z1)/2, z1 - 0.4, z1];
+    const xs = [x0, x0 + 0.38, (x0+x1)/2, x1 - 0.38, x1], zs = [z0, z0 + 0.38, (z0+z1)/2, z1 - 0.38, z1];
     if (pit) { for (const v of [pit.x0, pit.x1]) if (!xs.includes(v)) xs.push(v); for (const v of [pit.z0, pit.z1]) if (!zs.includes(v)) zs.push(v); xs.sort((a, b) => a - b); zs.sort((a, b) => a - b); }
     const nx_ = xs.length - 1, nz_ = zs.length - 1;
     const onPit = (a, c) => pit && xs[a] >= pit.x0 && xs[a] <= pit.x1 && zs[c] >= pit.z0 && zs[c] <= pit.z1;
     const shade = (a, c) => { let s = 1; if (a === 0 && wW) s = 0.6; if (a === nx_ && wE) s = 0.6; if (c === 0 && wS) s = Math.min(s, 0.6); if (c === nz_ && wN) s = Math.min(s, 0.6); if (onPit(a, c)) s = Math.min(s, 0.45); return s; };
-    const fts = LV === 0 ? 2.2 : LV === 2 ? 1 : ts;
+    const fts = LV === 0 ? 1.6 : LV === 2 ? 1 : ts;
     for (let a = 0; a < nx_; a++) for (let c = 0; c < nz_; c++) {
       const xa = xs[a], xb = xs[a + 1], za = zs[c], zb = zs[c + 1];
       if (!(pit && xa >= pit.x0 && xb <= pit.x1 && za >= pit.z0 && zb <= pit.z1))
       B.floor.quad([xa, fy, zb], [xb, fy, zb], [xb, fy, za], [xa, fy, za], [0, 1, 0], [[xa / fts, zb / fts], [xb / fts, zb / fts], [xb / fts, za / fts], [xa / fts, za / fts]], [shade(a, c + 1), shade(a + 1, c + 1), shade(a + 1, c), shade(a, c)], [x0 + cs / 2, z0 + cs / 2]);
-      const cts = LV === 0 ? 1.2 : ts;
+      const cts = LV === 0 ? 2.4 : ts;
       if (LV !== 4 || house(i, j)) B.ceil.quad([xa, wh, za], [xb, wh, za], [xb, wh, zb], [xa, wh, zb], [0, -1, 0], [[xa / cts, za / cts], [xb / cts, za / cts], [xb / cts, zb / cts], [xa / cts, zb / cts]], [shade(a, c) * 0.9 + 0.05, shade(a + 1, c) * 0.9 + 0.05, shade(a + 1, c + 1) * 0.9 + 0.05, shade(a, c + 1) * 0.9 + 0.05], [x0 + cs / 2, z0 + cs / 2]);
     }
     if (pool) {
@@ -874,6 +1030,11 @@ function buildChunk(cx, cz) {
       } else { wallBox(B.wall, x0 - t, z1 - t, x1 + t, z1 + t, 0, wh, ts); if (LV <= 1) { trimBox(B.trim, x0 - t, z1 - t - 0.02, x1 + t, z1 - t, 0.12); trimBox(B.trim, x0 - t, z1 + t, x1 + t, z1 + t + 0.02, 0.12); } }
     }
     if (LV === 2) {
+      if(wE && chash(40,i,j)<.7)for(const offset of [.24,cs-.24]){
+        const x=x1-t-.12,y=wh-.25;
+        cylinder(B.pipe,x,y,z0+offset-.03,x,y,z0+offset+.03,.095,1.64);
+        cylinder(B.pipe,x,y,z0+offset+.034,x,y,z0+offset+.044,.099,.28);
+      }
       if (wE && chash(40, i, j) < 0.7) cylinder(B.pipe, x1 - t - 0.12, wh - 0.25, z0, x1 - t - 0.12, wh - 0.25, z1, 0.08);
       if (wN && chash(41, i, j) < 0.7) cylinder(B.pipe, x0, wh - 0.35, z1 - t - 0.14, x1, wh - 0.35, z1 - t - 0.14, 0.11, 0.8);
       if (chash(42, i, j) < 0.15) cylinder(B.pipe, x0 + 0.3, 0, z0 + 0.3, x0 + 0.3, wh, z0 + 0.3, 0.07, 0.7);
@@ -895,20 +1056,18 @@ function buildChunk(cx, cz) {
     }
     const pr = pillar(i, j);
     if (LV === 4) town94(B, i, j, x0, z0, x1, z1, t, wh, pr);
-    else if (pr) { const mx = x0 + cs / 2, mz = z0 + cs / 2; wallBox(B.wall, mx - pr, mz - pr, mx + pr, mz + pr, fy, wh, ts); if (LV === 1) trimBox(B.trim, mx - pr - 0.01, mz - pr - 0.01, mx + pr + 0.01, mz + pr + 0.01, 0.9); }
-    // Flush metal HVAC registers and lamp bezels sit just beneath the suspended ceiling.
-    if (LV===0 && chash(120,i,j)<.22) {
-      const x=x0+.9,z=z0+.9;
-      const strip=(a,b,c,d,y,k)=> B.pipe.quad([a,y,c],[b,y,c],[b,y,d],[a,y,d],[0,-1,0],
-        [[0,0],[1,0],[1,1],[0,1]],[k,k,k,k]);
-      strip(x-.3,x+.3,z-.3,z+.3,wh-.009,1.5);
-      strip(x-.27,x+.27,z-.27,z+.27,wh-.012,.04);
-      for(let l=0;l<11;l++)strip(x-.25,x+.25,z-.25+l*.047,z-.233+l*.047,wh-.019,.9);
+    else if (pr) { const mx = x0 + cs / 2, mz = z0 + cs / 2; wallBox(B.wall, mx - pr, mz - pr, mx + pr, mz + pr, fy, wh, ts);
+      if (LV === 0)trimBox(B.trim,mx-pr-.019,mz-pr-.019,mx+pr+.019,mz+pr+.019,.12);
+      if (LV === 1) trimBox(B.trim, mx - pr - 0.01, mz - pr - 0.01, mx + pr + 0.01, mz + pr + 0.01, 0.9); }
+    if(LV===0)ceilingDetails(B,i,j,x0,z0,wh);
+    if(LV!==3 && LV!==4) {
+      if(wE)utilityWall(B,0,i,j,cs,t,wh);
+      if(wN)utilityWall(B,1,i,j,cs,t,wh);
     }
     // ceiling lights
     const li = lightIn(i, j);
     if (li) {
-      const mx = x0 + cs / 2, mz = z0 + cs / 2, hw = LV === 1 ? 1.1 : LV === 2 ? 0.12 : 0.6, hd = LV === 1 ? 0.12 : LV === 2 ? 0.12 : 0.3, ly = LV === 1 ? wh - 0.45 : wh - 0.015;
+      const mx = x0 + cs / 2, mz = z0 + cs / 2 + (LV===0 ? .3:0), hw = LV === 1 ? 1.1 : LV === 2 ? 0.12 : 0.6, hd = LV === 1 ? 0.12 : LV === 2 ? 0.12 : 0.3, ly = LV === 1 ? wh - 0.45 : wh - 0.015;
       if(LV===0) {
         const a=hw+.035,b=hd+.035,y=ly+.005;
         B.pipe.quad([mx-a,y,mz-b],[mx+a,y,mz-b],[mx+a,y,mz+b],[mx-a,y,mz+b],[0,-1,0],
@@ -988,11 +1147,12 @@ function buildChunk(cx, cz) {
     if (ni >= i0 && ni < i0 + N && nj >= j0 && nj < j0 + N && !save.notes.includes(n) && !picked.has('note' + n)) items.push(makeItem('note', (ni + 0.5) * cs, floorAt((ni + 0.5) * cs, (nj + 0.5) * cs), (nj + 0.5) * cs, 'note' + n, n));
   });
   const baker = makeBaker(i0, j0);
-  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint']) if (B[k].p.length) B[k].bake(baker);
+  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak']) if (B[k].p.length) B[k].bake(baker);
   const add = (b, m, cast) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = !!cast; mesh.userData.floorLike = !cast; mesh.userData.staticRoom = true; grp.add(mesh); return mesh; } return null; };
   add(B.wall, MAT[L.wall], true); add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]);
   add(B.trim, MAT.trim, true);
   add(B.roof, MAT.roof, true); add(B.bark, MAT.bark, true); add(B.leaf, MAT.leaf, true); add(B.paint, MAT.paint, true); add(B.win, MAT.win); add(B.glow, MAT.glow);
+  for(const k of ['outlet','louver','cabinet','leak'])add(B[k],MAT[k],k==='cabinet');
   add(B.pipe, MAT.pipe, true); add(B.arrow, MAT.arrow); add(B.water, MAT.water); add(B.deep, MAT.deep);
   const lightMesh = add(B.light, MAT.light);
   for (const w of words) grp.add(w);
@@ -1007,7 +1167,13 @@ function buildChunk(cx, cz) {
       bm.uniforms.level.value = l.level; bm.uniforms.fogDist.value = Math.min(45, 1.6 / L.fogD); l.beam = beam; grp.add(beam);
     }
   }
-  return { grp, lights, items };
+  // Two slices of indirect irradiance per cell, rebuilt with each generated chunk.
+  const probes=new Float32Array(N*N*6);
+  for(let z=0;z<N;z++)for(let x=0;x<N;x++)for(let h=0;h<2;h++){
+    const px=(i0+x+.5)*cs,pz=(j0+z+.5)*cs;
+    probes.set(baker(px,h?1.86:.59,pz,0,h?-.45:.68,0),((z*N+x)*2+h)*3);
+  }
+  return { grp, lights, items,probes };
 }
 function disposeChunk(c) {
   worldGroup.remove(c.grp);
@@ -1723,7 +1889,10 @@ const MB = { hip: ['Bone', 'Bone.001', 'Bone.002', 'Bone.003'], head: 'Bone.006'
 const bk = (n) => n.replace(/[^A-Za-z0-9_]/g, ''); // the glTF loader drops the dots from bone names
 function buildMonstr(kind = 'tall') {
   const g = new THREE.Group(); g.name = kind;
-  const src = cloneSkinned(monstrGeo), mat = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
+  const src = cloneSkinned(monstrGeo), mat = new THREE.MeshPhysicalMaterial({
+    color:0x110f12,roughness:.65,metalness:0,sheen:.21,sheenColor:new THREE.Color(0x433c41),
+    normalMap:TX.metalN,normalScale:new THREE.Vector2(.14,.14),side:THREE.DoubleSide
+  });
   const bones = {}; let skinned = null;
   src.traverse((o) => { if (o.isMesh) { o.material = mat; o.frustumCulled = false; if (o.isSkinnedMesh) skinned = o; } if (o.isBone) bones[bk(o.name)] = o; });
   src.updateMatrixWorld(true);
@@ -1967,10 +2136,10 @@ function updateFlashModel(dt, moving, third, mon) {
     const dyaw = wrapPi(p.yaw - FV.lastYaw), dpitch = p.pitch - FV.lastPitch; FV.lastYaw = p.yaw; FV.lastPitch = p.pitch;
     FV.lag.x = lerp(FV.lag.x, clamp(dyaw / Math.max(dt, 1e-3) * 0.012, -0.08, 0.08), 1 - Math.exp(-10 * dt));
     FV.lag.y = lerp(FV.lag.y, clamp(dpitch / Math.max(dt, 1e-3) * 0.012, -0.06, 0.06), 1 - Math.exp(-10 * dt));
-    const k = Math.min(1, moving / 3.5), bobX = Math.cos(p.bobT) * 0.012 * k, bobY = -Math.abs(Math.sin(p.bobT)) * 0.01 * k;
+    const k = save.bob?Math.min(1, moving / 3.5):0, bobX = Math.cos(p.bobT) * 0.012 * k, bobY = -Math.abs(Math.sin(p.bobT)) * 0.01 * k;
     const near = !losFast(p.x, p.z, p.x - Math.sin(p.yaw) * 0.55, p.z - Math.cos(p.yaw) * 0.55) ? 1 : 0;
     FV.pull = lerp(FV.pull || 0, near, 1 - Math.exp(-10 * dt));
-    const idle = Math.sin(levelTime * 1.4) * 0.003;
+    const idle = save.bob?Math.sin(levelTime*1.8)*.003:0;
     const ox = bobX + FV.lag.x * 0.4, oy = bobY + idle - (1 - FV.raise) * 0.07 - FV.lag.y * 0.3, oz = FV.kick * 0.025 + FV.pull * 0.12;
     const rx = -(1 - FV.raise) * 0.35 + FV.lag.y * 1.2 + FV.kick * 0.12 + FV.pull * 0.35, ry = FV.lag.x * 1.5, rz = -FV.lag.x * 0.8;
     if (armVM) {
@@ -1991,13 +2160,17 @@ function updateFlashModel(dt, moving, third, mon) {
   FV.lens.set(0, 0, -FL_LEN / 2 - 0.01).applyEuler(flashVM.rotation).add(flashVM.position);
   flashlight.position.copy(FV.lens);
   if (third) flashlight.target.position.set(FV.lens.x * 0.2, FV.lens.y * 0.2, -6);
-  else flashlight.target.position.copy(FV.aim.set(0, 0, -4).applyEuler(flashVM.rotation).add(FV.lens));
+  else flashlight.target.position.copy(FV.aim.set(-.055,-.02,-4).applyEuler(flashVM.rotation).add(FV.lens));
 }
 const lightPool = [];
 for (let k = 0; k < 10; k++) { const pl = new THREE.PointLight(0xfff1c8, 0, 10, 1.6); pl.shadow.mapSize.set(512, 512); pl.shadow.bias = -0.002; pl.shadow.normalBias = 0.04; pl.shadow.camera.near = 0.05; scene.add(pl); lightPool.push(pl); }
 let hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 0.5), ambient = new THREE.AmbientLight(0xffffff, 0.1);
 scene.add(hemi, ambient);
-function nearestLight(x, z) { let best = 1e9; for (const l of lightList) { if (l.off) continue; const d = Math.hypot(l.x - x, l.z - z); if (d < best) best = d; } return best; }
+function nearestLight(x,z){
+  let best=1e18;
+  for(const l of lightList)if(!l.off)best=Math.min(best,(l.x-x)**2+(l.z-z)**2);
+  return Math.sqrt(best);
+}
 const keys = new Set();
 let locked = false, mouseDX = 0, mouseDY = 0;
 function collide(px, pz, r, crawl = false) {
@@ -2082,23 +2255,32 @@ function updatePlayer(dt) {
   if (!DEV.on) {
     if (keys.has('Space') && !p.jumping && !mon && !p.crouch && !inWater && (p.jumpCd || 0) <= 0) { p.jumping = true; p.jv = 3.1; p.jumpT = 0; p.stamina = Math.max(0, p.stamina - 8); }
     p.jumpCd = Math.max(0, (p.jumpCd || 0) - dt);
-    if (p.jumping) { p.jumpT += dt; p.jv -= 11 * dt; p.jy = (p.jy || 0) + p.jv * dt; if (p.jy <= 0) { p.jy = 0; p.jumping = false; p.jumpCd = 0.25; sfxStep(L.surface, true, false); p.noise = Math.max(p.noise, 12); } }
+    if (p.jumping) { p.jumpT += dt; p.jv -= 11 * dt; p.jy = (p.jy || 0) + p.jv * dt; if (p.jy <= 0) { p.jy = 0; p.jumping = false; p.jumpCd = 0.25; p.heel=.066; sfxStep(L.surface, true, false); p.noise = Math.max(p.noise, 12); } }
   } else p.jy = 0;
-  p.h = lerp(p.h, mon ? 2.3 : p.crouch ? 0.75 : Math.min(1.58, L.wh - 0.30), 1 - Math.exp(-10 * dt));
+  const standing=LV===2 ? .95:1.57;
+  p.h=lerp(p.h,mon?2.3:p.crouch?standing*.613:standing,1-Math.exp(-10*dt));
   // head bob and footsteps
-  p.bobT += moving * dt * (wantSprint ? 2.6 : 2.2);
+  p.bobT += moving * dt * (wantSprint ? 2.7 : 3.45);
   p.stepT += moving * dt;
-  if (!DEV.on && p.stepT > (wantSprint ? 0.62 : 0.5)) { p.stepT = 0; sfxStep(inWater ? 'water' : L.surface, wantSprint, p.crouch); if (inWater && LV === 3) { const fx = -Math.sin(p.yaw) * 0.35, fz = -Math.cos(p.yaw) * 0.35; water.splash(p.x + fx, -0.15, p.z + fz, wantSprint ? 60 : 30, wantSprint ? 2.4 : 1.7); water.ripple(p.x + fx, p.z + fz, wantSprint ? 0.07 : 0.045, 0.6); } }
-  const bob = save.bob && !DEV.on ? Math.sin(p.bobT * 2) * 0.02 * Math.min(1, moving / 3) : 0, sway = save.bob && !DEV.on ? Math.cos(p.bobT) * 0.02 * Math.min(1, moving / 3) : 0;
-  camera.position.set(p.x + rx * sway, Math.min(L.wh - 0.12, p.y + (p.jy || 0) + p.h + bob), p.z + rz * sway);
-  camera.rotation.set(p.pitch, p.yaw, sway * 0.4, 'YXZ');
+  if (!DEV.on && p.stepT > (wantSprint ? 1.16 : .91)) { p.stepT = 0; sfxStep(inWater ? 'water' : L.surface, wantSprint, p.crouch); if (inWater && LV === 3) { const fx = -Math.sin(p.yaw) * 0.35, fz = -Math.cos(p.yaw) * 0.35; water.splash(p.x + fx, -0.15, p.z + fz, wantSprint ? 60 : 30, wantSprint ? 2.4 : 1.7); water.ripple(p.x + fx, p.z + fz, wantSprint ? 0.07 : 0.045, 0.6); } }
+  const gait=clamp(moving/3.1,0,1), bobOn=save.bob&&!DEV.on,phase=p.bobT;
+  p.heel=(p.heel||0)*Math.exp(-10*dt);
+  const breath=Math.sin(levelTime*1.8)*.0033+Math.sin(levelTime*3.6)*.0008;
+  const stepY=.022*Math.sin(phase*2-.42)+.005*Math.cos(phase*4);
+  const bob=bobOn?stepY*gait+breath-p.heel:0;
+  const sway=bobOn?Math.sin(phase)*gait*.022:0;
+  p.roll=lerp(p.roll||0,bobOn?clamp(-(p.vx*rx+p.vz*rz)*.006,-.018,.018)+sway*.3:0,1-Math.exp(-6*dt));
+  const nod=bobOn?Math.cos(phase*2)*gait*.0028+breath*.55-p.heel*.19:0;
+  const eyeY=Math.min(mon?L.wh-.12:L.wh-(L.overhead||0)-.08,p.y+(p.jy||0)+p.h+bob);
+  camera.position.set(p.x+rx*sway,DEV.on?p.y+p.h:eyeY,p.z+rz*sway);
+  camera.rotation.set(p.pitch+nod,p.yaw,p.roll,'YXZ');
   if (window.__camHold) { const h = window.__camHold; camera.position.set(h.x, h.y, h.z); camera.rotation.set(h.pitch, h.yaw, 0, 'YXZ'); }
   // third person: pull the camera back over the right shoulder, stopping short of walls and the ceiling
   const third = save.third && !mon && !p.dead && !window.__camHold && state === 'play';
   if (third) {
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rxs = Math.cos(p.yaw), rzs = -Math.sin(p.yaw), cp = Math.cos(p.pitch);
-    const hx = p.x + rxs * 0.22, hz = p.z + rzs * 0.22, hy = p.y + (p.jy || 0) + p.h + 0.08;
-    let dist = 1.45;
+    const hx = p.x + rxs * 0.34, hz = p.z + rzs * 0.34, hy = p.y + (p.jy || 0) + p.h + 0.08;
+    let dist = LV===2?1.45:2.23;
     for (let k = 0; k < 12 && dist > 0.2; k++) { const tx = hx - fx * cp * (dist + 0.15), tz = hz - fz * cp * (dist + 0.15); if (losFast(p.x, p.z, tx, tz)) break; dist *= 0.82; }
     camera.position.set(hx - fx * cp * dist, Math.min(L.wh - 0.12, hy - Math.sin(p.pitch) * dist), hz - fz * cp * dist);
   }
@@ -2107,22 +2289,23 @@ function updatePlayer(dt) {
     myBody.visible = !mon && !p.dead && !window.__camHold && third; // first person: no body
     if (myBody.visible) {
       setBodyMode(myBody, third ? 'third' : 'first');
-      const back = third ? 0 : 0.11; // in first person, stand a little behind your eyes so looking down shows your chest and feet
+      myBody.scale.setScalar(standing/.95);
+      const back = third ? 0 : 0.175; // in first person, stand a little behind your eyes so looking down shows your chest and feet
       myBody.position.set(p.x + Math.sin(p.yaw) * back, p.y + (p.jy || 0), p.z + Math.cos(p.yaw) * back);
       myBody.rotation.y = p.yaw + BODY_YAW;
       myBody.userData.walk = (myBody.userData.walk || 0) + moving * dt * 2.1;
       myBody.userData.amp = lerp(myBody.userData.amp || 0, Math.min(1, moving / 5.2), 1 - Math.exp(-8 * dt));
-      poseHazmat(myBody, { phase: myBody.userData.walk, amp: myBody.userData.amp, crouch: smooth((Math.min(1.58, L.wh - 0.30) - p.h) / 0.55), light: p.light, pitch: p.pitch * 0.6, t: levelTime, dt, jumpT: p.jumping ? p.jumpT : -1 });
+      poseHazmat(myBody, { phase: myBody.userData.walk, amp: myBody.userData.amp, crouch: smooth((standing-p.h)/(standing*.387)), light: p.light, pitch: p.pitch * 0.6, t: levelTime, dt, jumpT: p.jumping ? p.jumpT : -1 });
     }
   }
   updateFlashModel(dt, moving, third, mon);
-  const targetFov = save.fov + (wantSprint && moving > 4 ? 6 : 0);
+  const targetFov = save.fov + (wantSprint && moving > 4 && save.bob ? 3.5 : 0);
   camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-6 * dt)); camera.updateProjectionMatrix();
   // flashlight battery
   if (mon) p.light = false;
   if (DEV.on) { p.battery = 100; p.mind = 100; }
   if (p.light && !DEV.on) { p.battery = Math.max(0, p.battery - 1.1 * dt); if (p.battery === 0) { p.light = false; sfxClick(); } }
-  flashlight.intensity = p.light ? 32 * (p.battery < 15 && !save.calm ? (Math.random() < 0.08 ? 0.2 : 0.8) : 1) : 0;
+  flashlight.intensity = p.light ? 55 * (p.battery < 15 && !save.calm ? (Math.random() < 0.08 ? 0.2 : 0.8) : 1) : 0;
   // the mind slowly wears down; darkness and the creature make it worse
   const dark = !p.light && nearestLight(p.x, p.z) > (LV === 1 ? 12 : LV === 2 ? 8 : 7.5);
   let drain = mon || DEV.on ? 0 : LV === 3 ? (giant.seen ? 2.6 : giant.near < 30 ? 1 : abyss(...cellOf(p.x, p.z)) ? 0.2 : -0.5) : 0.12 + (dark ? 0.55 : 0) + (creature.seen ? 3.5 : 0) + (creature.active && Math.hypot(creature.x - p.x, creature.z - p.z) < 12 ? 1.2 : 0);
@@ -2135,7 +2318,7 @@ function updatePlayer(dt) {
     if (it.taken) continue;
     const d = Math.hypot(it.x - p.x, it.z - p.z); if (d > best) continue;
     const to = new THREE.Vector3(it.x - camera.position.x, it.y + 0.1 - camera.position.y, it.z - camera.position.z).normalize();
-    if (to.dot(fwd) > 0.82 && losFast(p.x,p.z,it.x,it.z)) { best = d; interactTarget = it; }
+    if (to.dot(fwd) > (LV===2 ? .82:.71) && losFast(p.x,p.z,it.x,it.z)) { best = d; interactTarget = it; }
   }
   // reached the way out?
   if (exitObj && Math.hypot(exitObj.position.x - p.x, exitObj.position.z - p.z) < (LV === 1 ? 1.1 : 0.9) && state === 'play') nextLevel();
@@ -2151,17 +2334,20 @@ function interact() {
 }
 
 /* ================= audio ================= */
+let acoustics=null,footSide=1;
 let AC = null, master = null, noiseBuf = null, humNodes = null, droneNodes = null, exitTone = null;
 function ensureAudio() {
   if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
   try { AC = new AudioContext(); } catch { return; }
-  master = AC.createGain(); master.gain.value = save.volume; master.connect(AC.destination);
+  master = AC.createGain(); master.gain.value = save.volume; const limiter=AC.createDynamicsCompressor();
+  limiter.threshold.value=-9;limiter.ratio.value=5;limiter.attack.value=.004;limiter.release.value=.18;
+  master.connect(limiter).connect(AC.destination);acoustics=roomBus(AC,master);
   noiseBuf = AC.createBuffer(1, AC.sampleRate * 3, AC.sampleRate); const d = noiseBuf.getChannelData(0);
   let b = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b = (b + 0.02 * w) / 1.02; d[i] = w * 0.5 + b * 3; }
   // fluorescent hum: mains hum plus a buzzing ballast
   const hg = AC.createGain(); hg.gain.value = 0; hg.connect(master);
   const oscs = [120, 240, 360, 600].map((f, k) => { const o = AC.createOscillator(); o.type = k === 3 ? 'sawtooth' : 'sine'; o.frequency.value = f; const g = AC.createGain(); g.gain.value = [0.5, 0.25, 0.12, 0.03][k]; o.connect(g).connect(hg); o.start(); return o; });
-  const lfo = AC.createOscillator(); lfo.frequency.value = 0.13; const lg = AC.createGain(); lg.gain.value = 0.15; lfo.connect(lg).connect(hg.gain); lfo.start();
+  const lfo = AC.createOscillator(); lfo.frequency.value = 0.13; const lg = AC.createGain(); lg.gain.value = 0.006; lfo.connect(lg).connect(hg.gain); lfo.start();
   // room tone
   const rt = AC.createBufferSource(); rt.buffer = noiseBuf; rt.loop = true; const rf = AC.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 400; const rg = AC.createGain(); rg.gain.value = 0; rt.connect(rf).connect(rg).connect(master); rt.start();
   humNodes = { hg, rg, oscs, rf };
@@ -2179,18 +2365,29 @@ function burstNoise(dur, freq, vol, type = 'lowpass', q = 0.7, panV = 0) {
   const s = AC.createBufferSource(); s.buffer = noiseBuf; const f = AC.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
   const g = AC.createGain(), t = AC.currentTime, p = AC.createStereoPanner(); p.pan.value = clamp(panV, -1, 1);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-  s.connect(f).connect(g).connect(p).connect(master); s.start(t, Math.random() * 2); s.stop(t + dur + 0.05);
+  s.connect(f).connect(g).connect(p).connect(master);p.connect(acoustics.send); s.start(t, Math.random() * 2); s.stop(t + dur + 0.05);
 }
 function tone(freq, dur, type, vol, to, panV = 0) {
   if (!AC) return;
   const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime, p = AC.createStereoPanner(); p.pan.value = panV;
   o.type = type; o.frequency.setValueAtTime(freq, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); o.connect(g).connect(p).connect(master); o.start(t); o.stop(t + dur + 0.05);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); o.connect(g).connect(p).connect(master);p.connect(acoustics.send); o.start(t); o.stop(t + dur + 0.05);
 }
 function sfxStep(surface, run, crouch) {
-  const v = (run ? 1 : crouch ? 0.35 : 0.65);
-  if (surface === 'grass') { burstNoise(0.11, 900, 0.2 * v, 'bandpass', 0.8); burstNoise(0.07, 3200, 0.03 * v, 'bandpass', 2); }
-  else if (surface === 'carpet') { burstNoise(0.09, 350, 0.25 * v); burstNoise(0.12, 1800, 0.03 * v, 'bandpass', 2); }
+  const v=(run?1:crouch ? .35:.68)*(.89+Math.random()*.22);
+  const pan=(footSide*=-1)*.14,hz=95+Math.random()*17;
+  tone(hz,.145,'sine',.052*v,44,pan);
+  const room=LV;
+  setTimeout(()=>{
+    if(room!==LV||state!=='play')return;
+    burstNoise(run ? .095:.15,1200+Math.random()*1150,.025*v,'bandpass',.75,pan);
+    burstNoise(.082,350+Math.random()*90,.082*v,'lowpass',.82,pan);
+  },run?52:79);
+  if(surface==='grass'){ burstNoise(0.11, 900, 0.2 * v, 'bandpass', 0.8, pan); burstNoise(0.07, 3200, 0.03 * v, 'bandpass', 2, pan); }
+  else if(surface==='carpet'){
+    burstNoise(.145,260+Math.random()*85,.19*v,'lowpass',.8,pan);
+    burstNoise(.135,1750,.027*v,'bandpass',1.41,pan);
+  }
   else if (surface === 'concrete') { burstNoise(0.07, 1400, 0.3 * v, 'bandpass', 1.2); tone(160, 0.05, 'sine', 0.05 * v, 90); }
   else if (surface === 'metal') { burstNoise(0.06, 2200, 0.22 * v, 'bandpass', 3); tone(420 + Math.random() * 80, 0.18, 'triangle', 0.04 * v, 300); }
   else if (surface === 'water') { burstNoise(0.25, 900, 0.3 * v, 'bandpass', 0.8); burstNoise(0.35, 2600, 0.08 * v, 'highpass'); }
@@ -2238,6 +2435,11 @@ function updateAudio(dt) {
   if (!exitObj) exitTone.eg.gain.setTargetAtTime(0,t,.18);
   if (exitObj) { const ed = Math.hypot(exitObj.position.x - player.x, exitObj.position.z - player.z); exitTone.eg.gain.setTargetAtTime(state === 'play' ? clamp(1 - ed / 40, 0, 1) * 0.02 : 0, t, 0.5); exitTone.ep.pan.setTargetAtTime(clamp(-Math.sin(Math.atan2(exitObj.position.z - player.z, exitObj.position.x - player.x) + player.yaw + Math.PI / 2), -1, 1), t, 0.3); }
   if (state !== 'play') return;
+  if(player.stamina<62 && t>(player.breatheAt||0)){
+    const wind=1-player.stamina/100;
+    burstNoise(.83,660,.028*wind,'bandpass',.62,.06);
+    player.breatheAt=t+1.18+(1-wind)*1.45;
+  }
   // heartbeat when frightened
   const fear = Math.max(clamp(1 - cd / 18, 0, 1), clamp((40 - player.mind) / 40, 0, 1));
   heartT -= dt;
@@ -2424,11 +2626,22 @@ let seatTheSitter = false;
 let creatureMesh = null, tallMesh = null, hoodMesh = null, sitterMesh = null, spiderMesh = null;
 function toast(t, dur = 2.2) { toastMsg = { t, until: performance.now() + dur * 1000 }; }
 function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = null) {
-  water.reset(); wet.was = false;
-  LV = n; L = LEVELS[n]; seed = netSeed || Math.floor(Math.random() * 1e6) + 1;
+  canReuse=false;water.reset(); wet.was = false;
+  LV = n; L = LEVELS[n];
+  if(!software&&save.quality>0){
+    const next=LEVELS[n+1];
+    const queue=next?[...new Set([next.wall,next.floor,next.ceil].flatMap(k=>[MAT[k]?.map,MAT[k]?.normalMap,MAT[k]?.aoMap]))].filter(Boolean):[];
+    const defer=window.requestIdleCallback?.bind(window)||((fn)=>setTimeout(fn,120));
+    function preload(){
+      if(n!==LV||!queue.length||save.quality===0)return;
+      renderer.initTexture(queue.shift());if(queue.length)defer(preload)
+    }
+    if(queue.length)defer(preload);
+  }
   HOLE_W = L.outdoor ? 1.3 : 0.95; HOLE_H = L.outdoor ? 2.25 : 1.0; LAMP_U.bakeK.value = 1; motionTick = true;
   if (L.outdoor && !OUT.group) buildOutdoors();
   if (L.outdoor && !GRASS.mesh && !software) buildGrass();
+  acoustics?.set(n); seed = netSeed || Math.floor(Math.random() * 1e6) + 1;
   for (const c of chunks.values()) disposeChunk(c);
   chunks.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear();
   if (netExit) exitCell = { i: netExit[0], j: netExit[1] };
@@ -2439,23 +2652,31 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2] * 0.05; ambient.intensity = 0.01; ambient.color.set(L.light);
   for (const pl of lightPool) { pl.color.set(L.light); pl.distance = L.lightD * 0.6; }
   MAT.trim.color.set(L.trim);
-  MAT.light.color.setRGB(LV === 2 ? 2.1 : 2.1, LV === 2 ? 0.95 : 2.0, LV === 2 ? 0.4 : 1.75); // level 2's bulbs hang right over your head, so they glow less
-  bloom.strength = LV === 3 ? 0.25 : LV === 2 ? 0.55 : 0.5; bloom.radius = 0.6; bloom.threshold = 0.85;
+  MAT.light.color.setRGB(LV===2?3.8:3.4,LV===2?1.63:3.32,LV===2 ? .69:2.9); // level 2's bulbs hang right over your head, so they glow less
+  bloom.strength = LV===3 ? .18:LV===2 ? .39:.32; bloom.radius=.52; bloom.threshold=1.04;
   setGrade(grade, LV);
   suitAmbient.set(L.hemi[0]).lerp(_sa.set(L.light), 0.5); if (myBody) setSuitAmbient(myBody, suitAmbient, SUIT_AMB[LV]); if (armVM) setSuitAmbient(armVM, suitAmbient, SUIT_AMB[LV]);
   renderer.toneMappingExposure = LV === 3 ? 0.72 : LV === 0 || L.outdoor ? 1.0 : 1.15; // the Poolrooms' white tile washed everything out
   Object.assign(player, { x: L.cs / 2, z: L.cs / 2, y: 0, vx: 0, vz: 0, yaw: Math.random() * 6.28, pitch: 0, stamina: 100, mind: keepInventory ? Math.max(player.mind, 70) : 100, light: false, dead: false });
   if (LV === 3) player.mind = Math.max(player.mind, 80);
-  Object.assign(player,{jumping:false,jy:0,jumpCd:0,h:.95,crouch:false,fall:null}); pitFade = 0;
+  Object.assign(player,{jumping:false,jy:0,jumpCd:0,h:LV===2 ? .95:1.57,crouch:false,fall:null}); pitFade = 0;
   if(cp && !cp.retry) {
     for (const k of ['x','z','yaw','pitch','battery','mind','stamina']) if(Number.isFinite(cp[k]))player[k]=cp[k];
     player.y=floorAt(player.x,player.z);player.light=!!cp.light && player.battery>0;
   } else if(!online() && LV!==3) {
     // Wake up facing a way forward instead of the nearest wall.
     const choices=[[0,-1],[1,0],[0,1],[-1,0]].filter(([x,z])=>open(0,0,x,z));
-    choices.sort(([x,z],[u,v])=>exitSteps(x,z)-exitSteps(u,v));
-    if(choices.length)player.yaw=Math.atan2(-choices[0][0],-choices[0][1])+.18;
+    // Among routes to the exit, choose one with room for the first stride.
+    function view([x,z]){
+      let depth=1;
+      while(depth<5 && !pillar(x*depth,z*depth) && open(x*depth,z*depth,x,z))depth++;
+      const d=exitSteps(x,z);
+      return depth+(d>=0 && d<exitSteps(0,0)?6:0);
+    }
+    choices.sort((a,b)=>view(b)-view(a));
+    if(choices.length)player.yaw=Math.atan2(-choices[0][0],-choices[0][1])+.136;
   }
+  FV.lastYaw=player.yaw;FV.lastPitch=player.pitch;FV.lag.set(0,0);player.roll=player.heel=0;
   if (hallMesh) hallMesh.visible=false;
   interactTarget=null;toastMsg=null; keys.clear();mouseDX=mouseDY=0;
   distantT=6+Math.random()*5;
@@ -2741,17 +2962,53 @@ function drawHUD() {
 
 /* ================= main loop ================= */
 let fps=0,framesCount=0,frameMark=0,lastTapeFrame=-1, last = performance.now(), hallT = 3, hallMesh = null;
+const probeMix=new THREE.Color(),ambientAtPlayer=new THREE.Color(.24,.21,.18);
+function sampleLightField(x,y,z){
+  const u=x/L.cs-.5,v=z/L.cs-.5,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,h=clamp((y-.59)/1.27,0,1);
+  let r=0,g=0,bl=0;
+  for(let n=0;n<4;n++){
+    const ix=i+(n&1),iz=j+(n>>1),cx=Math.floor(ix/N),cz=Math.floor(iz/N);
+    const values=chunks.get(cx+','+cz)?.probes;
+    if(!values)continue;
+    const addr=((iz-cz*N)*N+ix-cx*N)*6,w=(n&1?a:1-a)*(n>1?b:1-b);
+    r+=w*lerp(values[addr],values[addr+3],h);
+    g+=w*lerp(values[addr+1],values[addr+4],h);
+    bl+=w*lerp(values[addr+2],values[addr+5],h);
+  }
+  probeMix.setRGB(.045+r,.044+g,.052+bl);
+  ambientAtPlayer.lerp(probeMix,.24);
+  const scale=ArcQuality.lighting?clamp(.42+ambientAtPlayer.g,.42,1.18):1;
+  if(!software){
+    const hue=ArcQuality.lighting?probeMix.copy(suitAmbient).lerp(ambientAtPlayer,.42):suitAmbient;
+    if(myBody)setSuitAmbient(myBody,hue,SUIT_AMB[LV]*scale);
+    if(armVM)setSuitAmbient(armVM,hue,SUIT_AMB[LV]*scale);
+  }
+  renderer.roomAmbient=scale;
+}
 function lightsUpdate(t) {
+  sampleLightField(player.x,1.34,player.z);
   // move the pool of real lights to the nearest working fixtures and run the flicker
-  const near = software ? [] : lightList.filter((l) => !l.off && Math.hypot(l.x - player.x, l.z - player.z) < 26).map((l) => [Math.hypot(l.x - player.x, l.z - player.z), l]).filter((e) => losFast(player.x, player.z, e[1].x, e[1].z)).sort((a, b) => a[0] - b[0]).slice(0, lightPool.length);
+  const near=[];
+  if(!software){
+    const nearby=[];
+    for(const l of lightList){
+      const d2=(l.x-player.x)**2+(l.z-player.z)**2;
+      if(!l.off&&d2<676)nearby.push([d2,l]);
+    }
+    nearby.sort((a,b)=>a[0]-b[0]);
+    for(const e of nearby){
+      if(losFast(player.x,player.z,e[1].x,e[1].z))near.push(e);
+      if(near.length===lightPool.length)break;
+    }
+  }
   const cd = creature.active ? creature : null;
   const touched = new Set();
   for (const l of lightList) {
     let lv = l.off ? 0.05 : 1;
-    const nearC = cd && Math.hypot(cd.x - l.x, cd.z - l.z) < 14;
+    const nearC = cd && (cd.x-l.x)**2+(cd.z-l.z)**2<196;
     if (!l.off && !save.calm && (l.flicker || nearC)) { const s = Math.sin(t * 23 + l.phase) + Math.sin(t * 7.1 + l.phase * 2); lv = s > (nearC ? 0.2 : 1.3) ? 0.08 : 1; if (nearC && Math.random() < 0.02) lv = 0; }
     if (Math.abs(lv - l.level) > 0.01 && l.mesh) { const col = l.mesh.geometry.attributes.color; for (let k = l.start / 3; k < l.start / 3 + l.count; k++) col.setXYZ(k, lv, lv, lv); touched.add(col); l.level = lv; }
-    if (l.beam) {l.beam.visible=save.quality>0;l.beam.material.uniforms.level.value = lv * lv;}
+    if (l.beam) {l.beam.visible=ArcQuality.volumetrics&&lv>.1&&(l.x-camera.position.x)**2+(l.z-camera.position.z)**2<(save.quality>1?1056:540);l.beam.material.uniforms.level.value = lv * lv;}
   }
   for (const c of touched) c.needsUpdate = true;
   lightPool.forEach((pl, k) => {
@@ -2762,10 +3019,11 @@ function lightsUpdate(t) {
     if (U) { if (Math.hypot(U.value.x - l.x, U.value.z - l.z) > 0.1) { U.value.set(l.x, l.y, l.z, 0); } U.value.w = sh ? Math.min(1, U.value.w + 0.05) * l.level : 0; }
     // a shadow-casting lamp takes over most of the light around it from the baked light, so its shadows are strong
     pl.intensity = L.lightI * 0.35 * l.level * (sh ? 1 + 4.2 * (U ? U.value.w : 0) : 1);
-    if (sh) pl.distance = L.lightD * 0.75;
+    pl.distance=L.lightD*(sh ? .75:.60);
   });
 }
 function frame(now) {
+  $('arc-visual').hidden=state==='play';if(state==='play')ArcQuality.tick(now);
   requestAnimationFrame(frame);
   const dt = Math.min(software ? .095 : .05, (now - last) / 1000); last = now;
   if(save.fps && state==='play'){
@@ -2832,9 +3090,16 @@ function frame(now) {
   // screen effects
   const fear = creature.active ? clamp(1 - Math.hypot(creature.x - player.x, creature.z - player.z) / 20, 0, 1) : 0;
   const frayed = clamp((50 - player.mind) / 50, 0, 1);
+  // Exposure follows the brightest visible pools, adapting more slowly when the lights go out.
+  const nl=nearestLight(player.x,player.z);
+  if (!L.outdoor) { // Level 94 sets its own exposure as the day turns to night (updateOutdoors)
+    const baseEV=[1.01,1.25,1.24,.76][LV];
+    const targetEV=baseEV*(1+smooth((nl-2.25)/6.4)*.38)*(player.light ? .885:1);
+    renderer.toneMappingExposure=lerp(renderer.toneMappingExposure,targetEV,1-Math.exp(-dt*(targetEV>renderer.toneMappingExposure?1.05:3.7)));
+  }
   film.uniforms.time.value = t;
-  film.uniforms.grain.value = (LV === 4 ? 0.02 : 0) + (save.quality >= 3 && !save.camcorder ? 0.008 : 0.018) + frayed * 0.05 + fear * 0.04 + (save.camcorder ? 0.03 : 0);
-  film.uniforms.ab.value = (save.quality >= 3 && !save.camcorder ? 0.0005 : 0.0015) + frayed * 0.006 + fear * 0.004;
+  film.uniforms.grain.value = (LV === 4 ? 0.02 : 0) + 0.018 + frayed * 0.05 + fear * 0.04 + (save.camcorder ? 0.03 : 0);
+  film.uniforms.ab.value = 0.00095 + frayed * 0.006 + fear * 0.004;
   film.uniforms.warp.value = frayed * 0.8 + (creature.seen ? 0.6 : 0);
   film.uniforms.vhs.value = save.camcorder ? 1 : 0;
   film.uniforms.vig.value = 0.5 + frayed * 0.35;
@@ -2848,8 +3113,19 @@ function frame(now) {
   fade = Math.max(fade, pitFade);
   film.uniforms.fade.value = fade; film.uniforms.stat.value = stat;
   if (shadowsOn && (shadowSweepT -= dt) <= 0) { shadowSweepT = 1.5; shadowSweep(); }
-  if(software)renderer.draw(scene,camera,player,save,LV,fade,stat,t,MAT);
-  else {updateDust(t);composer.render(dt);}
+  if(software)renderer.draw(scene,camera,player,save,LV,fade,stat,t,MAT,flashlight,myBody,renderer.roomAmbient);
+  else {
+    updateDust(t);
+    camera.updateMatrixWorld();wetMirror(LV,ArcQuality.reflections?Math.max(1,save.quality):0,t,[flashVM,armVM,dust.points]);
+    const jitter=save.quality===4&&aoPass.enabled&&!save.calm;
+    if(jitter){
+     let n=temporalFrame++%8;
+     camera.projectionMatrix.elements[8]=([.5,.25,.75,.125,.625,.375,.875,.0625][n]-.5)*2/canvas.width;
+     camera.projectionMatrix.elements[9]=([.333,.667,.111,.444,.778,.222,.556,.889][n]-.5)*2/canvas.height;
+     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    }
+    composer.render(dt);if(jitter)camera.updateProjectionMatrix();
+  }
   drawHUD();
 }
 
@@ -2922,13 +3198,13 @@ function setupMenus(){
   for(const box of document.querySelectorAll('.optbox')){
     box.innerHTML=slider('Look sensitivity','sens',.3,3,.1)+slider('Field of view','fov',60,100,1)+
       slider('Brightness','brightness',.6,1.8,.05)+slider('Volume','volume',0,1,.05)+
-      '<label>Graphics<select data-k="quality"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option></select></label>'+
+      '<label>Graphics<select data-k="quality"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option><option value="4">Cinematic</option></select></label>'+
       (software?'<div class="dim">Using software rendering. Lower quality improves speed.</div>':'')+
       toggle('Camcorder filter','camcorder')+toggle('Head bob','bob')+toggle('Reduced flicker','calm')+toggle('Minimal HUD','minimal')+toggle('Show frame rate','fps');
     box.oninput=e=>{
       const k=e.target.dataset.k;if(!k)return;
       save[k]=e.target.type==='checkbox'?e.target.checked:+e.target.value;
-      if(k==='quality')applyQuality();
+      if(k==='quality')ArcQuality.preset(save.quality);
       if(k==='fov'){camera.fov=save.fov;camera.updateProjectionMatrix();}
       syncSettings();persist(false);
     };
@@ -2937,24 +3213,21 @@ function setupMenus(){
 }
 loadingStatus.textContent='Developing film…';
 await new Promise(resolve=>setTimeout(resolve,25));
-buildTextures();
-// Photographic surface layers, retained as canvases for the software renderer.
-await Promise.all(['wallpaper','carpet','ceiling','concrete'].map(async name => {
-  try {
-    const img = new Image(); img.src = './real-' + name + '.webp'; await img.decode();
-    const size = software ? 512 : 1024;
-    const c = cnv(size,size), ctx = c.getContext('2d');
-    ctx.drawImage(img,0,0,size,size);
-    if(name === 'ceiling') { ctx.fillStyle='rgba(42,38,30,.42)'; for(let i=0;i<size;i+=size/2){ctx.fillRect(i,0,2,size);ctx.fillRect(0,i,size,2);} }
-    TX[name] = tex(c); TX[name+'N'] = tex(normalMap(c,name==='carpet'?1.4:.75),false);
-    if(name==='concrete') { TX.floorConcrete=tex(c); TX.floorConcreteN=TX.concreteN; }
-    const rc=cnv(size,size), rg=rc.getContext('2d'), data=ctx.getImageData(0,0,size,size), out=rg.createImageData(size,size);
-    for(let i=0;i<data.data.length;i+=4){const l=(data.data[i]*.2126+data.data[i+1]*.7152+data.data[i+2]*.0722)/255; const r=Math.round(255*(name==='concrete'? .25+.65*l : name==='carpet'? .83+.15*l : .55+.38*l)); out.data[i]=out.data[i+1]=out.data[i+2]=r;out.data[i+3]=255;}
-    rg.putImageData(out,0,0);TX[name+'R']=tex(rc,false);
-  } catch(e) { console.warn('Surface fallback:',name,e); }
-}));
+const images=await plates;
+buildTextures(images);
+surfaceMaps(TX,images,{cnv,tex,normalMap,ihash,software});
+TX.leak=dampDecal();
 buildMaterials();
-applyQuality();
+const wetMirror=software?null:roomMirror(renderer,scene,camera,MAT);
+let prevScale=1;
+ArcQuality.bind(save.quality,auto=>{
+  save.quality=ArcQuality.q;
+  if(auto){
+    if(!software){renderer.setPixelRatio(renderer.getPixelRatio()*ArcQuality.getScale()/prevScale);composer.setPixelRatio(renderer.getPixelRatio())}
+    resize()
+  }else{applyQuality();syncSettings()}
+  prevScale=ArcQuality.getScale();
+});
 setupMenus();
 $('loading').hidden=true;
 document.querySelector('.menuList').hidden=false;
@@ -3012,7 +3285,7 @@ function drawAvatars(dt) {
     m.position.set(lerp(m.position.x, pl.x, 0.35), pl.monster ? floorAt(pl.x, pl.z) : lerp(m.position.y, pl.y, 0.35), lerp(m.position.z, pl.z, 0.35));
     m.rotation.y = lerpAngle(m.rotation.y, pl.yaw + Math.PI, 0.35);
     if (pl.monster) m.scale.setScalar(monsterScale(m));
-    else m.scale.setScalar(pl.crouch ? 0.68 : 1);
+    else m.scale.setScalar((1.57/.95)*(pl.crouch ? .68:1));
     const moved = Math.hypot(pl.x - u.px, pl.z - u.pz); u.px = pl.x; u.pz = pl.z;
     u.walk += moved * (u.mon ? 2.2 : 3.4); const sw = Math.sin(u.walk);
     if (u.legs && u.legs[0]) {
@@ -3023,7 +3296,7 @@ function drawAvatars(dt) {
     if (u.hazmat) {
       u.amp = lerp(u.amp, Math.min(1, moved / Math.max(dt, 1e-3) / 2.6), 1 - Math.exp(-6 * dt));
       poseHazmat(m, { phase: u.walk * 0.55, amp: u.amp, crouch: pl.crouch ? 1 : 0, light: !!pl.light, pitch: pl.pitch || 0, t: levelTime, dt });
-      m.scale.setScalar(1); m.updateMatrixWorld(true);
+      m.scale.setScalar(1.57/.95); m.updateMatrixWorld(true);
       u.torch.visible = !!pl.light; u.lamp.intensity = pl.light ? 14 : 0;
       if (pl.light && handPos(m, u.torch.position)) { u.lamp.position.copy(u.torch.position); u.lamp.target.position.set(u.torch.position.x - Math.sin(pl.yaw) * 4, u.torch.position.y + Math.sin(pl.pitch || 0) * 4, u.torch.position.z - Math.cos(pl.yaw) * 4); }
     } else if (u.torch) { u.torch.visible = !!pl.light; u.lamp.intensity = pl.light ? 7 : 0; }
