@@ -13,6 +13,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v9.5 (2026-12-11)
+- Much harder puzzle page: answers are words or big numbers, digits stay hidden until solved, hints unlock after 3 wrong tries.
+
 v9.4 (2026-12-11)
 - The website opens on a puzzle page: solve four puzzles to get the four digits of the code, then type it anywhere to get in.
 

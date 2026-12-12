@@ -7,13 +7,20 @@
   try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY); } catch { /* storage off */ }
   if (!/^https?:$/.test(location.protocol)) { open(); return; }
   const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  const WORDS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+  // Each answer is a word or number (not the digit). The digit is hidden: d = enc XOR first byte of sha256('pa:' + answer).
+  const norm = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const shaBytes = async (s) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
   const PUZZLES = [
-    { q: "I'm the only even prime number. What am I?", hint: 'A prime can only be divided by 1 and itself.', h: 'd4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35' },
-    { q: 'Every letter of this word was moved 3 places forward in the alphabet: <b class="mono">RQH</b>. What number is it?', hint: 'Move each letter 3 places back: R → O.', h: '6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b' },
-    { q: 'What comes next? <b class="mono">64 · 32 · 16 · 8 · ?</b>', hint: 'Each number is half of the one before.', h: '4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a' },
-    { q: 'Decode this signal: <b class="mono big">• • • • •</b>', hint: 'It is Morse code for a number.', h: 'ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d' },
+    { q: 'Three locks, one word. Peel them off in the right order:<br><b class="mono">55 6C 42 5A 56 6B 4E 47 55 67 3D 3D</b>',
+      hint: 'Outer layer: how computers write bytes (base 16). Middle: ends with "==". Inner: a 13-step walk around the alphabet.', h: '80b1509ea37643250da601f2d24fe9b236b76fd3a3d7d18498d760cdd38813b2', e: 29 },
+    { q: 'Count the eggs. Taken out 2, 3, 4, 5 or 6 at a time, exactly 1 is always left over. Taken out 7 at a time, none are left. What is the smallest number of eggs there could be?',
+      hint: 'Leaving 1 behind for 2–6 means the count is 1 more than a multiple of their LCM (60).', h: 'c3ea99f86b2f8a74ef4145bb245155ff5f91cd856f287523481c15a1959d5fd1', e: 6 },
+    { q: 'This word is locked with a key: <b class="mono">UUQGKMECB</b><br>The key is the planet with the shortest day.',
+      hint: 'A Vigenère cipher. Key letters say how far each letter was shifted (A = 0).', h: 'd9e15dc426dd9979ae01e9fe9d36f4ca7a14bc0fbfbf00b3b29d5576a43b818e', e: 37 },
+    { q: 'What comes next? <b class="mono">1 · 2 · 6 · 42 · 1806 · ?</b>',
+      hint: 'Each term is built from the one before it, by itself and its own square.', h: '3c51141018c2fdb1199323c22dfb29ade01a6b0d214905cf473dcd374de0d56a', e: 133 },
   ];
+  const HINT_AFTER = 3;
   let typed = '';
   const tryCode = async (k) => { typed = (typed + k).slice(-12); for (let n = 1; n <= typed.length; n++) if (await sha(typed.slice(-n)) === HASH) { typed = ''; open(); return true; } return false; };
   for (const t of ['keydown', 'keyup', 'keypress']) addEventListener(t, async (e) => {
@@ -25,7 +32,7 @@
   }, true);
   const build = () => {
     const box = document.createElement('div'); box.id = 'puzzle';
-    box.innerHTML = `<main class="pz"><h1>Four puzzles. Four digits.</h1><p class="pzSub">Each answer is one digit. Solve them in order to get the code, then type it anywhere on this page.</p>
+    box.innerHTML = `<main class="pz"><h1>Four puzzles. Four digits.</h1><p class="pzSub">Each answer is a word or a number. Solve one and it gives up a digit of the code. Get all four, then type the code anywhere on this page. No guessing your way in.</p>
       <ol class="pzList">${PUZZLES.map((p, i) => `<li class="pzCard" data-i="${i}"><div class="pzNum">${i + 1}</div><div class="pzBody"><p class="pzQ">${p.q}</p>
         <form class="pzRow" autocomplete="off"><input type="text" placeholder="Your answer" maxlength="12"><button>Check</button><button type="button" class="pzHintBtn">Hint</button></form>
         <p class="pzHint" hidden>${p.hint}</p><p class="pzBad"></p></div><div class="pzDigit"></div></li>`).join('')}</ol>
@@ -33,15 +40,22 @@
     document.body.appendChild(box);
     box.querySelectorAll('.pzCard').forEach((card) => {
       const i = +card.dataset.i, f = card.querySelector('form'), inp = card.querySelector('input'), bad = card.querySelector('.pzBad');
-      card.querySelector('.pzHintBtn').onclick = () => { card.querySelector('.pzHint').hidden = false; };
+      let tries = 0; const hb = card.querySelector('.pzHintBtn');
+      hb.disabled = true; hb.textContent = `Hint (after ${HINT_AFTER} tries)`;
+      hb.onclick = () => { card.querySelector('.pzHint').hidden = false; };
       f.onsubmit = async (e) => {
         e.preventDefault();
-        let v = inp.value.trim().toLowerCase(); if (v in WORDS) v = String(WORDS[v]);
-        if (/^\d$/.test(v) && await sha(v) === PUZZLES[i].h) {
-          card.classList.add('done'); card.querySelector('.pzDigit').textContent = v; box.querySelectorAll('.pzSlot')[i].textContent = v; box.querySelectorAll('.pzSlot')[i].classList.add('got');
+        const v = norm(inp.value);
+        if (v && await sha(v) === PUZZLES[i].h) {
+          const d = String(PUZZLES[i].e ^ (await shaBytes('pa:' + v))[0]);
+          card.classList.add('done'); card.querySelector('.pzDigit').textContent = d; box.querySelectorAll('.pzSlot')[i].textContent = d; box.querySelectorAll('.pzSlot')[i].classList.add('got');
           inp.disabled = true; bad.textContent = '';
           const next = box.querySelector('.pzCard:not(.done) input'); if (next) next.focus(); else { inp.blur(); box.querySelector('.pzCode').classList.add('all'); }
-        } else { bad.textContent = 'Not quite. Try again.'; card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); }
+        } else {
+          tries++; bad.textContent = 'Wrong.';
+          if (tries >= HINT_AFTER) { hb.disabled = false; hb.textContent = 'Hint'; } else hb.textContent = `Hint (after ${HINT_AFTER - tries} more)`;
+          card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+        }
       };
     });
   };
@@ -186,7 +200,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '9.4'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '9.5'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });
