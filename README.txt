@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v11.8 (2026-12-12)
+- Removed Backrooms (Godot); the original Backrooms is unchanged
+
 v11.7 (2026-12-12)
 - New: Backrooms (Godot), a beta of Backrooms rebuilt in the Godot engine, next to the original; all five levels and monsters
 
