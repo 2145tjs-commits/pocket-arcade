@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.0 (2026-12-14)
+- New: Lumenfall, a voxel survival game. Gather, craft, mine and survive the night, with soft shadows, water ripples and caustics, reflections, god rays and volumetric clouds. Its graphics presets are in the game's Graphics & settings menu
+
 v11.9 (2026-12-13)
 - Backrooms (Godot) is back, next to the original Backrooms
 

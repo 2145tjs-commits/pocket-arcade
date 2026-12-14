@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lumenfall · Pocket Arcade</title>
+<link rel="icon" href="icons/icon32.png">
+<style>
+:root{color-scheme:dark;--ink:#eef3f1;--dim:#a9b8b4;--panel:rgba(9,16,20,.74);--line:rgba(238,243,241,.14);--acc:#ff7a59;--acc2:#ffd7a8;--slot:rgba(255,255,255,.07)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:#05090b;color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+[hidden]{display:none!important}
+button,select,input{font:inherit;color:inherit}
+button{background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:10px;padding:12px 18px;min-height:44px;cursor:pointer;transition:background .15s,border-color .15s}
+button:hover{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.3)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.primary{background:var(--acc);border-color:var(--acc);color:#1b0b05;font-weight:600}
+button.primary:hover{background:#ff9172}
+.screen{position:fixed;inset:0;display:grid;place-items:center;padding:24px max(5vw,16px);z-index:10}
+.dim{background:rgba(3,6,8,.55);backdrop-filter:blur(3px)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px;backdrop-filter:blur(10px);max-height:calc(100vh - 48px);overflow:auto;width:min(100%,460px)}
+.panel h2{margin:0 0 16px;font-size:26px;line-height:1.1}
+.stackb{display:grid;gap:10px}
+/* title */
+#title{place-items:end start;background:linear-gradient(90deg,rgba(3,8,10,.82) 0%,rgba(3,8,10,.45) 42%,rgba(3,8,10,0) 70%)}
+#title .wrap{max-width:440px;display:grid;gap:18px;padding-bottom:4vh}
+#title h1{font-size:clamp(46px,8vw,84px);line-height:1;margin:0;font-weight:700;letter-spacing:-.02em;color:#fff;text-shadow:0 0 40px rgba(255,170,120,.35)}
+#title p.lead{margin:0;color:var(--dim);font-size:16px;max-width:36ch}
+#title .row{display:flex;gap:10px;flex-wrap:wrap}
+#title .row>*{flex:1 1 160px}
+#seed{background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:44px;font-size:16px}
+#continueInfo{display:block;font-size:12px;color:var(--dim);font-weight:400}
+.small{font-size:13px;color:var(--dim)}
+/* hud */
+#hud{position:fixed;inset:0;pointer-events:none;z-index:5}
+#crosshair{position:absolute;left:50%;top:50%;width:22px;height:22px;transform:translate(-50%,-50%);opacity:.85}
+#crosshair:before,#crosshair:after{content:"";position:absolute;background:#fff;mix-blend-mode:difference}
+#crosshair:before{left:10px;top:2px;width:2px;height:18px}#crosshair:after{top:10px;left:2px;height:2px;width:18px}
+#crosshair.hit{opacity:1;transform:translate(-50%,-50%) scale(1.15)}
+#bottom{position:absolute;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);display:grid;gap:6px;justify-items:center}
+#stats{display:flex;justify-content:space-between;width:100%;gap:12px}
+#stats div{display:flex;gap:1px}#stats img{width:18px;height:18px;image-rendering:pixelated}
+#hunger{flex-direction:row-reverse}
+#hearts.low img{animation:pulse .5s infinite alternate}
+@keyframes pulse{to{transform:translateY(-2px)}}
+@media (prefers-reduced-motion:reduce){#hearts.low img{animation:none}}
+#air{position:absolute;right:0;bottom:46px;display:flex;flex-direction:row-reverse;gap:1px}#air img{width:16px;height:16px;image-rendering:pixelated}
+#hotbar,#invHotbar,#invGrid{display:grid;grid-template-columns:repeat(9,46px);gap:4px}
+#hotbar{background:rgba(0,0,0,.4);padding:4px;border-radius:10px;border:1px solid var(--line)}
+.slot{width:46px;height:46px;background:var(--slot);border:1px solid rgba(255,255,255,.1);border-radius:7px;position:relative;display:grid;place-items:center}
+.slot img{width:34px;height:34px;image-rendering:pixelated;pointer-events:none}
+.slot b{position:absolute;right:4px;bottom:1px;font-size:13px;font-weight:700;text-shadow:0 1px 0 #000,0 0 3px #000;pointer-events:none}
+.slot i{position:absolute;left:10%;bottom:4px;height:3px;border-radius:2px;pointer-events:none}
+#hotbar .slot.sel{border:2px solid #fff;box-shadow:0 0 0 2px rgba(255,122,89,.8)}
+#clock{position:absolute;top:max(14px,env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));font-size:13px;color:#fff;background:rgba(0,0,0,.35);padding:5px 10px;border-radius:999px;font-variant-numeric:tabular-nums}
+#debug{position:absolute;left:16px;top:14px;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre;background:rgba(0,0,0,.45);padding:8px 10px;border-radius:8px}
+#toast,#itemName{position:absolute;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.6);padding:6px 14px;border-radius:999px;opacity:0;transition:opacity .25s;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+#toast{bottom:150px}#itemName{bottom:118px;font-size:13px}
+#toast.on,#itemName.on{opacity:1}
+#tip{position:absolute;left:50%;top:max(18px,env(safe-area-inset-top));transform:translateX(-50%);width:min(92vw,560px);background:rgba(9,16,20,.78);border:1px solid var(--line);border-left:3px solid var(--acc);padding:10px 14px;border-radius:10px;font-size:14px}
+#hud.clean>*:not(#crosshair){display:none}
+/* inventory */
+#inventory{background:rgba(3,6,8,.45);z-index:8}
+#inventory .panel{width:min(100%,900px);display:grid;grid-template-columns:auto minmax(0,1fr);gap:24px}
+#inventory h3{margin:0 0 10px;font-size:15px;font-weight:600}
+#invHotbar{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+#inventory .slot{cursor:pointer;pointer-events:auto}
+#inventory .slot:hover{background:rgba(255,255,255,.16)}
+#recipes{display:grid;gap:6px;max-height:min(56vh,440px);overflow:auto;padding-right:4px}
+.recipe{display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:center;gap:4px 10px;text-align:left;padding:7px 10px;min-height:0}
+.recipe>img{width:30px;height:30px;image-rendering:pixelated;grid-row:span 2}
+.recipe .rn{font-weight:600;font-size:14px}
+.recipe .ing{grid-column:2;display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+.recipe .ing span{display:flex;align-items:center;gap:2px}.recipe .ing img{width:16px;height:16px;image-rendering:pixelated}
+.recipe .ing .miss{color:#ff8f7a}
+.recipe em{grid-column:3;grid-row:1/span 2;font-style:normal;font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(255,215,168,.14);color:var(--acc2)}
+.recipe.off{opacity:.45}
+.rhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.rhead label{font-size:13px;color:var(--dim);display:flex;gap:6px;align-items:center}
+#stationInfo{font-size:12px;color:var(--acc2);margin:-4px 0 8px}
+.empty{color:var(--dim);font-size:14px}
+#cursorStack{position:fixed;z-index:30;pointer-events:none;transform:translate(-50%,-50%);background:none;border:0}
+@media (max-width:860px){#inventory .panel{grid-template-columns:1fr}}
+@media (max-width:520px){#hotbar,#invHotbar,#invGrid{grid-template-columns:repeat(9,34px)}.slot{width:34px;height:34px}.slot img{width:26px;height:26px}}
+/* settings */
+#settingsForm{display:grid;gap:12px}
+.field{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center}
+.field label{font-size:14px}.field output{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+.field input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--acc);height:28px}
+.field select{grid-column:2;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px;font-size:15px}
+.toggles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 14px}
+.toggles label{display:flex;gap:8px;align-items:center;font-size:14px;min-height:36px;cursor:pointer}
+.toggles input{width:18px;height:18px;accent-color:var(--acc)}
+.sep{border:0;border-top:1px solid var(--line);margin:4px 0}
+/* loading / death */
+#loading .panel{text-align:center}
+.bar{height:8px;background:rgba(255,255,255,.1);border-radius:99px;overflow:hidden;margin:14px 0 8px}
+#loadBar{height:100%;width:0;background:linear-gradient(90deg,#ffb36b,var(--acc));transition:width .2s}
+#death{background:rgba(70,0,0,.45)}
+#death h2{font-size:40px;color:#ffb0a0}
+.keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;font-size:14px}
+.keys kbd{font:12px ui-monospace,Menlo,Consolas,monospace;background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:6px;padding:2px 7px;white-space:nowrap;justify-self:start}
+#fatal{position:fixed;inset:0;z-index:50;background:#0b0f11;display:grid;place-items:center;padding:24px}
+#fatal pre{white-space:pre-wrap;font-size:12px;color:#ffb0a0;max-width:800px;max-height:60vh;overflow:auto}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<a id="arcadeLink" href="../../index.html" style="position:fixed;left:10px;bottom:10px;z-index:99999;font:700 13px system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:8px;padding:6px 10px;text-decoration:none">&#9664; Arcade</a>
+
+<div id="hud" hidden>
+  <div id="crosshair"></div>
+  <div id="tip" hidden></div>
+  <div id="clock"></div>
+  <div id="debug" hidden></div>
+  <div id="itemName"></div>
+  <div id="toast"></div>
+  <div id="bottom">
+    <div id="air"></div>
+    <div id="stats"><div id="hearts"></div><div id="hunger"></div></div>
+    <div id="hotbar"></div>
+  </div>
+</div>
+
+<section id="title" class="screen">
+  <div class="wrap">
+    <h1>Lumenfall</h1>
+    <p class="lead">Survive a living world of soft shadows, rippling water and long golden evenings. Gather, craft, build, and make it through the night.</p>
+    <div class="stackb">
+      <button id="btnContinue" class="primary" hidden>Continue<span id="continueInfo"></span></button>
+      <div class="row"><input id="seed" placeholder="World seed (optional)" aria-label="World seed"><button id="btnNew" class="primary">New world</button></div>
+      <div class="row"><button id="btnSettings">Graphics &amp; settings</button><button id="btnHelp">How to play</button></div>
+      <p class="small">Keyboard and mouse. Click the world to capture the mouse; Esc to pause.</p>
+    </div>
+  </div>
+</section>
+
+<section id="loading" class="screen dim" hidden>
+  <div class="panel"><h2>Generating world</h2><div class="bar"><div id="loadBar"></div></div><div id="loadText" class="small">Building terrain</div></div>
+</section>
+
+<section id="pause" class="screen dim" hidden>
+  <div class="panel stackb"><h2>Paused</h2>
+    <button id="btnResume" class="primary">Back to the game</button>
+    <button id="btnPauseSettings">Graphics &amp; settings</button>
+    <button id="btnPauseHelp">How to play</button>
+    <button id="btnQuit">Save and quit to title</button>
+  </div>
+</section>
+
+<section id="death" class="screen" hidden>
+  <div class="panel stackb" style="text-align:center"><h2>You died</h2><p id="deathMsg"></p><p id="deathDays" class="small"></p>
+    <button id="btnRespawn" class="primary">Respawn</button><button id="btnDeathQuit">Quit to title</button></div>
+</section>
+
+<section id="help" class="screen dim" hidden>
+  <div class="panel"><h2>How to play</h2>
+    <div class="keys">
+      <kbd>W A S D</kbd><span>Move · double-tap W or hold Ctrl to sprint</span>
+      <kbd>Space</kbd><span>Jump · swim up</span>
+      <kbd>Shift</kbd><span>Sneak (you won't fall off edges)</span>
+      <kbd>Left mouse</kbd><span>Hold to mine · click to attack</span>
+      <kbd>Right mouse</kbd><span>Place block · eat · open crafting table or furnace</span>
+      <kbd>1–9 / wheel</kbd><span>Choose hotbar slot</span>
+      <kbd>E</kbd><span>Inventory and crafting</span>
+      <kbd>Q</kbd><span>Drop held item (Ctrl+Q whole stack)</span>
+      <kbd>F1 / F3</kbd><span>Hide HUD / debug info</span>
+      <kbd>Esc</kbd><span>Pause</span>
+    </div>
+    <hr class="sep">
+    <p class="small">Punch trees for logs → planks → crafting table → wooden pickaxe. Mine stone and coal, make torches before dark. Smelt iron at a furnace. Keep your hunger up to heal: hunt pigs, cook the meat. Zombies spawn in darkness and burn in sunlight. Inventory: click to pick up and place stacks, right click to split, shift-click to move between hotbar and backpack.</p>
+    <button id="btnHelpBack" class="primary">Back</button>
+  </div>
+</section>
+
+<section id="settings" class="screen dim" hidden>
+  <div class="panel" style="width:min(100%,560px)"><h2>Graphics &amp; settings</h2>
+    <form id="settingsForm">
+      <div class="field"><label for="s_preset">Quality preset</label><select id="s_preset" name="preset"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option><option value="custom" disabled>Custom</option></select></div>
+      <div class="field"><label for="s_rd">Render distance</label><output for="s_rd"></output><input type="range" id="s_rd" name="renderDist" min="4" max="16" step="1"></div>
+      <div class="field"><label for="s_res">Resolution scale</label><select id="s_res" name="resScale" data-num="1"><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option></select></div>
+      <div class="field"><label for="s_sres">Shadow resolution</label><select id="s_sres" name="shadowRes" data-num="1"><option value="1024">1024</option><option value="2048">2048</option><option value="4096">4096</option></select></div>
+      <div class="field"><label for="s_ss">Shadow softness samples</label><select id="s_ss" name="shadowSamples" data-num="1"><option value="8">8</option><option value="12">12</option><option value="16">16</option><option value="24">24</option></select></div>
+      <div class="toggles">
+        <label><input type="checkbox" id="s_vl" name="vl">Volumetric light</label>
+        <label><input type="checkbox" id="s_cl" name="clouds">Volumetric clouds</label>
+        <label><input type="checkbox" id="s_ssr" name="ssr">Ray-traced reflections</label>
+        <label><input type="checkbox" id="s_ao" name="ssao">Ray-traced ambient occlusion</label>
+        <label><input type="checkbox" id="s_ca" name="caustics">Water caustics</label>
+        <label><input type="checkbox" id="s_cs" name="contact">Contact shadows</label>
+        <label><input type="checkbox" id="s_wv" name="waving">Waving plants</label>
+        <label><input type="checkbox" id="s_fx" name="fxaa">FXAA</label>
+      </div>
+      <hr class="sep">
+      <div class="field"><label for="s_exp">Brightness</label><output for="s_exp"></output><input type="range" id="s_exp" name="exposure" min="0.5" max="2" step="0.05"></div>
+      <div class="field"><label for="s_fov">Field of view</label><output for="s_fov"></output><input type="range" id="s_fov" name="fov" min="55" max="105" step="1"></div>
+      <div class="field"><label for="s_sens">Mouse sensitivity</label><output for="s_sens"></output><input type="range" id="s_sens" name="sens" min="0.2" max="3" step="0.05"></div>
+      <div class="field"><label for="s_vol">Volume</label><output for="s_vol"></output><input type="range" id="s_vol" name="volume" min="0" max="1" step="0.05"></div>
+      <div class="stackb"><button type="button" id="btnSettingsBack" class="primary">Done</button><button type="button" id="btnReset">Delete saved world</button></div>
+    </form>
+  </div>
+</section>
+
+<section id="inventory" class="screen" hidden>
+  <div class="panel">
+    <div><h3>Inventory</h3><div id="invGrid"></div><div id="invHotbar"></div><p class="small" style="margin:10px 0 0">Click to move stacks · right click splits · shift-click to quick move</p></div>
+    <div><div class="rhead"><h3 style="margin:0">Crafting</h3><label><input type="checkbox" id="recipeFilter">Only what I can make</label></div><div id="stationInfo"></div><div id="recipes"></div><p class="small" style="margin:8px 0 0">Shift-click a recipe to craft as many as you can.</p></div>
+  </div>
+</section>
+<div id="cursorStack" class="slot" hidden></div>
+
+<div id="fatal" hidden><div><h2>Lumenfall couldn't start</h2><pre></pre><p class="small">Lumenfall needs a browser with WebGL2 and floating-point render targets (any recent Chrome, Edge, Firefox or Safari on a desktop GPU).</p></div></div>
+
+<script src="src/util.js"></script>
+<script src="src/blocks.js"></script>
+<script src="src/textures.js"></script>
+<script src="src/world.js"></script>
+<script src="src/shaders.js"></script>
+<script src="src/renderer.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/entities.js"></script>
+<script src="src/ui.js"></script>
+<script src="src/game.js"></script>
+</body>
+</html>

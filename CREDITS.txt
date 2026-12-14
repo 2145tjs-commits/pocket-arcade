@@ -1,7 +1,7 @@
 POCKET ARCADE: credits
 
 Games (all made for this collection)
-  Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Backrooms, Odd One Out, Lucky Lane, Frostline, Redline Rally.
+  Stormfall, Neon Bay 3D, Nitro Pitch, Nitro Pitch Mini, Pocket Rumble, Backrooms, Odd One Out, Lucky Lane, Frostline, Redline Rally, Lumenfall.
   Their code, characters, maps, textures, sounds and icons were created for these games.
 
 Car models used in Nitro Pitch
@@ -42,3 +42,6 @@ Pocket Arcade v10.4 artwork
   The two Backrooms material and fixture atlases were generated for Pocket Arcade with OpenAI image generation.
   The additional shading, environments, clouds, particle effects, animated props and 2D surface patterns were built for this release.
   The credits and licenses for the original collection remain in place.
+
+Lumenfall
+  Original game code, WebGL2 renderer, procedurally generated textures and synthesized audio. No third-party assets.

@@ -1,0 +1,252 @@
+'use strict';
+// ---------- shared AABB physics ----------
+function sweepAxis(world, min, max, axis, d) {
+  if (d === 0) return 0;
+  const lo = min.slice(), hi = max.slice(); if (d > 0) hi[axis] += d; else lo[axis] += d;
+  const E = 1e-7;
+  for (let x = Math.floor(lo[0]); x <= Math.floor(hi[0] - E); x++)
+    for (let y = Math.floor(lo[1]); y <= Math.floor(hi[1] - E); y++)
+      for (let z = Math.floor(lo[2]); z <= Math.floor(hi[2] - E); z++) {
+        if (!world.isSolid(x, y, z)) continue;
+        const b = [x, y, z]; let ok = true;
+        for (let a = 0; a < 3; a++) if (a !== axis && !(min[a] < b[a] + 1 - E && max[a] > b[a] + E)) { ok = false; break; }
+        if (!ok) continue;
+        if (d > 0 && b[axis] >= max[axis] - E) d = Math.min(d, b[axis] - max[axis]);
+        else if (d < 0 && b[axis] + 1 <= min[axis] + E) d = Math.max(d, b[axis] + 1 - min[axis]);
+      }
+  return d;
+}
+function boxOf(e) { return [[e.pos[0] - e.hw, e.pos[1], e.pos[2] - e.hw], [e.pos[0] + e.hw, e.pos[1] + e.h, e.pos[2] + e.hw]]; }
+function hasGroundUnder(world, e, dx, dz) {
+  const x0 = e.pos[0] - e.hw + dx, x1 = e.pos[0] + e.hw + dx, z0 = e.pos[2] - e.hw + dz, z1 = e.pos[2] + e.hw + dz, y = Math.floor(e.pos[1] - 0.05);
+  for (let x = Math.floor(x0); x <= Math.floor(x1 - 1e-6); x++) for (let z = Math.floor(z0); z <= Math.floor(z1 - 1e-6); z++) if (world.isSolid(x, y, z)) return true;
+  return false;
+}
+function physicsStep(world, e, dt, sneak) {
+  const [min, max] = boxOf(e);
+  const dy = sweepAxis(world, min, max, 1, e.vel[1] * dt);
+  const wasFalling = e.vel[1] < 0;
+  e.onGround = wasFalling && Math.abs(dy - e.vel[1] * dt) > 1e-6;
+  if (Math.abs(dy - e.vel[1] * dt) > 1e-6) e.vel[1] = 0;
+  e.pos[1] += dy; min[1] += dy; max[1] += dy;
+  let dx = e.vel[0] * dt, dz = e.vel[2] * dt;
+  if (sneak && e.onGround) {
+    if (dx && !hasGroundUnder(world, e, dx, 0)) dx = 0;
+    if (dz && !hasGroundUnder(world, e, dx, dz)) dz = 0;
+  }
+  const cx = sweepAxis(world, min, max, 0, dx); e.pos[0] += cx; min[0] += cx; max[0] += cx;
+  const cz = sweepAxis(world, min, max, 2, dz); e.pos[2] += cz;
+  e.hitWall = Math.abs(cx - dx) > 1e-6 || Math.abs(cz - dz) > 1e-6;
+  if (Math.abs(cx - dx) > 1e-6) e.vel[0] = 0; if (Math.abs(cz - dz) > 1e-6) e.vel[2] = 0;
+}
+function blockAt(world, p) { return world.getBlock(Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2])); }
+function rotY(v, yaw) { const c = Math.cos(yaw), s = Math.sin(yaw); return [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c]; }
+
+// ---------- inventory ----------
+class Inventory {
+  constructor() { this.slots = new Array(36).fill(null); }
+  add(id, n, dur) {
+    const it = ITEMS[id], max = it ? it.stack : 64;
+    if (max > 1) for (const s of this.slots) if (s && s.id === id && s.count < max) { const k = Math.min(n, max - s.count); s.count += k; n -= k; if (!n) return 0; }
+    for (let i = 0; i < 36 && n > 0; i++) if (!this.slots[i]) { const k = Math.min(n, max); this.slots[i] = { id, count: k, dur: it && it.dur ? (dur !== undefined ? dur : it.dur) : undefined }; n -= k; }
+    return n;
+  }
+  count(id) { let c = 0; for (const s of this.slots) if (s && s.id === id) c += s.count; return c; }
+  remove(id, n) {
+    for (let i = 35; i >= 0 && n > 0; i--) { const s = this.slots[i]; if (s && s.id === id) { const k = Math.min(n, s.count); s.count -= k; n -= k; if (!s.count) this.slots[i] = null; } }
+    return n === 0;
+  }
+  canFit(id, n) { const max = ITEMS[id] ? ITEMS[id].stack : 64; let room = 0; for (const s of this.slots) { if (!s) room += max; else if (s.id === id && max > 1) room += max - s.count; } return room >= n; }
+  clear() { this.slots.fill(null); }
+}
+
+// ---------- player ----------
+class Player {
+  constructor() {
+    this.pos = [0, 80, 0]; this.vel = [0, 0, 0]; this.hw = 0.3; this.h = 1.8; this.eye = 1.62;
+    this.yaw = 0; this.pitch = 0; this.onGround = false; this.inWater = false; this.headInWater = false;
+    this.health = 20; this.food = 20; this.saturation = 5; this.exhaustion = 0; this.air = 15;
+    this.inv = new Inventory(); this.selected = 0; this.invuln = 0; this.hurtFlash = 0; this.dead = false;
+    this.fallStart = null; this.regenTimer = 0; this.starveTimer = 0; this.drownTimer = 0; this.sprinting = false; this.sneaking = false;
+    this.walkDist = 0; this.stepAcc = 0; this.spawn = null; this.lastDamage = '';
+  }
+  get eyePos() { return [this.pos[0], this.pos[1] + (this.sneaking ? this.eye - 0.12 : this.eye), this.pos[2]]; }
+  get forward() { const cp = Math.cos(this.pitch); return [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]; }
+  get held() { return this.inv.slots[this.selected]; }
+  hurt(amount, source, kb) {
+    if (this.dead || this.invuln > 0 || amount <= 0) return false;
+    this.health = Math.max(0, this.health - amount); this.invuln = 0.5; this.hurtFlash = 1; this.lastDamage = source;
+    this.exhaustion += 0.1;
+    if (kb) { this.vel[0] += kb[0]; this.vel[2] += kb[2]; this.vel[1] = Math.max(this.vel[1], 5); }
+    AUDIO.play('hurt');
+    if (this.health <= 0) this.dead = true;
+    return true;
+  }
+  addExhaustion(x) { this.exhaustion += x; }
+  update(world, dt, input) {
+    if (this.dead) return;
+    this.invuln = Math.max(0, this.invuln - dt); this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.5);
+    const feet = blockAt(world, [this.pos[0], this.pos[1] + 0.1, this.pos[2]]);
+    const mid = blockAt(world, [this.pos[0], this.pos[1] + 0.9, this.pos[2]]);
+    const wasInWater = this.inWater;
+    this.inWater = feet === B.WATER || mid === B.WATER;
+    this.headInWater = blockAt(world, this.eyePos) === B.WATER;
+    if (this.inWater && !wasInWater && this.vel[1] < -4) AUDIO.play('splash');
+    this.sneaking = !!input.sneak && !this.inWater;
+    this.sprinting = !!input.sprint && input.fwd > 0 && this.food > 6 && !this.sneaking;
+    // movement intent
+    const sp = this.inWater ? 2.4 : this.sneaking ? 1.3 : this.sprinting ? 5.6 : 4.3;
+    const f = [-Math.sin(this.yaw), -Math.cos(this.yaw)], r = [Math.cos(this.yaw), -Math.sin(this.yaw)];
+    let mx = f[0] * input.fwd + r[0] * input.strafe, mz = f[1] * input.fwd + r[1] * input.strafe;
+    const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
+    const accel = this.onGround ? 18 : this.inWater ? 6 : 4.5;
+    const k = 1 - Math.exp(-accel * dt);
+    this.vel[0] += (mx * sp - this.vel[0]) * k; this.vel[2] += (mz * sp - this.vel[2]) * k;
+    if (this.inWater) {
+      this.vel[1] -= 7 * dt; this.vel[1] *= Math.exp(-2.2 * dt);
+      if (input.jump) this.vel[1] = Math.min(this.vel[1] + 22 * dt, 3.2);
+      if (input.jump && this.hitWall) this.vel[1] = 4.6; // climb out of water onto ledges
+      this.fallStart = null;
+    } else {
+      this.vel[1] -= 28 * dt; this.vel[1] = Math.max(this.vel[1], -60);
+      if (input.jump && this.onGround) { this.vel[1] = 8.6; this.addExhaustion(this.sprinting ? 0.2 : 0.05); if (this.sprinting) { this.vel[0] += f[0] * 1.2; this.vel[2] += f[1] * 1.2; } }
+    }
+    const y0 = this.pos[1];
+    const sub = Math.max(1, Math.ceil(Math.hypot(...this.vel) * dt / 0.4));
+    for (let i = 0; i < sub; i++) physicsStep(world, this, dt / sub, this.sneaking);
+    // fall damage
+    if (!this.onGround && !this.inWater) { if (this.fallStart === null || this.pos[1] > this.fallStart) this.fallStart = Math.max(this.fallStart ?? -1e9, this.pos[1]); }
+    if (this.onGround) {
+      if (this.fallStart !== null) { const d = this.fallStart - this.pos[1]; if (d > 3.4) this.hurt(Math.floor(d - 3), 'fell from a high place'); else if (d > 1.2) AUDIO.play('land'); }
+      this.fallStart = null;
+    }
+    const moved = Math.hypot(this.vel[0], this.vel[2]) * dt;
+    if (this.onGround || this.inWater) {
+      this.walkDist += moved; this.stepAcc += moved;
+      if (this.stepAcc > (this.sprinting ? 2.2 : 1.8) && this.onGround) { this.stepAcc = 0; AUDIO.step(BLOCKS[blockAt(world, [this.pos[0], this.pos[1] - 0.2, this.pos[2]])]); }
+    }
+    this.addExhaustion(moved * (this.sprinting ? 0.1 : this.inWater ? 0.015 : 0.0));
+    // hunger
+    while (this.exhaustion >= 4) { this.exhaustion -= 4; if (this.saturation > 0) this.saturation = Math.max(0, this.saturation - 1); else this.food = Math.max(0, this.food - 1); }
+    this.regenTimer += dt;
+    if (this.food >= 18 && this.health < 20 && this.regenTimer > 4) { this.regenTimer = 0; this.health = Math.min(20, this.health + 1); this.addExhaustion(6); }
+    if (this.food <= 0) { this.starveTimer += dt; if (this.starveTimer > 4) { this.starveTimer = 0; if (this.health > 1) { this.invuln = 0; this.hurt(1, 'starved'); } } }
+    // air
+    if (this.headInWater) {
+      this.air -= dt;
+      if (this.air <= 0) { this.air = 0; this.drownTimer += dt; if (this.drownTimer > 1) { this.drownTimer = 0; this.invuln = 0; this.hurt(2, 'drowned'); } }
+    } else { this.air = Math.min(15, this.air + dt * 5); this.drownTimer = 0; }
+    if (this.pos[1] < -20) { this.invuln = 0; this.hurt(4, 'fell out of the world'); }
+  }
+  eat(item) {
+    if (this.food >= 20 && !item.poison) return false;
+    this.food = Math.min(20, this.food + item.food); this.saturation = Math.min(this.food, this.saturation + item.sat);
+    AUDIO.play('eat'); return true;
+  }
+}
+
+// ---------- mobs ----------
+const MOB_TYPES = {
+  pig: { hp: 10, hw: 0.45, h: 0.9, speed: 1.6, hostile: false },
+  zombie: { hp: 20, hw: 0.3, h: 1.95, speed: 2.4, hostile: true },
+};
+class Mob {
+  constructor(type, pos) {
+    const T = MOB_TYPES[type]; this.type = type; this.T = T; this.pos = pos.slice(); this.vel = [0, 0, 0];
+    this.hw = T.hw; this.h = T.h; this.hp = T.hp; this.yaw = Math.random() * 6.28; this.bodyYaw = this.yaw;
+    this.onGround = false; this.hitWall = false; this.walk = 0; this.wanderT = 0; this.target = null; this.hurtT = 0; this.attackCd = 0;
+    this.fleeT = 0; this.dead = false; this.deathT = 0; this.burnT = 0; this.soundT = 3 + Math.random() * 8; this.light = [1, 0];
+  }
+  damage(n, from) {
+    if (this.dead || this.hurtT > 0.35) return false;
+    this.hp -= n; this.hurtT = 0.5;
+    if (from) { const dx = this.pos[0] - from[0], dz = this.pos[2] - from[2], l = Math.hypot(dx, dz) || 1; this.vel[0] = dx / l * 6; this.vel[2] = dz / l * 6; this.vel[1] = 5; }
+    if (this.type === 'pig') this.fleeT = 5;
+    AUDIO.play(this.type === 'pig' ? 'pig' : 'zombieHurt', this.pos);
+    if (this.hp <= 0) { this.dead = true; this.deathT = 0; }
+    return true;
+  }
+  update(world, dt, player, isDay) {
+    this.hurtT = Math.max(0, this.hurtT - dt); this.attackCd = Math.max(0, this.attackCd - dt);
+    if (this.dead) { this.deathT += dt; return; }
+    const inWater = blockAt(world, [this.pos[0], this.pos[1] + 0.3, this.pos[2]]) === B.WATER;
+    let mx = 0, mz = 0, sp = this.T.speed;
+    const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2], dist = Math.hypot(dx, dz), dy = player.pos[1] - this.pos[1];
+    if (this.type === 'zombie' && !player.dead && dist < 36 && Math.abs(dy) < 12) {
+      mx = dx / (dist || 1); mz = dz / (dist || 1);
+      if (dist < 1.1 && Math.abs(dy) < 1.8 && this.attackCd <= 0) {
+        this.attackCd = 1.1;
+        player.hurt(3, 'was slain by a zombie', [mx * 5, 0, mz * 5]);
+      }
+      this.soundT -= dt; if (this.soundT < 0) { this.soundT = 5 + Math.random() * 8; AUDIO.play('zombie', this.pos); }
+    } else {
+      this.wanderT -= dt;
+      if (this.fleeT > 0) { this.fleeT -= dt; sp *= 2; if (this.wanderT < 0) { this.wanderT = 0.8; this.yaw = Math.atan2(-dx, -dz) + (Math.random() - 0.5) * 1.5; } }
+      else if (this.wanderT < 0) { this.wanderT = 2 + Math.random() * 5; this.moving = Math.random() < 0.55; this.yaw = Math.random() * 6.28; }
+      if (this.moving || this.fleeT > 0) { mx = Math.sin(this.yaw); mz = Math.cos(this.yaw); }
+      if (this.type === 'pig') { this.soundT -= dt; if (this.soundT < 0) { this.soundT = 6 + Math.random() * 10; if (dist < 24) AUDIO.play('pig', this.pos); } }
+    }
+    if (mx || mz) { const ty = Math.atan2(mx, mz); let d = ty - this.bodyYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.bodyYaw += d * Math.min(1, dt * 8); }
+    const k = 1 - Math.exp(-(this.onGround ? 12 : 3) * dt);
+    this.vel[0] += (mx * sp - this.vel[0]) * k; this.vel[2] += (mz * sp - this.vel[2]) * k;
+    if (inWater) { this.vel[1] += (2.2 - this.vel[1]) * Math.min(1, dt * 3); }
+    else this.vel[1] -= 28 * dt;
+    if (this.hitWall && this.onGround && (mx || mz)) this.vel[1] = 8.4;
+    // keep out of the player's body
+    if (!player.dead) {
+      const sx = this.pos[0] - player.pos[0], sz = this.pos[2] - player.pos[2], sd = Math.hypot(sx, sz), minD = this.hw + player.hw;
+      if (sd < minD && Math.abs(this.pos[1] - player.pos[1]) < 1.6) { const push = (minD - sd) / (sd || 1) * 0.5; this.vel[0] += sx * push * 8; this.vel[2] += sz * push * 8; }
+    }
+    physicsStep(world, this, dt, false);
+    this.walk += Math.hypot(this.vel[0], this.vel[2]) * dt;
+    // sunlight burns zombies
+    const L = world.getLight(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 1.6), Math.floor(this.pos[2]));
+    this.light = [(L >> 4) / 15, (L & 15) / 15];
+    if (this.type === 'zombie' && isDay && (L >> 4) >= 15 && !inWater) {
+      this.burnT += dt; if (this.burnT > 1) { this.burnT = 0; this.hurtT = 0; this.damage(1); }
+    }
+  }
+  parts(cam) {
+    const P = this.pos, yaw = this.bodyYaw, sw = Math.sin(this.walk * 5) * 0.7 * Math.min(1, Math.hypot(this.vel[0], this.vel[2]) / 1.5);
+    const death = this.dead ? Math.min(1, this.deathT * 3) * Math.PI / 2 : 0;
+    const out = [];
+    const part = (off, size, rx, pivot, color, extra) => {
+      const o = rotY(off, yaw);
+      let wp = [P[0] + o[0], P[1] + o[1], P[2] + o[2]];
+      const m = M4.model(wp[0] - cam[0], wp[1] - cam[1], wp[2] - cam[2], yaw, rx, size[0], size[1], size[2], pivot[0], pivot[1], pivot[2]);
+      let mm = m;
+      if (death) { // tip over sideways around the feet
+        const R = M4.model(P[0] - cam[0], P[1] - cam[1], P[2] - cam[2], yaw, 0, 1, 1, 1);
+        const Ri = M4.invert(R), rz = M4.create(); rz[0] = Math.cos(death); rz[1] = Math.sin(death); rz[4] = -Math.sin(death); rz[5] = Math.cos(death);
+        mm = M4.mul(R, M4.mul(rz, M4.mul(Ri, m)));
+      }
+      out.push(Object.assign({ m: mm, color }, extra || {}));
+    };
+    if (this.type === 'zombie') {
+      const skin = [0.33, 0.52, 0.27], shirt = [0.1, 0.5, 0.56], pants = [0.24, 0.22, 0.52];
+      part([0, 1.5, 0], [0.5, 0.5, 0.5], 0, [0, -0.5, 0], skin, { face: 1, color2: [0.05, 0.08, 0.05] });
+      part([0, 1.5, 0], [0.5, 0.75, 0.26], 0, [0, 0.5, 0], shirt, { tex: [8, 12, 4] });
+      part([-0.37, 1.45, 0], [0.24, 0.75, 0.24], -Math.PI / 2 + sw * 0.2, [0, 0.5, 0], skin, { tex: [4, 12, 4] });
+      part([0.37, 1.45, 0], [0.24, 0.75, 0.24], -Math.PI / 2 - sw * 0.2, [0, 0.5, 0], skin, { tex: [4, 12, 4] });
+      part([-0.125, 0.75, 0], [0.25, 0.75, 0.25], sw, [0, 0.5, 0], pants, { tex: [4, 12, 4] });
+      part([0.125, 0.75, 0], [0.25, 0.75, 0.25], -sw, [0, 0.5, 0], pants, { tex: [4, 12, 4] });
+    } else {
+      const pink = [0.93, 0.6, 0.58];
+      part([0, 0.35, -0.05], [0.62, 0.5, 0.9], 0, [0, -0.5, 0], pink, { tex: [10, 8, 14] });
+      part([0, 0.4, 0.5], [0.5, 0.5, 0.45], 0, [0, -0.5, -0.5], pink, { face: 2, color2: [0.98, 0.72, 0.7] });
+      const legs = [[-0.18, 0.35, 0.28, sw], [0.18, 0.35, 0.28, -sw], [-0.18, 0.35, -0.38, -sw], [0.18, 0.35, -0.38, sw]];
+      for (const [x, y, z, a] of legs) part([x, y, z], [0.22, 0.35, 0.22], a, [0, 0.5, 0], pink.map(c => c * 0.92), { tex: [4, 6, 4] });
+    }
+    return out;
+  }
+  rayHit(o, d, maxT) { // ray vs AABB
+    const mn = [this.pos[0] - this.hw, this.pos[1], this.pos[2] - this.hw], mx = [this.pos[0] + this.hw, this.pos[1] + this.h, this.pos[2] + this.hw];
+    let t0 = 0, t1 = maxT;
+    for (let a = 0; a < 3; a++) {
+      if (Math.abs(d[a]) < 1e-9) { if (o[a] < mn[a] || o[a] > mx[a]) return -1; continue; }
+      let ta = (mn[a] - o[a]) / d[a], tb = (mx[a] - o[a]) / d[a]; if (ta > tb) [ta, tb] = [tb, ta];
+      t0 = Math.max(t0, ta); t1 = Math.min(t1, tb); if (t0 > t1) return -1;
+    }
+    return t0;
+  }
+}

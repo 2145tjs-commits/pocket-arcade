@@ -1,0 +1,403 @@
+'use strict';
+const CS = 16, WH = 96, SEA = 40;
+const CHUNK_VOL = CS * CS * WH;
+const idx3 = (x, y, z) => (y * CS + z) * CS + x;
+const ckey = (cx, cz) => cx + ',' + cz;
+
+// light opacity per block id
+const LIGHT_OP = new Uint8Array(256);
+const IS_OPAQUE = new Uint8Array(256), IS_SOLID = new Uint8Array(256), EMIT = new Uint8Array(256);
+function initBlockTables() {
+  for (let i = 0; i < 256; i++) { LIGHT_OP[i] = 0; IS_OPAQUE[i] = 0; IS_SOLID[i] = 0; EMIT[i] = 0; }
+  for (const b of BLOCKS) {
+    if (!b) continue;
+    IS_OPAQUE[b.id] = b.opaque ? 1 : 0; IS_SOLID[b.id] = b.solid ? 1 : 0; EMIT[b.id] = b.light;
+    LIGHT_OP[b.id] = b.opaque ? 15 : b.id === B.WATER ? 2 : (b.mat === MAT.LEAVES ? 1 : 0);
+  }
+}
+
+class Chunk {
+  constructor(cx, cz) {
+    this.cx = cx; this.cz = cz; this.blocks = new Uint8Array(CHUNK_VOL); this.light = new Uint8Array(CHUNK_VOL);
+    this.state = 0; // 0 empty, 1 generated, 2 lit, 3 meshed
+    this.needsLight = false; this.needsMesh = false;
+    this.mesh = null; this.water = null; // GPU handles (renderer)
+    this.heightmap = new Uint8Array(CS * CS);
+  }
+}
+
+class World {
+  constructor(seed, edits) {
+    initBlockTables();
+    this.seed = seed | 0;
+    this.chunks = new Map();
+    this.edits = new Map(); // key -> Map(index -> id)
+    if (edits) for (const k in edits) this.edits.set(k, new Map(edits[k]));
+    this.nCont = new Noise(seed); this.nDetail = new Noise(seed + 1); this.nRidge = new Noise(seed + 2);
+    this.nTemp = new Noise(seed + 3); this.nMoist = new Noise(seed + 4); this.nCave1 = new Noise(seed + 5);
+    this.nCave2 = new Noise(seed + 6); this.nCave3 = new Noise(seed + 7); this.nFloor = new Noise(seed + 8);
+    this.lightQueue = new Int32Array(1 << 21);
+    this.regionB = new Uint8Array(48 * 48 * WH); this.regionS = new Uint8Array(48 * 48 * WH); this.regionL = new Uint8Array(48 * 48 * WH);
+    this.padB = new Uint8Array(18 * 18 * WH); this.padL = new Uint8Array(18 * 18 * WH);
+    this.scratch = new ArrayBuffer(4 * 1024 * 1024);
+    this.scratchW = new ArrayBuffer(2 * 1024 * 1024);
+    this.dirtyQueue = [];
+  }
+
+  // ---------------- terrain ----------------
+  column(x, z) {
+    const c = this.nCont.fbm2(x / 320, z / 320, 4) * 1.6 + 0.2;
+    const land = smoothstep(-0.12, 0.18, c);
+    const hills = this.nDetail.fbm2(x / 70, z / 70, 3) * 9 * land;
+    const r = 1 - Math.abs(this.nRidge.fbm2(x / 150, z / 150, 3) * 2.2);
+    const mountains = Math.pow(clamp(r, 0, 1), 3) * 44 * smoothstep(0.08, 0.45, c);
+    let h = SEA - 3 + c * 28 + hills + mountains + this.nDetail.n2(x / 11, z / 11) * 1.3;
+    h = clamp(Math.floor(h), 4, WH - 10);
+    const temp = this.nTemp.fbm2(x / 450, z / 450, 2) * 1.5 - Math.max(0, h - SEA) * 0.012;
+    const moist = this.nMoist.fbm2(x / 260, z / 260, 2) * 1.5;
+    let biome = 'plains';
+    if (temp > 0.22 && h > SEA + 1) biome = 'desert';
+    else if (temp < -0.4 || h > SEA + 36) biome = 'snow';
+    else if (moist > 0.12) biome = moist > 0.38 ? 'birch' : 'forest';
+    return { h, biome, temp, moist };
+  }
+
+  generate(ch) {
+    const bx = ch.cx * CS, bz = ch.cz * CS, bl = ch.blocks, seed = this.seed;
+    const cols = new Array(CS * CS);
+    for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+      const wx = bx + x, wz = bz + z, col = this.column(wx, wz); cols[z * CS + x] = col;
+      const h = col.h, beach = h <= SEA + 1 && h >= SEA - 3, under = h < SEA;
+      let top = B.GRASS, fill = B.DIRT;
+      if (col.biome === 'desert') { top = B.SAND; fill = B.SAND; }
+      else if (col.biome === 'snow') top = B.SNOW;
+      if (beach && col.biome !== 'snow') { top = B.SAND; fill = B.SAND; }
+      if (under) {
+        const f = this.nFloor.n2(wx / 18, wz / 18);
+        if (h < SEA - 6) { top = f > 0.25 ? B.CLAY : f < -0.2 ? B.GRAVEL : B.SAND; fill = top === B.CLAY ? B.CLAY : B.SAND; }
+        else { top = B.SAND; fill = B.SAND; }
+      }
+      for (let y = 0; y < WH; y++) {
+        let id = B.AIR;
+        if (y === 0 || (y <= 2 && hash3i(wx, y, wz, seed) < 0.5)) id = B.BEDROCK;
+        else if (y < h - 3) {
+          id = col.biome === 'desert' && y > h - 9 ? B.SANDSTONE : B.STONE;
+          if (id === B.STONE) {
+            const cl = hash3i(wx >> 1, y >> 1, wz >> 1, seed + 21), fine = hash3i(wx, y, wz, seed + 22);
+            if (y < 84 && cl < 0.022 && fine < 0.7) id = B.COAL_ORE;
+            else if (y < 54 && cl > 0.988 && fine < 0.6) id = B.IRON_ORE;
+          }
+        }
+        else if (y < h) id = fill;
+        else if (y === h) id = top;
+        else if (y <= SEA) id = B.WATER;
+        bl[idx3(x, y, z)] = id;
+      }
+      // caves
+      const caveTop = under ? h - 6 : h - 1;
+      for (let y = 3; y < caveTop; y++) {
+        const a = this.nCave1.n3(wx / 34, y / 22, wz / 34), b = this.nCave2.n3(wx / 34, y / 22, wz / 34);
+        let carve = a * a + b * b < 0.0045 * (y > h - 6 ? 0.6 : 1);
+        if (!carve && y < 34) carve = this.nCave3.n3(wx / 56, y / 26, wz / 56) > 0.42 - (34 - y) * 0.004;
+        if (carve) { const i = idx3(x, y, z); if (bl[i] !== B.BEDROCK) bl[i] = B.AIR; }
+      }
+    }
+    // trees (deterministic per column, so they can cross chunk borders)
+    for (let tz = -3; tz < CS + 3; tz++) for (let tx = -3; tx < CS + 3; tx++) {
+      const wx = bx + tx, wz = bz + tz, rr = hash3i(wx, 7, wz, seed + 99);
+      if (rr > 0.03) continue;
+      const col = (tx >= 0 && tz >= 0 && tx < CS && tz < CS) ? cols[tz * CS + tx] : this.column(wx, wz);
+      const dens = col.biome === 'forest' ? 0.03 : col.biome === 'birch' ? 0.026 : col.biome === 'plains' ? 0.0035 : col.biome === 'snow' ? 0.006 : 0;
+      if (rr > dens || col.h <= SEA + 1) continue;
+      // check ground of the tree is grass/snow (for in-chunk only; outside assume ok)
+      const birch = col.biome === 'birch' || (col.biome === 'forest' && hash3i(wx, 3, wz, seed) < 0.2);
+      const log = birch ? B.BIRCH_LOG : B.LOG, leaf = birch ? B.BIRCH_LEAVES : B.LEAVES;
+      const th = 4 + Math.floor(hash3i(wx, 9, wz, seed) * 3) + (birch ? 1 : 0), base = col.h + 1;
+      if (base + th + 2 >= WH) continue;
+      for (let ly = base + th - 3; ly <= base + th; ly++) {
+        const rad = ly >= base + th - 1 ? 1 : 2;
+        for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
+          if (Math.abs(dx) === rad && Math.abs(dz) === rad && (rad === 1 ? ly === base + th : hash3i(wx + dx, ly, wz + dz, seed) < 0.5)) continue;
+          const x = tx + dx, z = tz + dz; if (x < 0 || z < 0 || x >= CS || z >= CS) continue;
+          const i = idx3(x, ly, z); if (bl[i] === B.AIR) bl[i] = leaf;
+        }
+      }
+      if (tx >= 0 && tz >= 0 && tx < CS && tz < CS) {
+        const gi = idx3(tx, col.h, tz); if (bl[gi] !== B.GRASS && bl[gi] !== B.SNOW) {
+          // ground was carved or not grass: remove leaves we placed? keep simple: still plant if solid
+          if (!IS_SOLID[bl[gi]]) continue;
+        }
+        bl[gi] = B.DIRT;
+        for (let y = base; y < base + th; y++) bl[idx3(tx, y, tz)] = log;
+      }
+    }
+    // ground plants
+    for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+      const col = cols[z * CS + x], y = col.h + 1; if (y >= WH) continue;
+      if (bl[idx3(x, col.h, z)] !== B.GRASS || bl[idx3(x, y, z)] !== B.AIR) continue;
+      const r = hash3i(bx + x, 1, bz + z, seed + 5);
+      const grassy = col.biome === 'plains' ? 0.12 : 0.06;
+      if (r < grassy) bl[idx3(x, y, z)] = B.TALL_GRASS;
+      else if (r < grassy + 0.012) bl[idx3(x, y, z)] = B.FLOWER;
+    }
+    // player edits
+    const ed = this.edits.get(ckey(ch.cx, ch.cz));
+    if (ed) for (const [i, id] of ed) bl[i] = id;
+    this.updateHeightmap(ch);
+    ch.state = 1;
+  }
+
+  updateHeightmap(ch) {
+    for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+      let y = WH - 1; while (y > 0 && !IS_SOLID[ch.blocks[idx3(x, y, z)]] && ch.blocks[idx3(x, y, z)] !== B.WATER) y--;
+      ch.heightmap[z * CS + x] = y;
+    }
+  }
+
+  // ---------------- lighting ----------------
+  // Light for a chunk is solved over its 3x3 neighbourhood so light crossing borders is exact within 15 blocks.
+  computeLight(ch) {
+    const R = 48, RB = this.regionB, RS = this.regionS, RL = this.regionL, Q = this.lightQueue, QM = Q.length - 1;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const n = this.chunks.get(ckey(ch.cx + dx, ch.cz + dz));
+      const ox = (dx + 1) * CS, oz = (dz + 1) * CS;
+      for (let y = 0; y < WH; y++) for (let z = 0; z < CS; z++) {
+        const ri = (y * R + oz + z) * R + ox, ci = (y * CS + z) * CS;
+        if (n && n.state >= 1) RB.set(n.blocks.subarray(ci, ci + CS), ri);
+        else RB.fill(B.STONE, ri, ri + CS);
+      }
+    }
+    RS.fill(0); RL.fill(0);
+    let qh = 0, qt = 0;
+    // sky columns
+    for (let z = 0; z < R; z++) for (let x = 0; x < R; x++) {
+      let v = 15;
+      for (let y = WH - 1; y >= 0; y--) {
+        const i = (y * R + z) * R + x, op = LIGHT_OP[RB[i]];
+        if (op >= 15) break; v -= op; if (v <= 0) break; RS[i] = v;
+      }
+    }
+    // seeds: lit cells next to darker transparent cells
+    const SL = R * R;
+    for (let y = 0; y < WH; y++) for (let z = 1; z < R - 1; z++) for (let x = 1; x < R - 1; x++) {
+      const i = (y * R + z) * R + x, v = RS[i]; if (v < 2) continue;
+      if ((RS[i + 1] < v - 1 && LIGHT_OP[RB[i + 1]] < 15) || (RS[i - 1] < v - 1 && LIGHT_OP[RB[i - 1]] < 15) ||
+          (RS[i + R] < v - 1 && LIGHT_OP[RB[i + R]] < 15) || (RS[i - R] < v - 1 && LIGHT_OP[RB[i - R]] < 15) ||
+          (y > 0 && RS[i - SL] < v - 1 && LIGHT_OP[RB[i - SL]] < 15)) { Q[qt++ & QM] = i; }
+    }
+    const spread = (L) => {
+      while (qh !== qt) {
+        const i = Q[qh++ & QM], v = L[i]; if (v <= 1) continue;
+        const x = i % R, z = ((i / R) | 0) % R, y = (i / SL) | 0;
+        const nb = [x > 0 ? i - 1 : -1, x < R - 1 ? i + 1 : -1, z > 0 ? i - R : -1, z < R - 1 ? i + R : -1, y > 0 ? i - SL : -1, y < WH - 1 ? i + SL : -1];
+        for (let k = 0; k < 6; k++) {
+          const j = nb[k]; if (j < 0) continue; const op = LIGHT_OP[RB[j]]; if (op >= 15) continue;
+          const nv = v - 1 - op; if (nv > L[j]) { L[j] = nv; Q[qt++ & QM] = j; }
+        }
+      }
+    };
+    spread(RS);
+    qh = qt = 0;
+    for (let i = 0; i < RB.length; i++) { const e = EMIT[RB[i]]; if (e) { RL[i] = e; Q[qt++ & QM] = i; } }
+    spread(RL);
+    const L = ch.light;
+    for (let y = 0; y < WH; y++) for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+      const ri = (y * R + z + CS) * R + x + CS; L[idx3(x, y, z)] = (RS[ri] << 4) | RL[ri];
+    }
+    ch.state = Math.max(ch.state, 2); ch.needsLight = false;
+  }
+
+  // ---------------- meshing ----------------
+  buildMesh(ch) {
+    const P = 18, PB = this.padB, PL = this.padL;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const n = this.chunks.get(ckey(ch.cx + dx, ch.cz + dz));
+      const x0 = dx < 0 ? CS - 1 : 0, x1 = dx > 0 ? 1 : CS, z0 = dz < 0 ? CS - 1 : 0, z1 = dz > 0 ? 1 : CS;
+      for (let y = 0; y < WH; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
+        const px = x + dx * CS + 1, pz = z + dz * CS + 1;
+        if (px < 0 || pz < 0 || px >= P || pz >= P) continue;
+        const pi = (y * P + pz) * P + px;
+        if (n && n.state >= 1) { const ci = idx3(x, y, z); PB[pi] = n.blocks[ci]; PL[pi] = n.state >= 2 ? n.light[ci] : 0xF0; }
+        else { PB[pi] = B.STONE; PL[pi] = 0; }
+      }
+    }
+    const opaque = new MeshWriter(this.scratch), water = new MeshWriter(this.scratchW);
+    const pb = (x, y, z) => y < 0 ? B.BEDROCK : y >= WH ? B.AIR : PB[(y * P + z + 1) * P + x + 1];
+    const pl = (x, y, z) => y < 0 ? 0 : y >= WH ? 0xF0 : PL[(y * P + z + 1) * P + x + 1];
+    const bx = ch.cx * CS, bz = ch.cz * CS;
+    for (let y = 0; y < WH; y++) for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+      const id = PB[(y * P + z + 1) * P + x + 1]; if (id === B.AIR) continue;
+      const def = BLOCKS[id];
+      if (def.kind === 'plant' || def.kind === 'torch') {
+        const h = hash3i(bx + x, y, bz + z, 3), ox = def.kind === 'plant' ? (h - 0.5) * 0.3 : 0, oz = def.kind === 'plant' ? (hash3i(bx + x, y, bz + z, 4) - 0.5) * 0.3 : 0;
+        const l = pl(x, y, z), tile = TILE[def.tiles[1]];
+        const s = def.kind === 'torch' ? 0.5 : 0.48;
+        opaque.cross(x + 0.5 + ox, y, z + 0.5 + oz, s, tile, def.mat, l >> 4, l & 15, def.kind === 'plant');
+        continue;
+      }
+      if (def.kind === 'water') {
+        const above = pb(x, y + 1, z), lowTop = above !== B.WATER;
+        for (let f = 0; f < 6; f++) {
+          const F = FACES[f], nid = pb(x + F.n[0], y + F.n[1], z + F.n[2]);
+          if (nid === B.WATER || IS_OPAQUE[nid]) continue;
+          if (f === 3 && IS_SOLID[nid]) continue;
+          writeFace(water, F, x, y, z, TILE.sand, MAT.WATER, pb, pl, lowTop ? 0.875 : 1, true);
+        }
+        continue;
+      }
+      const tiles = def.tiles;
+      for (let f = 0; f < 6; f++) {
+        const F = FACES[f], nid = pb(x + F.n[0], y + F.n[1], z + F.n[2]);
+        if (IS_OPAQUE[nid]) continue;
+        if (nid === id && def.kind === 'cutout' && id === B.GLASS) continue;
+        const tile = TILE[f === 2 ? tiles[0] : f === 3 ? tiles[2] : tiles[1]];
+        let mat = def.mat; if (id === B.GRASS && f === 2) mat = MAT.GRASS;
+        writeFace(opaque, F, x, y, z, tile, mat, pb, pl, 1, false);
+      }
+    }
+    ch.needsMesh = false;
+    return { opaque: opaque.finish(), water: water.finish() };
+  }
+
+  // ---------------- access ----------------
+  getChunk(cx, cz) { return this.chunks.get(ckey(cx, cz)); }
+  getBlock(x, y, z) {
+    if (y < 0) return B.BEDROCK; if (y >= WH) return B.AIR;
+    const cx = Math.floor(x / CS), cz = Math.floor(z / CS), ch = this.chunks.get(ckey(cx, cz));
+    if (!ch || ch.state < 1) return B.STONE;
+    return ch.blocks[idx3(x - cx * CS, y, z - cz * CS)];
+  }
+  getLight(x, y, z) {
+    if (y >= WH) return 0xF0; if (y < 0) return 0;
+    const cx = Math.floor(x / CS), cz = Math.floor(z / CS), ch = this.chunks.get(ckey(cx, cz));
+    if (!ch || ch.state < 2) return 0xF0;
+    return ch.light[idx3(x - cx * CS, y, z - cz * CS)];
+  }
+  setBlock(x, y, z, id) {
+    if (y < 0 || y >= WH) return false;
+    const cx = Math.floor(x / CS), cz = Math.floor(z / CS), ch = this.chunks.get(ckey(cx, cz));
+    if (!ch || ch.state < 1) return false;
+    const i = idx3(x - cx * CS, y, z - cz * CS); ch.blocks[i] = id;
+    const k = ckey(cx, cz); if (!this.edits.has(k)) this.edits.set(k, new Map()); this.edits.get(k).set(i, id);
+    this.updateHeightmap(ch);
+    // relight/remesh this chunk now, neighbours within light range next frames
+    this.computeLight(ch); ch.needsMesh = true; this.urgent = ch;
+    const lx = x - cx * CS, lz = z - cz * CS;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dz) continue;
+      if ((dx < 0 && lx > 14) || (dx > 0 && lx < 1) || (dz < 0 && lz > 14) || (dz > 0 && lz < 1)) {
+        const n = this.chunks.get(ckey(cx + dx, cz + dz));
+        if (n && n.state >= 2) { n.needsLight = true; n.needsMesh = true; if (!this.dirtyQueue.includes(n)) this.dirtyQueue.push(n); }
+      }
+    }
+    return true;
+  }
+  isSolid(x, y, z) { return IS_SOLID[this.getBlock(x, y, z)] === 1; }
+  surfaceY(x, z) {
+    const cx = Math.floor(x / CS), cz = Math.floor(z / CS), ch = this.chunks.get(ckey(cx, cz));
+    if (!ch || ch.state < 1) return -1; return ch.heightmap[(z - cz * CS) * CS + (x - cx * CS)];
+  }
+
+  // voxel DDA
+  raycast(o, d, maxD, hitWater) {
+    let x = Math.floor(o[0]), y = Math.floor(o[1]), z = Math.floor(o[2]);
+    const sx = Math.sign(d[0]), sy = Math.sign(d[1]), sz = Math.sign(d[2]);
+    const tdx = Math.abs(1 / d[0]), tdy = Math.abs(1 / d[1]), tdz = Math.abs(1 / d[2]);
+    let tx = (sx > 0 ? x + 1 - o[0] : o[0] - x) * tdx, ty = (sy > 0 ? y + 1 - o[1] : o[1] - y) * tdy, tz = (sz > 0 ? z + 1 - o[2] : o[2] - z) * tdz;
+    if (!isFinite(tx)) tx = Infinity; if (!isFinite(ty)) ty = Infinity; if (!isFinite(tz)) tz = Infinity;
+    let face = [0, 0, 0], t = 0;
+    for (let i = 0; i < 64 && t <= maxD; i++) {
+      const id = this.getBlock(x, y, z);
+      if (id !== B.AIR && (id !== B.WATER || hitWater)) return { x, y, z, id, face, t };
+      if (tx < ty && tx < tz) { x += sx; t = tx; tx += tdx; face = [-sx, 0, 0]; }
+      else if (ty < tz) { y += sy; t = ty; ty += tdy; face = [0, -sy, 0]; }
+      else { z += sz; t = tz; tz += tdz; face = [0, 0, -sz]; }
+    }
+    return null;
+  }
+
+  serializeEdits() { const o = {}; for (const [k, m] of this.edits) o[k] = [...m]; return o; }
+}
+
+// ---------------- mesh building helpers ----------------
+// vertex: float32 x,y,z | u8 face, tile, mat, corner | u8 sky, block, ao, flags  (20 bytes)
+class MeshWriter {
+  constructor(buf) { this.buf = buf; this.f = new Float32Array(buf); this.u = new Uint8Array(buf); this.n = 0; this.ind = []; this.cap = buf.byteLength / 20; }
+  vert(x, y, z, face, tile, mat, corner, sky, blk, ao, flags) {
+    if (this.n >= this.cap) return false;
+    const o = this.n * 5; this.f[o] = x; this.f[o + 1] = y; this.f[o + 2] = z;
+    const b = o * 4 + 12; this.u[b] = face; this.u[b + 1] = tile; this.u[b + 2] = mat; this.u[b + 3] = corner;
+    this.u[b + 4] = sky; this.u[b + 5] = blk; this.u[b + 6] = ao; this.u[b + 7] = flags; this.n++; return true;
+  }
+  quad(flip) { const b = this.n - 4; if (flip) this.ind.push(b + 1, b + 2, b + 3, b + 1, b + 3, b); else this.ind.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+  cross(cx, y, cz, s, tile, mat, sky, blk, wave) {
+    const ft = wave ? 3 : 2;
+    const S = sky * 17, L = blk * 17;
+    const planes = [[[-s, -s], [s, s]], [[-s, s], [s, -s]]];
+    for (const [[ax, az], [bx2, bz2]] of planes) {
+      for (const side of [0, 1]) {
+        if (this.n + 4 > this.cap) return;
+        const p0 = side ? [cx + bx2, cz + bz2] : [cx + ax, cz + az], p1 = side ? [cx + ax, cz + az] : [cx + bx2, cz + bz2];
+        this.vert(p0[0], y + 1, p0[1], 2, tile, mat, 0, S, L, 255, ft);
+        this.vert(p1[0], y + 1, p1[1], 2, tile, mat, 1, S, L, 255, ft);
+        this.vert(p1[0], y, p1[1], 2, tile, mat, 3, S, L, 255, 2);
+        this.vert(p0[0], y, p0[1], 2, tile, mat, 2, S, L, 255, 2);
+        this.quad(false);
+      }
+    }
+  }
+  finish() {
+    if (!this.n) return null;
+    const v = this.buf.slice(0, this.n * 20), idx = this.n > 65535 ? new Uint32Array(this.ind) : new Uint16Array(this.ind);
+    return { verts: v, indices: idx, count: this.ind.length };
+  }
+}
+
+// faces: n, u axis, v axis (v points "down" the texture), point(u,v)
+const FACES = (() => {
+  const defs = [
+    { n: [1, 0, 0], p: (u, v) => [1, 1 - v, 1 - u] },
+    { n: [-1, 0, 0], p: (u, v) => [0, 1 - v, u] },
+    { n: [0, 1, 0], p: (u, v) => [u, 1, v] },
+    { n: [0, -1, 0], p: (u, v) => [u, 0, 1 - v] },
+    { n: [0, 0, 1], p: (u, v) => [u, 1 - v, 1] },
+    { n: [0, 0, -1], p: (u, v) => [1 - u, 1 - v, 0] },
+  ];
+  return defs.map((d, i) => {
+    let uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    const c = uv.map(([u, v]) => d.p(u, v));
+    const e1 = [c[1][0] - c[0][0], c[1][1] - c[0][1], c[1][2] - c[0][2]], e2 = [c[2][0] - c[0][0], c[2][1] - c[0][1], c[2][2] - c[0][2]];
+    if (V3.dot(V3.cross(e1, e2), d.n) < 0) uv = [uv[0], uv[3], uv[2], uv[1]];
+    const pu0 = d.p(0, 0), pu1 = d.p(1, 0), pv1 = d.p(0, 1);
+    const ua = [pu1[0] - pu0[0], pu1[1] - pu0[1], pu1[2] - pu0[2]], va = [pv1[0] - pu0[0], pv1[1] - pu0[1], pv1[2] - pu0[2]];
+    return { i, n: d.n, p: d.p, uv, ua, va };
+  });
+})();
+
+function writeFace(w, F, x, y, z, tile, mat, pb, pl, topH, isWater) {
+  if (w.n + 4 > w.cap) return;
+  const fx = x + F.n[0], fy = y + F.n[1], fz = z + F.n[2];
+  const aos = [];
+  for (let k = 0; k < 4; k++) {
+    const [u, v] = F.uv[k];
+    const s1 = [F.ua[0] * (u ? 1 : -1), F.ua[1] * (u ? 1 : -1), F.ua[2] * (u ? 1 : -1)];
+    const s2 = [F.va[0] * (v ? 1 : -1), F.va[1] * (v ? 1 : -1), F.va[2] * (v ? 1 : -1)];
+    const b1 = pb(fx + s1[0], fy + s1[1], fz + s1[2]), b2 = pb(fx + s2[0], fy + s2[1], fz + s2[2]);
+    const bc = pb(fx + s1[0] + s2[0], fy + s1[1] + s2[1], fz + s1[2] + s2[2]);
+    const o1 = IS_OPAQUE[b1], o2 = IS_OPAQUE[b2], oc = IS_OPAQUE[bc];
+    const ao = isWater ? 3 : (o1 && o2) ? 0 : 3 - (o1 + o2 + oc);
+    let sky = 0, blk = 0, cnt = 0;
+    const add = (lx, ly, lz, ok) => { if (!ok) return; const l = pl(lx, ly, lz); sky += l >> 4; blk += l & 15; cnt++; };
+    add(fx, fy, fz, true);
+    add(fx + s1[0], fy + s1[1], fz + s1[2], !o1);
+    add(fx + s2[0], fy + s2[1], fz + s2[2], !o2);
+    add(fx + s1[0] + s2[0], fy + s1[1] + s2[1], fz + s1[2] + s2[2], !oc && !(o1 && o2));
+    // the face's own cell might be opaque-adjacent (e.g. bottom of world); fall back to own cell
+    if (!cnt) { const l = pl(x, y, z); sky = l >> 4; blk = l & 15; cnt = 1; }
+    const p = F.p(u, v);
+    let py = p[1]; if (topH !== 1 && py > 0.5) py = topH;
+    w.vert(x + p[0], y + py, z + p[2], F.i, tile, mat, (u | (v << 1)), Math.round(sky / cnt * 17), Math.round(blk / cnt * 17), ao * 85, mat === MAT.LEAVES ? 3 : mat === MAT.GLASS ? 2 : 0);
+    aos.push(ao);
+  }
+  w.quad(aos[0] + aos[2] < aos[1] + aos[3]);
+}

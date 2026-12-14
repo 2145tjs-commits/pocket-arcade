@@ -1,0 +1,76 @@
+'use strict';
+// Procedural sound: everything is synthesized, no audio files.
+const AUDIO = {
+  ctx: null, master: null, noiseBuf: null, volume: 0.7, listener: [0, 0, 0],
+  init() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {}); return; }
+    try {
+      const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+      this.ctx = new C(); this.master = this.ctx.createGain(); this.master.gain.value = this.volume; this.master.connect(this.ctx.destination);
+      const len = this.ctx.sampleRate * 2, b = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.noiseBuf = b;
+      this.wind = this.loop(400, 'lowpass', 0); this.rain = this.loop(2600, 'highpass', 0); this.under = this.loop(250, 'lowpass', 0);
+    } catch (e) { this.ctx = null; }
+  },
+  setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = v; },
+  loop(freq, type, gain) {
+    const s = this.ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true;
+    const f = this.ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq;
+    const g = this.ctx.createGain(); g.gain.value = gain; s.connect(f); f.connect(g); g.connect(this.master); s.start();
+    return { g, f };
+  },
+  ambient(wind, rain, under) {
+    if (!this.ctx) return; const t = this.ctx.currentTime;
+    this.wind.g.gain.setTargetAtTime(wind * 0.05, t, 0.5); this.wind.f.frequency.setTargetAtTime(300 + wind * 300 + Math.sin(t * 0.3) * 120, t, 0.5);
+    this.rain.g.gain.setTargetAtTime(rain * 0.08, t, 0.5); this.under.g.gain.setTargetAtTime(under * 0.12, t, 0.2);
+  },
+  gainFor(pos) {
+    if (!pos) return 1; const d = Math.hypot(pos[0] - this.listener[0], pos[1] - this.listener[1], pos[2] - this.listener[2]);
+    return Math.max(0, 1 - d / 24);
+  },
+  burst(dur, freq, type, gain, q = 1, at = 0) {
+    const c = this.ctx, t = c.currentTime + at, s = c.createBufferSource(); s.buffer = this.noiseBuf;
+    const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = c.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(this.master); s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.02);
+  },
+  tone(f0, f1, dur, type, gain, at = 0) {
+    const c = this.ctx, t = c.currentTime + at, o = c.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
+    o.connect(lp); lp.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur + 0.02);
+  },
+  material(def) {
+    const s = def && def.sound;
+    return s === 'wood' ? [500, 'bandpass', 2] : s === 'grass' ? [2400, 'highpass', 0.7] : s === 'sand' ? [3200, 'highpass', 0.5] : s === 'gravel' ? [900, 'bandpass', 0.8]
+      : s === 'snow' ? [1800, 'lowpass', 0.6] : s === 'glass' ? [3800, 'bandpass', 6] : [1100, 'bandpass', 1.2];
+  },
+  step(def) { if (!this.ctx || !def) return; const [f, t, q] = this.material(def); this.burst(0.09, f * (0.9 + Math.random() * 0.2), t, 0.12, q); },
+  dig(def) { if (!this.ctx) return; const [f, t, q] = this.material(def); this.burst(0.12, f * 0.8 * (0.9 + Math.random() * 0.2), t, 0.22, q); },
+  breakBlock(def) {
+    if (!this.ctx) return; const [f, t, q] = this.material(def);
+    for (let i = 0; i < 3; i++) this.burst(0.18, f * (0.7 + Math.random() * 0.5), t, 0.3, q, i * 0.035);
+    if (def && def.sound === 'glass') for (let i = 0; i < 5; i++) this.tone(2000 + Math.random() * 3000, 1500, 0.2, 'sine', 0.05, i * 0.03);
+  },
+  play(name, pos) {
+    if (!this.ctx) return; const g = this.gainFor(pos); if (g <= 0) return;
+    switch (name) {
+      case 'place': this.burst(0.1, 700, 'bandpass', 0.3 * g, 1.2); break;
+      case 'hurt': this.tone(320, 160, 0.22, 'sawtooth', 0.18 * g); this.burst(0.08, 600, 'lowpass', 0.25 * g); break;
+      case 'land': this.burst(0.12, 400, 'lowpass', 0.25 * g); break;
+      case 'splash': for (let i = 0; i < 4; i++) this.burst(0.35, 1500 + i * 400, 'bandpass', 0.18 * g, 0.8, i * 0.04); break;
+      case 'eat': for (let i = 0; i < 4; i++) this.burst(0.07, 1800, 'bandpass', 0.2 * g, 2, i * 0.16); break;
+      case 'pop': this.tone(600, 1100, 0.08, 'sine', 0.12 * g); break;
+      case 'craft': this.burst(0.08, 900, 'bandpass', 0.2 * g, 2); this.tone(500, 700, 0.12, 'triangle', 0.06 * g, 0.05); break;
+      case 'swing': this.burst(0.12, 1200, 'bandpass', 0.08 * g, 0.7); break;
+      case 'hit': this.burst(0.1, 500, 'lowpass', 0.35 * g); break;
+      case 'pig': { const b = 220 + Math.random() * 60; this.tone(b, b * 0.7, 0.16, 'square', 0.08 * g); this.tone(b * 1.1, b * 0.8, 0.14, 'square', 0.06 * g, 0.2); break; }
+      case 'zombie': { const b = 90 + Math.random() * 30; this.tone(b, b * 0.75, 0.9, 'sawtooth', 0.12 * g); this.tone(b * 1.5, b, 0.7, 'sawtooth', 0.05 * g, 0.1); break; }
+      case 'zombieHurt': this.tone(160, 90, 0.3, 'sawtooth', 0.14 * g); break;
+      case 'break': this.tone(900, 300, 0.25, 'triangle', 0.1 * g); this.burst(0.2, 2000, 'highpass', 0.15 * g); break;
+      case 'click': this.tone(900, 900, 0.03, 'square', 0.03); break;
+    }
+  },
+};
