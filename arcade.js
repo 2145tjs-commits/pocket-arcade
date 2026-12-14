@@ -11,7 +11,7 @@
   const norm = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
   // One question (refreshed weekly). Answering it opens the code box; the code itself is never given away.
   const PUZZLES = [
-    { q: "&ldquo;I can&rsquo;t do Nathan!&rdquo; Finish the kid&rsquo;s complaint: <b class=\"mono\">You&rsquo;re playing on a controller with one million trillion ___</b>", a: [{"h":"c448a7e0f9bdf4d4b5c12e752da646788d569c15c930c849958f3e3b59a1b2a0"},{"h":"c448a7e0f9bdf4d4b5c12e752da646788d569c15c930c849958f3e3b59a1b2a0"},{"h":"a83b3e543ccd9eab8e681bcadd8354afa6ad4fe4d28c795eb1a49002e5d8f559"},{"h":"ac065e43db854ad28f614f51b322e428ec4e96541e1870663a305353e29a6d91"},{"h":"c448a7e0f9bdf4d4b5c12e752da646788d569c15c930c849958f3e3b59a1b2a0"},{"h":"b537b9f0d02a5c5571ce1a138773550e9f46039b7be5be7ba62cb4ae2a26cd7a"}] },
+    { q: "In Fortnite&rsquo;s record-breaking &ldquo;Out of Time&rdquo; finale this December, the pirate boss <b class=\"mono\">Captain X</b> finally pulled off his mask. Which real-life rapper was underneath?", a: [{"h":"54444aa7bc07ccec734fddb6f35b9918f914123ad2a0a6e5223d2cda95568de5"},{"h":"e0ddff81b6d058c3fbdfeb3e35504c9bbfa839cc2dcf7acd498605e0e0105f7f"},{"h":"c438b64c15e2dcd58d68594688cf3cfa66ca446acbb7047670370b1e4e663f48"},{"h":"141f53a6c01861a971a666b717ac7031e6450ee26762ef47a0eaeafb7fd378d1"},{"h":"a3dbe29f1bb15c00138e10b3d440f7506002a5d753e9f3669c905a314b737142"},{"h":"2dbea44b247c83cb63dc72896a0b316673735d21fe0059c284bcd9570281632a"}] },
   ];
   let box, term, mode = 'down', rain = null, busy = false, solvedCount = 0;
   let solved = false;
