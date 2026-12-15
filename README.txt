@@ -25,6 +25,11 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.19 (2026-12-15)
+- Lumenfall: item drops. Broken blocks, mob kills and thrown items (Q) land on the ground as spinning items you walk over to collect. Dying drops your inventory where you fell
+- Lumenfall: Creative mode (pick it next to New world). Fly with a double-tap of Space, break blocks instantly, infinite blocks, every item in the inventory, middle click picks a block
+- Lumenfall: online play. Press Esc in your world, Open to online, and share the 5-letter code; friends join from Play online on the title screen. Shared blocks, mobs, items, day and weather, name tags, and chat on T
+
 v12.18 (2026-12-15)
 - Backrooms Level 1 (The Underlot): the monster is the cone-headed listener again, instead of the Skin Stealer. It still hunts by sound
 

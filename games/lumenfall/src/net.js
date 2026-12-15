@@ -1,0 +1,93 @@
+'use strict';
+// Peer-to-peer connections for Lumenfall online play (WebRTC data channels).
+// Friends connect with one 5-letter code: the free public PeerJS broker passes the connection setup between them,
+// then all game traffic goes directly player to player (or through the free PeerJS TURN relay when routers block that).
+const ICE = { iceServers: [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+] };
+const NET_MAX = 7; // guests per host
+
+function waitIce(pc) {
+  return new Promise((res) => {
+    if (pc.iceGatheringState === 'complete') return res();
+    pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') res(); });
+    setTimeout(res, 5000); // relay candidates can take a little longer
+  });
+}
+
+class Peer {
+  constructor() {
+    this.pc = new RTCPeerConnection(ICE);
+    this.rel = null; this.fast = null; this.opened = false; this.closed = false;
+    this.onmsg = null; this.onopen = null; this.onclose = null;
+    this.pc.addEventListener('connectionstatechange', () => {
+      const s = this.pc.connectionState;
+      if (s === 'failed') this.failed = true;
+      if (s === 'failed' || s === 'closed' || (s === 'disconnected' && this.opened)) this._closed();
+    });
+  }
+  _closed() { if (!this.closed) { this.closed = true; this.onclose && this.onclose(); } }
+  _wire(ch) {
+    ch.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (e) { return; } this.onmsg && this.onmsg(m); };
+    ch.onopen = () => {
+      if (!this.opened && this.rel && this.fast && this.rel.readyState === 'open' && this.fast.readyState === 'open') { this.opened = true; this.onopen && this.onopen(); }
+    };
+    ch.onclose = () => this._closed();
+  }
+  // The joining player makes the offer.
+  async offerRaw() {
+    this.rel = this.pc.createDataChannel('rel', { ordered: true });
+    this.fast = this.pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 });
+    this._wire(this.rel); this._wire(this.fast);
+    await this.pc.setLocalDescription(await this.pc.createOffer());
+    await waitIce(this.pc);
+    const d = this.pc.localDescription; return { type: d.type, sdp: d.sdp };
+  }
+  // The host answers it.
+  async answerRaw(desc) {
+    this.pc.ondatachannel = (e) => { if (e.channel.label === 'rel') this.rel = e.channel; else this.fast = e.channel; this._wire(e.channel); };
+    await this.pc.setRemoteDescription(desc);
+    await this.pc.setLocalDescription(await this.pc.createAnswer());
+    await waitIce(this.pc);
+    const d = this.pc.localDescription; return { type: d.type, sdp: d.sdp };
+  }
+  async acceptAnswerRaw(desc) { await this.pc.setRemoteDescription(desc); }
+  send(o, fast) {
+    const ch = fast ? this.fast : this.rel;
+    if (ch && ch.readyState === 'open') { try { ch.send(JSON.stringify(o)); } catch (e) { /* channel busy */ } }
+  }
+  close() { this.closed = true; try { this.pc.close(); } catch (e) { /* already closed */ } }
+}
+
+// ---- one-code rooms ----
+const BROKER = 'wss://0.peerjs.com/peerjs';
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
+const makeCode = () => Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+const cleanCode = (c) => (c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+const roomId = (code) => 'lumenfall-v1-' + code;
+class Signal {
+  constructor(id) { this.id = id; this.onmsg = null; this.onclose = null; this.ws = null; this.hb = 0; }
+  open() {
+    return new Promise((res, rej) => {
+      const tok = Math.random().toString(36).slice(2, 12);
+      let ws; try { ws = new WebSocket(`${BROKER}?key=peerjs&id=${encodeURIComponent(this.id)}&token=${tok}&version=1.5.4`); } catch (e) { rej(e); return; }
+      this.ws = ws; let done = false;
+      const fin = (err) => { if (done) return; done = true; clearTimeout(t); err ? rej(err) : res(); };
+      const t = setTimeout(() => fin(new Error('timeout')), 9000);
+      ws.onmessage = (e) => {
+        let m; try { m = JSON.parse(e.data); } catch (e) { return; }
+        if (m.type === 'OPEN') fin();
+        else if (m.type === 'ID-TAKEN') fin(new Error('taken'));
+        else if (m.type === 'ERROR') fin(new Error((m.payload && m.payload.msg) || 'broker error'));
+        else if (m.type !== 'HEARTBEAT' && this.onmsg) this.onmsg(m);
+      };
+      ws.onerror = () => fin(new Error('broker unreachable'));
+      ws.onclose = () => { clearInterval(this.hb); fin(new Error('closed')); this.onclose && this.onclose(); };
+      this.hb = setInterval(() => this.send({ type: 'HEARTBEAT' }), 5000);
+    });
+  }
+  send(o) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); }
+  to(dst, type, payload) { this.send({ type, dst, payload }); }
+  close() { clearInterval(this.hb); this.onclose = null; try { this.ws && this.ws.close(); } catch (e) { /* gone */ } }
+}

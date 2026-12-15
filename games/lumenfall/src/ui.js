@@ -63,7 +63,9 @@ const UI = {
     this.cursor = null;
     const onSlot = (e) => {
       const el = e.target.closest('.slot'); if (!el || !el.closest('#inventory')) return;
-      e.preventDefault(); this.slotClick(+el.dataset.i, e.button === 2, e.shiftKey);
+      e.preventDefault();
+      if (el.dataset.c !== undefined) this.creativeClick(+el.dataset.c, e.shiftKey, e.button === 2);
+      else this.slotClick(+el.dataset.i, e.button === 2, e.shiftKey);
     };
     this.$('inventory').addEventListener('mousedown', onSlot);
     this.$('inventory').addEventListener('contextmenu', e => e.preventDefault());
@@ -91,9 +93,15 @@ const UI = {
     for (let i = 0; i < 9; i++) { els[i].innerHTML = this.slotHTML(p.inv.slots[i]); els[i].classList.toggle('sel', i === p.selected); }
   },
   renderInventory() {
-    const p = this.g.player;
-    for (const el of document.querySelectorAll('#inventory .slot')) { const s = p.inv.slots[+el.dataset.i]; el.innerHTML = this.slotHTML(s); el.title = s ? ITEMS[s.id].name : ''; }
+    const p = this.g.player, cr = p.creative;
+    this.$('craftCol').hidden = cr; this.$('creativeCol').hidden = !cr;
+    if (cr && !this.$('creativeGrid').children.length) {
+      this.$('creativeGrid').innerHTML = Object.keys(ITEMS).map(Number).filter(id => id !== B.AIR && id !== B.WATER && ITEMS[id] && ICON[id])
+        .map(id => `<div class="slot" data-c="${id}" title="${ITEMS[id].name}"><img src="${ICON[id]}" alt=""></div>`).join('');
+    }
+    for (const el of document.querySelectorAll('#inventory .slot[data-i]')) { const s = p.inv.slots[+el.dataset.i]; el.innerHTML = this.slotHTML(s); el.title = s ? ITEMS[s.id].name : ''; }
     const cs = this.$('cursorStack'); cs.innerHTML = this.slotHTML(this.cursor); cs.hidden = !this.cursor;
+    if (cr) return;
     const st = this.g.stations, filt = this.$('recipeFilter').checked;
     this.$('stationInfo').textContent = st.size ? 'Near: ' + [...st].map(s => s === 'table' ? 'crafting table' : 'furnace').join(', ') : 'No station nearby: hand crafting only';
     this.$('recipes').innerHTML = RECIPES.map((r, i) => {
@@ -125,14 +133,27 @@ const UI = {
     }
     AUDIO.play('click'); this.renderInventory(); this.renderHotbar();
   },
+  // creative palette: click takes one (shift: a full stack); clicking it while holding something throws that away
+  creativeClick(id, shift, right) {
+    if (this.cursor) { this.cursor = null; }
+    else {
+      const it = ITEMS[id], n = shift || right ? 1 : it.stack;
+      const stack = { id, count: shift ? it.stack : n, dur: it.dur || undefined };
+      if (shift) { const inv = this.g.player.inv, i = inv.slots.findIndex((q, k) => k < 9 && !q); if (i >= 0) inv.slots[i] = stack; else inv.slots[this.g.player.selected] = stack; }
+      else this.cursor = stack;
+    }
+    AUDIO.play('click'); this.renderInventory(); this.renderHotbar();
+  },
   closeInventory() {
-    if (this.cursor) { this.g.player.inv.add(this.cursor.id, this.cursor.count, this.cursor.dur); this.cursor = null; }
+    if (this.cursor) { if (!this.g.player.creative) { const left = this.g.player.inv.add(this.cursor.id, this.cursor.count, this.cursor.dur); if (left) { const p = this.g.player; this.g.spawnDrop(this.cursor.id, left, this.cursor.dur, p.eyePos, null, 1.5); } } this.cursor = null; }
     this.$('cursorStack').hidden = true;
   },
   icons(n, full, half, empty) { let h = ''; for (let i = 0; i < 10; i++) { const v = n - i * 2; h += `<img src="${v >= 2 ? full : v === 1 ? half : empty}" alt="">`; } return h; },
   renderStats() {
-    const p = this.g.player, key = `${p.health}|${p.food}|${Math.ceil(p.air)}|${p.headInWater}`;
+    const p = this.g.player, key = `${p.health}|${p.food}|${Math.ceil(p.air)}|${p.headInWater}|${p.creative}|${p.flying}`;
     if (key === this.statKey) return; this.statKey = key;
+    this.$('stats').hidden = p.creative; this.$('air').hidden = p.creative;
+    this.$('modeTag').hidden = !p.creative; this.$('modeTag').textContent = p.flying ? 'Creative · flying' : 'Creative';
     this.$('hearts').innerHTML = this.icons(p.health, HUDI.heart, HUDI.heartHalf, HUDI.heartEmpty);
     this.$('hunger').innerHTML = this.icons(p.food, HUDI.food, HUDI.foodHalf, HUDI.foodEmpty);
     const b = Math.ceil(p.air / 1.5);
@@ -145,7 +166,8 @@ const UI = {
   tip(msg) { const t = this.$('tip'); t.textContent = msg; t.hidden = !msg; },
   itemName(name) { const t = this.$('itemName'); t.textContent = name; t.classList.add('on'); clearTimeout(this.it); this.it = setTimeout(() => t.classList.remove('on'), 1500); },
   show(id) {
-    for (const s of ['title', 'pause', 'settings', 'death', 'loading', 'inventory', 'help']) this.$(s).hidden = s !== id;
+    for (const s of ['title', 'pause', 'settings', 'death', 'loading', 'inventory', 'help', 'online']) this.$(s).hidden = s !== id;
+    if (id === 'pause' && this.g.renderNetPanel) this.g.renderNetPanel();
     this.$('hud').hidden = !(id === null || id === 'inventory');
     const a = this.$('arcadeLink'); if (a) a.hidden = !(id === 'title' || id === 'pause' || id === 'death');
   },

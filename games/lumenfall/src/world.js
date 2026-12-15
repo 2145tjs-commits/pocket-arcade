@@ -316,6 +316,14 @@ class World {
     return null;
   }
 
+  // edits from other players: apply now if the chunk is here, otherwise remember it for when it generates
+  applyEdit(x, y, z, id) {
+    if (y < 0 || y >= WH) return;
+    if (this.getBlock(x, y, z) === id) return;
+    if (this.setBlock(x, y, z, id)) return;
+    const cx = Math.floor(x / CS), cz = Math.floor(z / CS), k = ckey(cx, cz);
+    if (!this.edits.has(k)) this.edits.set(k, new Map()); this.edits.get(k).set(idx3(x - cx * CS, y, z - cz * CS), id);
+  }
   serializeEdits() { const o = {}; for (const [k, m] of this.edits) o[k] = [...m]; return o; }
 }
 

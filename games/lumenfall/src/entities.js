@@ -68,13 +68,14 @@ class Player {
     this.health = 20; this.food = 20; this.saturation = 5; this.exhaustion = 0; this.air = 15;
     this.inv = new Inventory(); this.selected = 0; this.invuln = 0; this.hurtFlash = 0; this.dead = false;
     this.fallStart = null; this.regenTimer = 0; this.starveTimer = 0; this.drownTimer = 0; this.sprinting = false; this.sneaking = false;
-    this.walkDist = 0; this.stepAcc = 0; this.spawn = null; this.lastDamage = '';
+    this.walkDist = 0; this.stepAcc = 0; this.spawn = null; this.lastDamage = ''; this.creative = false; this.flying = false;
   }
   get eyePos() { return [this.pos[0], this.pos[1] + (this.sneaking ? this.eye - 0.12 : this.eye), this.pos[2]]; }
   get forward() { const cp = Math.cos(this.pitch); return [-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp]; }
   get held() { return this.inv.slots[this.selected]; }
   hurt(amount, source, kb) {
     if (this.dead || this.invuln > 0 || amount <= 0) return false;
+    if (this.creative && source !== 'fell out of the world') return false;
     this.health = Math.max(0, this.health - amount); this.invuln = 0.5; this.hurtFlash = 1; this.lastDamage = source;
     this.exhaustion += 0.1;
     if (kb) { this.vel[0] += kb[0]; this.vel[2] += kb[2]; this.vel[1] = Math.max(this.vel[1], 5); }
@@ -95,14 +96,19 @@ class Player {
     this.sneaking = !!input.sneak && !this.inWater;
     this.sprinting = !!input.sprint && input.fwd > 0 && this.food > 6 && !this.sneaking;
     // movement intent
-    const sp = this.inWater ? 2.4 : this.sneaking ? 1.3 : this.sprinting ? 5.6 : 4.3;
+    if (!this.creative) this.flying = false;
+    if (this.flying) { this.sneaking = false; this.sprinting = !!input.sprint && input.fwd > 0; }
+    const sp = this.flying ? (this.sprinting ? 21 : 10.9) : this.inWater ? 2.4 : this.sneaking ? 1.3 : this.sprinting ? 5.6 : 4.3;
     const f = [-Math.sin(this.yaw), -Math.cos(this.yaw)], r = [Math.cos(this.yaw), -Math.sin(this.yaw)];
     let mx = f[0] * input.fwd + r[0] * input.strafe, mz = f[1] * input.fwd + r[1] * input.strafe;
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
-    const accel = this.onGround ? 18 : this.inWater ? 6 : 4.5;
+    const accel = this.flying ? 9 : this.onGround ? 18 : this.inWater ? 6 : 4.5;
     const k = 1 - Math.exp(-accel * dt);
     this.vel[0] += (mx * sp - this.vel[0]) * k; this.vel[2] += (mz * sp - this.vel[2]) * k;
-    if (this.inWater) {
+    if (this.flying) {
+      const vy = ((input.jump ? 1 : 0) - (input.sneak ? 1 : 0)) * 8;
+      this.vel[1] += (vy - this.vel[1]) * (1 - Math.exp(-12 * dt)); this.fallStart = null;
+    } else if (this.inWater) {
       this.vel[1] -= 7 * dt; this.vel[1] *= Math.exp(-2.2 * dt);
       if (input.jump) this.vel[1] = Math.min(this.vel[1] + 22 * dt, 3.2);
       if (input.jump && this.hitWall) this.vel[1] = 4.6; // climb out of water onto ledges
@@ -114,6 +120,9 @@ class Player {
     const y0 = this.pos[1];
     const sub = Math.max(1, Math.ceil(Math.hypot(...this.vel) * dt / 0.4));
     for (let i = 0; i < sub; i++) physicsStep(world, this, dt / sub, this.sneaking);
+    if (this.flying && this.onGround && input.sneak) this.flying = false; // touch down
+    if (this.flying) this.onGround = false;
+    if (this.creative) { this.food = 20; this.health = 20; this.air = 15; this.fallStart = null; }
     // fall damage
     if (!this.onGround && !this.inWater) { if (this.fallStart === null || this.pos[1] > this.fallStart) this.fallStart = Math.max(this.fallStart ?? -1e9, this.pos[1]); }
     if (this.onGround) {
@@ -155,6 +164,7 @@ class Mob {
     const T = MOB_TYPES[type]; this.type = type; this.T = T; this.pos = pos.slice(); this.vel = [0, 0, 0];
     this.hw = T.hw; this.h = T.h; this.hp = T.hp; this.yaw = Math.random() * 6.28; this.bodyYaw = this.yaw;
     this.onGround = false; this.hitWall = false; this.walk = 0; this.wanderT = 0; this.target = null; this.hurtT = 0; this.attackCd = 0;
+    this.nid = Mob.next = (Mob.next || 0) + 1;
     this.fleeT = 0; this.dead = false; this.deathT = 0; this.burnT = 0; this.soundT = 3 + Math.random() * 8; this.light = [1, 0];
   }
   damage(n, from) {
@@ -166,13 +176,16 @@ class Mob {
     if (this.hp <= 0) { this.dead = true; this.deathT = 0; }
     return true;
   }
-  update(world, dt, player, isDay) {
+  update(world, dt, players, isDay) {
+    if (!Array.isArray(players)) players = [players];
+    let player = players[0], best = 1e9;
+    for (const q of players) { if (q.dead || q.creative) continue; const d = Math.hypot(q.pos[0] - this.pos[0], q.pos[2] - this.pos[2]); if (d < best) { best = d; player = q; } }
     this.hurtT = Math.max(0, this.hurtT - dt); this.attackCd = Math.max(0, this.attackCd - dt);
     if (this.dead) { this.deathT += dt; return; }
     const inWater = blockAt(world, [this.pos[0], this.pos[1] + 0.3, this.pos[2]]) === B.WATER;
     let mx = 0, mz = 0, sp = this.T.speed;
     const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2], dist = Math.hypot(dx, dz), dy = player.pos[1] - this.pos[1];
-    if (this.type === 'zombie' && !player.dead && dist < 36 && Math.abs(dy) < 12) {
+    if (this.type === 'zombie' && !player.dead && !player.creative && dist < 36 && Math.abs(dy) < 12) {
       mx = dx / (dist || 1); mz = dz / (dist || 1);
       if (dist < 1.1 && Math.abs(dy) < 1.8 && this.attackCd <= 0) {
         this.attackCd = 1.1;
@@ -193,7 +206,7 @@ class Mob {
     else this.vel[1] -= 28 * dt;
     if (this.hitWall && this.onGround && (mx || mz)) this.vel[1] = 8.4;
     // keep out of the player's body
-    if (!player.dead) {
+    for (const player of players) if (!player.dead) {
       const sx = this.pos[0] - player.pos[0], sz = this.pos[2] - player.pos[2], sd = Math.hypot(sx, sz), minD = this.hw + player.hw;
       if (sd < minD && Math.abs(this.pos[1] - player.pos[1]) < 1.6) { const push = (minD - sd) / (sd || 1) * 0.5; this.vel[0] += sx * push * 8; this.vel[2] += sz * push * 8; }
     }
@@ -248,5 +261,73 @@ class Mob {
       t0 = Math.max(t0, ta); t1 = Math.min(t1, tb); if (t0 > t1) return -1;
     }
     return t0;
+  }
+}
+
+// ---------- dropped items ----------
+class ItemDrop {
+  constructor(id, count, dur, pos, vel, pickDelay) {
+    this.id = id; this.count = count; this.dur = dur; this.pos = pos.slice();
+    this.vel = vel ? vel.slice() : [(Math.random() - 0.5) * 2.4, 3.2 + Math.random(), (Math.random() - 0.5) * 2.4];
+    this.hw = 0.12; this.h = 0.24; this.age = 0; this.pickT = pickDelay === undefined ? 0.5 : pickDelay;
+    this.spin = Math.random() * 6.283; this.light = [1, 0]; this.onGround = false;
+    this.uid = ItemDrop.next = (ItemDrop.next || 0) + 1;
+  }
+  update(world, dt) {
+    this.age += dt; this.pickT -= dt; this.spin += dt * 1.7;
+    const bx = Math.floor(this.pos[0]), by = Math.floor(this.pos[1] + 0.05), bz = Math.floor(this.pos[2]);
+    if (world.isSolid(bx, by, bz)) { // buried by a placed block: pop out on top
+      let y = by; while (y < WH - 1 && world.isSolid(bx, y, bz)) y++; this.pos[1] = y + 0.01; this.vel = [0, 0, 0];
+    }
+    const water = world.getBlock(bx, by, bz) === B.WATER;
+    if (water) { this.vel[1] += (1.4 - this.vel[1]) * Math.min(1, dt * 3); this.vel[0] *= Math.exp(-2 * dt); this.vel[2] *= Math.exp(-2 * dt); }
+    else this.vel[1] = Math.max(this.vel[1] - 22 * dt, -30);
+    physicsStep(world, this, dt, false);
+    if (this.onGround) { const f = Math.exp(-9 * dt); this.vel[0] *= f; this.vel[2] *= f; }
+    const L = world.getLight(bx, Math.floor(this.pos[1] + 0.2), bz); this.light = [(L >> 4) / 15, (L & 15) / 15];
+  }
+}
+
+// ---------- other players (online) ----------
+const SHIRTS = [[0.16, 0.62, 0.64], [0.85, 0.36, 0.24], [0.33, 0.6, 0.25], [0.52, 0.33, 0.72], [0.9, 0.72, 0.22], [0.22, 0.42, 0.82], [0.88, 0.45, 0.6], [0.4, 0.4, 0.44]];
+class RemotePlayer {
+  constructor(id, name) {
+    this.id = id; this.name = name || 'Player'; this.pos = null; this.tpos = null; this.yaw = 0; this.tyaw = 0; this.pitch = 0;
+    this.walk = 0; this.swing = 0; this.sneak = false; this.dead = false; this.creative = false; this.hw = 0.3; this.h = 1.8;
+    this.light = [1, 0]; this.speed = 0; this.shirt = SHIRTS[id % SHIRTS.length]; this.seen = 0; this.hurtT = 0;
+  }
+  setState(s) {
+    this.tpos = s.p; this.tyaw = s.y; this.pitch = s.pi || 0; this.sneak = !!s.s; this.dead = !!s.d; this.creative = !!s.c; this.full = !!s.f;
+    if (s.sw) this.swing = 1; if (!this.pos) { this.pos = s.p.slice(); this.yaw = s.y; } this.seen = performance.now();
+  }
+  update(world, dt) {
+    if (!this.pos) return;
+    this.swing = Math.max(0, this.swing - dt * 3.2); this.hurtT = Math.max(0, this.hurtT - dt);
+    const d = [this.tpos[0] - this.pos[0], this.tpos[1] - this.pos[1], this.tpos[2] - this.pos[2]];
+    if (Math.hypot(...d) > 8) this.pos = this.tpos.slice();
+    else { const k = 1 - Math.exp(-14 * dt); for (let i = 0; i < 3; i++) this.pos[i] += d[i] * k; }
+    const hv = Math.hypot(d[0], d[2]); this.speed += (Math.min(hv * 10, 6) - this.speed) * Math.min(1, dt * 8); this.walk += this.speed * dt;
+    let dy = this.tyaw - this.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); this.yaw += dy * Math.min(1, dt * 14);
+    const L = world.getLight(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 1.6), Math.floor(this.pos[2])); this.light = [(L >> 4) / 15, (L & 15) / 15];
+  }
+  // Mobs on the host attack remote players through this; the game sends the damage over the network
+  hurt(amount, source, kb) { if (this.dead || this.creative || this.hurtT > 0) return false; this.hurtT = 0.5; if (this.onHurt) this.onHurt(amount, source, kb); return true; }
+  parts(cam) {
+    if (!this.pos || this.dead) return [];
+    const P = this.pos, yaw = this.yaw + Math.PI, sw = Math.sin(this.walk * 1.6) * 0.75 * Math.min(1, this.speed / 2);
+    const swing = Math.sin(Math.min(1, this.swing) * Math.PI), dip = this.sneak ? 0.15 : 0, out = [];
+    const part = (off, size, rx, pivot, color, extra) => {
+      const o = rotY(off, yaw);
+      out.push(Object.assign({ m: M4.model(P[0] + o[0] - cam[0], P[1] + o[1] - cam[1], P[2] + o[2] - cam[2], yaw, rx, size[0], size[1], size[2], pivot[0], pivot[1], pivot[2]), color }, extra || {}));
+    };
+    const skin = [0.85, 0.64, 0.5], pants = [0.2, 0.24, 0.46], hair = [0.28, 0.18, 0.11];
+    part([0, 1.5 - dip, 0], [0.5, 0.5, 0.5], -this.pitch, [0, -0.5, 0], skin, { face: 1, color2: [0.12, 0.1, 0.25] });
+    part([0, 1.5 - dip, 0], [0.52, 0.1, 0.52], -this.pitch, [0, -4.5, 0], hair, { tex: [8, 2, 8] });
+    part([0, 1.5 - dip, 0], [0.5, 0.75, 0.26], this.sneak ? 0.35 : 0, [0, 0.5, 0], this.shirt, { tex: [8, 12, 4] });
+    part([-0.37, 1.45 - dip, 0], [0.24, 0.75, 0.24], -sw - swing * 1.4, [0, 0.5, 0], skin, { tex: [4, 12, 4] });
+    part([0.37, 1.45 - dip, 0], [0.24, 0.75, 0.24], sw, [0, 0.5, 0], skin, { tex: [4, 12, 4] });
+    part([-0.125, 0.75, 0], [0.25, 0.75, 0.25], sw, [0, 0.5, 0], pants, { tex: [4, 12, 4] });
+    part([0.125, 0.75, 0], [0.25, 0.75, 0.25], -sw, [0, 0.5, 0], pants, { tex: [4, 12, 4] });
+    return out;
   }
 }

@@ -159,7 +159,7 @@
 const aurl = (p) => { try { return chrome.runtime.getURL(p); } catch { return p; } };
 // Pocket Arcade launcher: shared by the toolbar popup and the full-tab arcade page.
 const GAMES = [
-  { id: 'lumenfall', ver: '1.1', name: 'Lumenfall', tag: 'Voxel survival', blurb: 'Punch trees, craft tools, mine for iron and survive the night against zombies in a blocky world lit with soft shadows, rippling water, caustics and god rays.', color: '#ff7a59', badges: ['3D', 'Survival', 'New'] },
+  { id: 'lumenfall', ver: '1.2', name: 'Lumenfall', tag: 'Voxel survival', blurb: 'Punch trees, craft tools, mine for iron and survive the night against zombies in a blocky world lit with soft shadows, rippling water, caustics and god rays.', color: '#ff7a59', badges: ['3D', 'Survival', 'New'] },
   { id: 'frostline', ver: '1.2', name: 'Frostline', tag: 'First-person shooter', blurb: 'Hold Outpost 07 in a mountain snowstorm. Take down five waves of rogue drones and face the carrier in a first-person firefight.', color: '#ff673c', badges: ['3D', 'Solo', 'FPS'] },
   { id: 'stormfall', ver: '2.7', name: 'Stormfall', tag: '3D battle royale', blurb: 'Skydive onto a hilly island, loot chests, build forts and be the last one standing. Play online with friends.', color: '#8a5cff', badges: ['3D', 'Online', 'Building'] },
   { id: 'neon-bay-3d', ver: '4.5', name: 'Neon Bay 3D', tag: 'Open-world city', blurb: 'Cruise a neon beach city with missions, cars, bikes, shops to rob, an armory, a garage and the bay all around.', color: '#ff4fd8', badges: ['3D', 'Story', 'Cars'] },
@@ -296,7 +296,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '12.18'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '12.19'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

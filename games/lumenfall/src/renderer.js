@@ -1,4 +1,5 @@
 'use strict';
+const DROP_VERTS = 12000;
 const QUALITY = {
   low:    { renderDist: 6,  resScale: 0.75, shadowRes: 1024, shadowSamples: 8,  shadowRadius: 96,  ssao: false, ssaoSamples: 6,  ssr: true,  ssrSteps: 16, vl: false, vlSteps: 8,  clouds: true, cloudSteps: 10, caustics: false, contact: false, waveIters: 6 },
   medium: { renderDist: 8,  resScale: 1,    shadowRes: 2048, shadowSamples: 12, shadowRadius: 112, ssao: true,  ssaoSamples: 6,  ssr: true,  ssrSteps: 20, vl: true,  vlSteps: 8,  clouds: true, cloudSteps: 12, caustics: true,  contact: true, waveIters: 8 },
@@ -221,6 +222,24 @@ class Renderer {
   }
   freeChunk(ch) { this.freeMesh(ch.mesh); this.freeMesh(ch.water); ch.mesh = ch.water = null; }
 
+  // dropped items: one dynamic mesh, drawn piece by piece with each item's own rotation
+  setDropMesh(m, ranges) {
+    const gl = this.gl;
+    if (!this.dropVAO) {
+      this.dropVAO = gl.createVertexArray(); gl.bindVertexArray(this.dropVAO);
+      this.dropVBO = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.dropVBO); gl.bufferData(gl.ARRAY_BUFFER, DROP_VERTS * 20, gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribIPointer(1, 4, gl.UNSIGNED_BYTE, 20, 12);
+      gl.enableVertexAttribArray(2); gl.vertexAttribIPointer(2, 4, gl.UNSIGNED_BYTE, 20, 16);
+      this.dropIBO = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.dropIBO); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, DROP_VERTS * 3, gl.DYNAMIC_DRAW);
+      gl.bindVertexArray(null);
+    }
+    this.dropRanges = m ? ranges : null; if (!m) return;
+    gl.bindVertexArray(this.dropVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.dropVBO); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Uint8Array(m.verts));
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.dropIBO); gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, new Uint16Array(m.indices));
+    gl.bindVertexArray(null);
+  }
   // dynamic held-item mesh (terrain vertex format)
   setHandMesh(m) {
     const gl = this.gl;
@@ -302,6 +321,11 @@ class Renderer {
       const o = off(ch);
       if (!this.boxVisible(planes, o[0], 0 - cam[1], o[2], o[0] + CS, WH - cam[1], o[2] + CS)) continue;
       this.u3f(p, 'uChunkOffset', o); gl.bindVertexArray(ch.mesh.vao); gl.drawElements(gl.TRIANGLES, ch.mesh.count, ch.mesh.type, 0); this.chunkDraws++;
+    }
+    if (this.dropRanges && this.dropRanges.length) {
+      gl.disable(gl.CULL_FACE); this.u3f(p, 'uChunkOffset', [0, 0, 0]); gl.bindVertexArray(this.dropVAO);
+      for (const r of this.dropRanges) { this.m3(p, 'uHandRot', r.rot); gl.drawElements(gl.TRIANGLES, r.count, gl.UNSIGNED_SHORT, r.start * 2); }
+      this.m3(p, 'uHandRot', [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.enable(gl.CULL_FACE);
     }
     p = this.use('entityG', F); this.u1i(p, 'uShadowPass', 0); gl.bindVertexArray(this.cubeVAO);
     for (const e of entities) {

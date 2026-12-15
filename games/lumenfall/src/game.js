@@ -12,11 +12,11 @@ const Game = {
     this.loadSettings();
     try { this.renderer = new Renderer(this.canvas); this.renderer.compileAll(this.settings); }
     catch (e) { this.fatal(e); return; }
-    UI.init(this); this.bindInput(); this.bindMenus();
+    UI.init(this); this.bindInput(); this.bindMenus(); this.bindOnline();
     this.resize(); window.addEventListener('resize', () => this.resize());
     const save = this.readSave();
     UI.$('btnContinue').hidden = !save;
-    if (save) UI.$('continueInfo').textContent = `Day ${save.day + 1} · seed ${save.seedText}`;
+    if (save) UI.$('continueInfo').textContent = this.saveInfo(save);
     // the title screen shows the real world, rendered live
     this.startWorld(save ? save.seedText : 'lumenfall', null, true);
     UI.show('title');
@@ -36,22 +36,25 @@ const Game = {
   readSave() { try { return JSON.parse(store(SAVE_KEY) || 'null'); } catch (e) { return null; } },
 
   // ---------- world lifecycle ----------
-  startWorld(seedText, save, demo) {
+  startWorld(seedText, save, demo, opt) {
+    opt = opt || {};
     if (this.world) for (const ch of this.world.chunks.values()) this.renderer.freeChunk(ch);
     const seed = /^-?\d+$/.test(seedText) ? parseInt(seedText) : hashString(seedText);
     this.seedText = seedText;
-    this.world = new World(seed, save ? save.edits : null);
-    this.player = new Player(); this.mobs = []; this.sorted = null;
-    this.time = save ? save.time : 0.03; this.day = save ? save.day : 0;
-    this.rain = save ? save.rain : 0; this.rainTarget = save ? save.rainTarget : 0; this.wetness = this.rain;
+    this.world = new World(seed, save ? save.edits : opt.edits || null);
+    this.player = new Player(); this.mobs = []; this.drops = []; this.remotes = new Map(); this.sorted = null;
+    this.mode = (save && save.mode) || opt.mode || 'survival'; this.player.creative = this.mode === 'creative';
+    this.time = save ? save.time : opt.time ?? 0.03; this.day = save ? save.day : opt.day || 0;
+    this.rain = save ? save.rain : opt.rain || 0; this.rainTarget = save ? save.rainTarget : opt.rainTarget || 0; this.wetness = this.rain;
     this.weatherT = save ? save.weatherT : 300 + Math.random() * 400;
     this.tips = save ? save.tips || {} : {};
-    const spawn = save ? save.player.spawn : this.findSpawn();
+    const spawn = save ? save.player.spawn : opt.spawn || this.findSpawn();
     this.player.spawn = spawn;
     if (save) {
       const P = save.player; this.player.pos = P.pos; this.player.yaw = P.yaw; this.player.pitch = P.pitch;
       this.player.health = P.health; this.player.food = P.food; this.player.saturation = P.sat; this.player.selected = P.sel || 0;
-      P.inv.forEach((s, i) => { this.player.inv.slots[i] = s; });
+      P.inv.forEach((s, i) => { this.player.inv.slots[i] = s; }); this.player.flying = !!P.fly && this.player.creative;
+      if (save.drops) this.drops = save.drops.map(d => { const o = new ItemDrop(d[0], d[1], d[2] === null ? undefined : d[2], [d[3], d[4], d[5]], [0, 0, 0], 0); o.age = d[6] || 0; return o; });
     } else { this.player.pos = [spawn[0] + 0.5, spawn[1], spawn[2] + 0.5]; this.player.yaw = Math.PI * 0.75; }
     this.demo = !!demo; this.inGame = false; this.spawnReady = !!save;
     this.target = null; this.breakP = 0; this.swing = 0; this.attackCd = 0; this.placeCd = 0; this.mobSpawnT = 0; this.saveT = 0;
@@ -66,30 +69,40 @@ const Game = {
     for (let r = 0; r < 4000; r += 8) { const c = w.column(r, 0); if (c.h > SEA + 1) return [r, c.h + 1, 0]; }
     return [0, WH - 10, 0];
   },
-  newGame(seedText) {
+  newGame(seedText, mode) {
     seedText = (seedText || '').trim() || String(Math.floor(Math.random() * 1e9));
-    this.startWorld(seedText, null, false); this.beginLoading();
+    this.startWorld(seedText, null, false, { mode }); this.creativeKit(); this.beginLoading();
+  },
+  creativeKit() {
+    if (!this.player.creative || this.player.inv.slots.some(Boolean)) return;
+    [B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.PLANKS, B.LOG, B.GLASS, B.BRICKS, B.TORCH].forEach((id, i) => { this.player.inv.slots[i] = { id, count: 64 }; });
   },
   continueGame() { const s = this.readSave(); if (!s) return; this.startWorld(s.seedText, s, false); this.beginLoading(); },
   beginLoading() { this.state = 'loading'; UI.show('loading'); AUDIO.init(); AUDIO.setVolume(this.settings.volume); },
   enterPlay() {
     const p = this.player;
     if (!this.spawnReady) { const y = this.world.surfaceY(Math.floor(p.pos[0]), Math.floor(p.pos[2])); if (y > 0) p.pos[1] = y + 1; p.spawn = [Math.floor(p.pos[0]), p.pos[1], Math.floor(p.pos[2])]; this.spawnReady = true; }
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // Space must not press the menu button again
     this.inGame = true; this.demo = false; this.state = 'play'; UI.show(null); UI.renderHotbar(); UI.statKey = ''; this.lockPointer();
-    if (!this.tips.start) this.showTip('start', 'Hold left mouse on a tree to collect logs. Press E for your inventory and crafting.');
+    if (this.player.creative) this.showTip('creative', 'Creative mode: double-tap Space to fly (Space up, Shift down). Blocks break instantly. Press E for every block.');
+    else if (!this.tips.start) this.showTip('start', 'Hold left mouse on a tree to collect logs. Press E for your inventory and crafting.');
+    if (this.net && this.net.role === 'guest') UI.toast('Joined ' + (this.net.hostName || 'the host') + "'s world", 3500);
   },
   save() {
-    if (!this.inGame) return;
+    if (!this.inGame || (this.net && this.net.role === 'guest')) return; // guests play in the host's world
     const data = this.saveData();
     if (store(SAVE_KEY, JSON.stringify(data)) === null) { /* storage unavailable: play continues without saving */ }
   },
   saveData() {
     const p = this.player;
-    return { v: 1, seedText: this.seedText, time: this.time, day: this.day, rain: this.rain, rainTarget: this.rainTarget, weatherT: this.weatherT, tips: this.tips,
-      player: { pos: p.pos, yaw: p.yaw, pitch: p.pitch, health: p.health, food: p.food, sat: p.saturation, sel: p.selected, inv: p.inv.slots, spawn: p.spawn },
+    return { v: 1, mode: this.mode, seedText: this.seedText, time: this.time, day: this.day, rain: this.rain, rainTarget: this.rainTarget, weatherT: this.weatherT, tips: this.tips,
+      player: { pos: p.pos, yaw: p.yaw, pitch: p.pitch, health: p.health, food: p.food, sat: p.saturation, sel: p.selected, inv: p.inv.slots, spawn: p.spawn, fly: p.flying },
+      drops: this.drops.slice(-200).map(d => [d.id, d.count, d.dur === undefined ? null : d.dur, +d.pos[0].toFixed(2), +d.pos[1].toFixed(2), +d.pos[2].toFixed(2), Math.round(d.age)]),
       edits: this.world.serializeEdits() };
   },
-  quitToTitle() { this.save(); this.inGame = false; this.state = 'title'; this.demo = true; UI.$('btnContinue').hidden = !this.readSave(); const s = this.readSave(); if (s) UI.$('continueInfo').textContent = `Day ${s.day + 1} · seed ${s.seedText}`; UI.show('title'); },
+  quitToTitle() { const wasGuest = this.net && this.net.role === 'guest'; this.save(); if (this.net) this.netClose(); this.inGame = false; this.state = 'title';
+    if (wasGuest || this.leftGuest) { this.leftGuest = false; const s = this.readSave(); this.startWorld(s ? s.seedText : 'lumenfall', null, true); } this.state = 'title'; this.demo = true; UI.$('btnContinue').hidden = !this.readSave(); const s = this.readSave(); if (s) UI.$('continueInfo').textContent = this.saveInfo(s); UI.show('title'); },
+  saveInfo(s) { return `${s.mode === 'creative' ? 'Creative' : 'Survival'} · day ${s.day + 1} · seed ${s.seedText}`; },
   showTip(key, msg) { if (this.tips[key]) return; this.tips[key] = 1; UI.tip(msg); clearTimeout(this.tipT); this.tipT = setTimeout(() => UI.tip(''), 9000); },
 
   // ---------- chunk streaming ----------
@@ -138,6 +151,8 @@ const Game = {
         if (e.code === 'F3') { this.debug = !this.debug; UI.$('debug').hidden = !this.debug; e.preventDefault(); }
         if (e.code === 'F1') { UI.$('hud').classList.toggle('clean'); e.preventDefault(); }
         if (e.code === 'KeyQ') this.dropHeld(e.ctrlKey);
+        if (e.code === 'KeyT' && this.net) { this.openChat(); e.preventDefault(); }
+        if (e.code === 'Space' && this.player.creative && !e.repeat) { const n = performance.now(); if (n - (this.lastSpace || 0) < 350) { this.player.flying = !this.player.flying; this.lastSpace = 0; if (this.player.flying) this.player.vel[1] = 2; } else this.lastSpace = n; }
         if (e.code === 'ControlLeft' || e.code === 'ControlRight') this.sprintLatch = true;
         if (e.code === 'KeyW') { const n = performance.now(); if (!e.repeat && n - (this.lastW || 0) < 260) this.sprintLatch = true; if (!e.repeat) this.lastW = n; }
       } else if (this.state === 'inventory' && (e.code === 'KeyE' || e.code === 'Escape')) { this.closeInventory(); e.preventDefault(); }
@@ -149,6 +164,7 @@ const Game = {
       if (this.state !== 'play') return;
       if (!this.pointerLocked && !this.dragLook) { this.lockPointer(); return; }
       if (e.button === 0) { this.mouse.left = true; this.mouse.leftEdge = true; }
+      if (e.button === 1) { this.pickBlock(); e.preventDefault(); }
       if (e.button === 2) { this.mouse.right = true; this.mouse.rightEdge = true; this.rightDown = [e.clientX, e.clientY]; this.rightDragged = false; }
     });
     document.addEventListener('mouseup', e => {
@@ -188,10 +204,24 @@ const Game = {
     UI.show('inventory'); UI.renderInventory();
   },
   closeInventory() { UI.closeInventory(); this.state = 'play'; UI.show(null); UI.renderHotbar(); this.lockPointer(); },
-  dropHeld(all) { const p = this.player, s = p.held; if (!s) return; s.count -= all ? s.count : 1; if (s.count <= 0) p.inv.slots[p.selected] = null; UI.renderHotbar(); AUDIO.play('pop'); },
+  dropHeld(all) {
+    const p = this.player, s = p.held; if (!s) return;
+    const n = all ? s.count : 1; s.count -= n; if (s.count <= 0) p.inv.slots[p.selected] = null;
+    const f = p.forward, e = p.eyePos;
+    this.spawnDrop(s.id, n, s.dur, [e[0] + f[0] * 0.4, e[1] - 0.35, e[2] + f[2] * 0.4], [f[0] * 5.5, f[1] * 5.5 + 2, f[2] * 5.5], 1.6);
+    UI.renderHotbar(); AUDIO.play('swing'); this.swing = 1;
+  },
+  // creative middle click: put the targeted block in your hand
+  pickBlock() {
+    const p = this.player, t = this.target; if (!t || !p.creative) return;
+    const id = BLOCKS[t.id].drop !== null && ITEMS[t.id] ? t.id : null; if (id === null || !ITEMS[id]) return;
+    const i = p.inv.slots.findIndex((q, k) => k < 9 && q && q.id === id);
+    if (i >= 0) p.selected = i; else p.inv.slots[p.selected] = { id, count: 64 };
+    this.onSelect();
+  },
   bindMenus() {
     const $ = UI.$;
-    $('btnNew').onclick = () => this.newGame($('seed').value);
+    $('btnNew').onclick = () => this.newGame($('seed').value, $('mode').value);
     $('btnContinue').onclick = () => this.continueGame();
     $('btnSettings').onclick = () => this.openSettings('title');
     $('btnHelp').onclick = () => { this.helpFrom = this.state === 'pause' ? 'pause' : 'title'; UI.show('help'); };
@@ -263,7 +293,11 @@ const Game = {
     if (k.ArrowLeft) this.look(-dt * 2.2, 0); if (k.ArrowRight) this.look(dt * 2.2, 0);
     if (k.ArrowUp) this.look(0, -dt * 1.6); if (k.ArrowDown) this.look(0, dt * 1.6);
     p.update(w, dt, input);
-    if (p.dead) { this.state = 'dead'; UI.$('deathMsg').textContent = `You ${p.lastDamage || 'died'}.`; UI.$('deathDays').textContent = `Survived ${this.day + 1} day${this.day ? 's' : ''}. Your items were lost.`; if (document.pointerLockElement) document.exitPointerLock(); UI.show('death'); this.save(); return; }
+    if (p.dead) {
+      let had = false;
+      for (const q of p.inv.slots) if (q) { had = true; this.spawnDrop(q.id, q.count, q.dur, [p.pos[0], p.pos[1] + 1, p.pos[2]], [(Math.random() - 0.5) * 5, 3 + Math.random() * 3, (Math.random() - 0.5) * 5], 1); }
+      p.inv.clear();
+      this.state = 'dead'; UI.$('deathMsg').textContent = `You ${p.lastDamage || 'died'}.`; UI.$('deathDays').textContent = `Survived ${this.day + 1} day${this.day ? 's' : ''}.${had ? ' Your items were dropped where you fell.' : ''}`; if (document.pointerLockElement) document.exitPointerLock(); UI.show('death'); this.save(); return; }
     // targeting
     const eye = p.eyePos, fwd = p.forward;
     const hit = w.raycast(eye, fwd, 4.6, false);
@@ -276,13 +310,16 @@ const Game = {
     if (this.mouse.left) {
       if (mobHit && this.mouse.leftEdge && this.attackCd <= 0) {
         const dmg = heldItem && heldItem.damage ? heldItem.damage : 1;
-        if (mobHit.damage(dmg, p.pos)) { AUDIO.play('hit', mobHit.pos); this.useTool(heldItem && heldItem.tool === 'sword' ? 1 : 2); p.addExhaustion(0.1); if (mobHit.dead) this.mobDrops(mobHit); }
+        if (this.net && this.net.role === 'guest') { this.netSend({ t: 'hit', m: mobHit.nid, dmg, from: p.pos }); mobHit.hurtT = 0.5; AUDIO.play('hit', mobHit.pos); this.useTool(heldItem && heldItem.tool === 'sword' ? 1 : 2); }
+        else if (mobHit.damage(dmg, p.pos)) { AUDIO.play('hit', mobHit.pos); this.useTool(heldItem && heldItem.tool === 'sword' ? 1 : 2); p.addExhaustion(0.1); if (mobHit.dead) this.mobDrops(mobHit); }
         this.attackCd = 0.4; this.swing = 1;
       } else if (this.target) {
         const t = this.target, key = t.x + ',' + t.y + ',' + t.z;
         if (key !== this.breakKey) { this.breakKey = key; this.breakP = 0; this.digSoundT = 0; }
         const def = BLOCKS[t.id];
-        if (def.hardness !== Infinity) {
+        if (p.creative) {
+          this.breakCd = (this.breakCd || 0) - dt; if (this.mouse.leftEdge || this.breakCd <= 0) { this.breakCd = 0.22; this.swing = 1; this.breakBlock(t, def, null); }
+        } else if (def.hardness !== Infinity) {
           const tool = heldItem && heldItem.tool && heldItem.tool === def.tool ? heldItem : null;
           const time = Math.max(0.05, def.hardness * (tool ? 0.6 / tool.speed : 1));
           this.breakP += dt / time; this.digSoundT -= dt; if (this.digSoundT <= 0) { this.digSoundT = 0.24; AUDIO.dig(def); }
@@ -290,7 +327,7 @@ const Game = {
           if (this.breakP >= 1) this.breakBlock(t, def, tool); 
         }
       } else if (this.mouse.leftEdge) { this.swing = 1; AUDIO.play('swing'); }
-    } else { this.breakP = 0; this.breakKey = null; }
+    } else { this.breakP = 0; this.breakKey = null; this.breakCd = 0; }
     this.mouse.leftEdge = false;
     // use / place
     if (this.dragLook) { // right button is also the look button here: use on a short click
@@ -313,23 +350,107 @@ const Game = {
     if (w.getBlock(t.x, t.y + 1, t.z) === B.WATER) fill = B.WATER;
     else { let n = 0; for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (w.getBlock(t.x + dx, t.y, t.z + dz) === B.WATER) n++; if (n >= 2 || (n && t.y <= SEA)) fill = B.WATER; }
     const above = w.getBlock(t.x, t.y + 1, t.z), aDef = BLOCKS[above];
-    w.setBlock(t.x, t.y, t.z, fill);
-    if (aDef && (aDef.kind === 'plant' || aDef.kind === 'torch')) { w.setBlock(t.x, t.y + 1, t.z, B.AIR); if (aDef.drop !== null) p.inv.add(aDef.drop, 1); }
+    const at = [t.x + 0.5, t.y + 0.3, t.z + 0.5], drops = !p.creative;
+    this.setBlockNet(t.x, t.y, t.z, fill);
+    if (aDef && (aDef.kind === 'plant' || aDef.kind === 'torch')) { this.setBlockNet(t.x, t.y + 1, t.z, B.AIR); if (aDef.drop !== null && drops) this.spawnDrop(aDef.drop, 1, undefined, [t.x + 0.5, t.y + 1.2, t.z + 0.5]); }
     AUDIO.breakBlock(def);
     const heldItem = p.held ? ITEMS[p.held.id] : null;
     const canHarvest = def.tier === 0 || (heldItem && heldItem.tool === 'pick' && heldItem.tier >= def.tier);
-    if (def.drop !== null && canHarvest) { if (p.inv.add(def.drop, 1)) UI.toast('Inventory full'); else AUDIO.play('pop'); }
+    if (!drops) { /* creative: no drops */ }
+    else if (def.drop !== null && canHarvest) this.spawnDrop(def.drop, 1, undefined, at);
     else if (!canHarvest && def.tier > 0) UI.toast(def.tier >= 2 ? 'Needs a stone pickaxe or better.' : 'Needs a pickaxe.');
-    if (def.mat === MAT.LEAVES && Math.random() < 0.06) { p.inv.add(I.APPLE, 1); AUDIO.play('pop'); }
-    if (tool) this.useTool(1);
+    if (drops && def.mat === MAT.LEAVES && Math.random() < 0.06) this.spawnDrop(I.APPLE, 1, undefined, at);
+    if (tool && !p.creative) this.useTool(1);
     p.addExhaustion(0.005);
     this.breakP = 0; this.breakKey = null; UI.renderHotbar();
   },
   mobDrops(m) {
-    const inv = this.player.inv;
-    if (m.type === 'pig') inv.add(I.RAW_PORK, 1 + Math.floor(Math.random() * 3));
-    else { const n = Math.floor(Math.random() * 3); if (n) inv.add(I.ROTTEN_FLESH, n); }
-    AUDIO.play('pop'); UI.renderHotbar();
+    const at = [m.pos[0], m.pos[1] + 0.5, m.pos[2]];
+    if (m.type === 'pig') this.spawnDrop(I.RAW_PORK, 1 + Math.floor(Math.random() * 3), undefined, at);
+    else { const n = Math.floor(Math.random() * 3); if (n) this.spawnDrop(I.ROTTEN_FLESH, n, undefined, at); }
+  },
+  // ---------- item drops ----------
+  spawnDrop(id, count, dur, pos, vel, pickDelay) {
+    if (!ITEMS[id] || count <= 0) return;
+    if (this.net && this.net.role === 'guest') { this.netSend({ t: 'drop', id, n: count, dur, pos, vel, pd: pickDelay }); return; }
+    this.drops.push(new ItemDrop(id, count, dur, pos, vel, pickDelay));
+    if (this.drops.length > 400) this.drops.splice(0, this.drops.length - 400);
+  },
+  updateDrops(dt) {
+    const w = this.world, p = this.player;
+    for (const d of this.drops) { const ch = w.getChunk(Math.floor(d.pos[0] / CS), Math.floor(d.pos[2] / CS)); if (ch && ch.state >= 2) d.update(w, dt); else d.age += dt; }
+    // merge matching stacks lying together
+    this.mergeT = (this.mergeT || 0) - dt;
+    if (this.mergeT <= 0) {
+      this.mergeT = 0.5;
+      for (let i = 0; i < this.drops.length; i++) {
+        const a = this.drops[i]; if (!a.count || a.dur !== undefined) continue; const max = ITEMS[a.id].stack;
+        for (let j = i + 1; j < this.drops.length; j++) {
+          const b = this.drops[j]; if (!b.count || b.id !== a.id || b.dur !== undefined || a.count >= max) continue;
+          if (Math.abs(a.pos[0] - b.pos[0]) < 1 && Math.abs(a.pos[1] - b.pos[1]) < 0.6 && Math.abs(a.pos[2] - b.pos[2]) < 1) { const k = Math.min(b.count, max - a.count); a.count += k; b.count -= k; a.age = Math.min(a.age, b.age); }
+        }
+      }
+    }
+    // pick up: you, and (when hosting) everyone else
+    const takers = [];
+    if (this.inGame && !p.dead && this.state !== 'dead') takers.push({ pos: p.pos, local: true });
+    for (const r of this.remotes.values()) if (r.pos && !r.dead && !r.full) takers.push({ pos: r.pos, r });
+    let got = false;
+    for (const d of this.drops) {
+      if (!d.count || d.pickT > 0) continue;
+      for (const tk of takers) {
+        const dx = tk.pos[0] - d.pos[0], dy = tk.pos[1] + 0.6 - d.pos[1], dz = tk.pos[2] - d.pos[2], dist = Math.hypot(dx, dy, dz);
+        if (dist > 1.8) continue;
+        if (tk.local && !p.inv.canFit(d.id, 1)) continue;
+        if (dist > 0.75) { const k = Math.min(1, dt * 9 / dist); d.pos[0] += dx * k; d.pos[1] += dy * k; d.pos[2] += dz * k; d.vel = [0, 0, 0]; break; }
+        if (tk.local) { const left = p.inv.add(d.id, d.count, d.dur); if (left < d.count) got = true; d.count = left; }
+        else { this.netGive(tk.r, d); d.count = 0; }
+        break;
+      }
+    }
+    if (got) { AUDIO.play('pop'); UI.renderHotbar(); if (this.state === 'inventory') UI.renderInventory(); }
+    this.drops = this.drops.filter(d => d.count > 0 && d.age < 300 && d.pos[1] > -30);
+  },
+  // one textured mini block (or flat item) per drop, spinning and bobbing
+  dropMesh(cam) {
+    const list = this.drops.filter(d => Math.abs(d.pos[0] - cam[0]) < 48 && Math.abs(d.pos[2] - cam[2]) < 48);
+    if (!list.length) return null;
+    list.sort((a, b) => Math.hypot(a.pos[0] - cam[0], a.pos[2] - cam[2]) - Math.hypot(b.pos[0] - cam[0], b.pos[2] - cam[2]));
+    const buf = new ArrayBuffer(DROP_VERTS * 20), wr = new MeshWriter(buf), ranges = [], t = this.simTime || 0;
+    for (const d of list) {
+      const it = ITEMS[d.id], b = it.block !== undefined ? BLOCKS[it.block] : null, cube = b && (b.kind === 'cube' || b.kind === 'cutout');
+      const copies = d.count > 16 ? 3 : d.count > 1 ? 2 : 1, need = (cube ? 24 : 8) * copies;
+      if (wr.n + need > DROP_VERTS) break;
+      const start = wr.ind.length, bob = Math.sin(t * 2.4 + d.uid) * 0.06 + 0.08;
+      const sc = cube ? 0.26 : 0.42, S = Math.round(d.light[0] * 255), Lb = Math.round(d.light[1] * 255);
+      const Rm = M4.model(0, 0, 0, d.spin, 0, 1, 1, 1), rot = [Rm[0], Rm[1], Rm[2], Rm[4], Rm[5], Rm[6], Rm[8], Rm[9], Rm[10]];
+      for (let c = 0; c < copies; c++) {
+        const o = [c * 0.07, c * 0.06, c * -0.05];
+        const M = M4.model(d.pos[0] - cam[0] + o[0], d.pos[1] - cam[1] + sc * 0.5 + bob + o[1], d.pos[2] - cam[2] + o[2], d.spin, 0, sc, sc, sc);
+        const put = (lp, face, tile, corner, flags, mat) => { const q = M4.transformPoint(M, lp); wr.vert(q[0], q[1], q[2], face, tile, mat, corner, S, Lb, 255, flags); };
+        if (cube) {
+          const flags = b.kind === 'cutout' ? 2 : 0;
+          for (const Fc of FACES) {
+            const tile = TILE[Fc.i === 2 ? b.tiles[0] : Fc.i === 3 ? b.tiles[2] : b.tiles[1]], mat = b.id === B.GRASS && Fc.i === 2 ? MAT.GRASS : b.mat;
+            for (const [u, v] of Fc.uv) { const q = Fc.p(u, v); put([q[0] - 0.5, q[1] - 0.5, q[2] - 0.5], Fc.i, tile, u | (v << 1), flags, mat); }
+            wr.quad(false);
+          }
+        } else {
+          const tile = TILE[b ? b.tiles[1] : it.icon], mat = b && b.kind === 'torch' ? MAT.TORCH : MAT.GENERIC;
+          for (const [face, uvs] of [[4, [[0, 0], [1, 0], [1, 1], [0, 1]]], [5, [[1, 0], [0, 0], [0, 1], [1, 1]]]]) {
+            for (const [u, v] of uvs) put([0.5 - u, 0.5 - v, face === 4 ? 0.01 : -0.01], face, tile, u | (v << 1), 2, mat);
+            wr.quad(false);
+          }
+        }
+      }
+      ranges.push({ start, count: wr.ind.length - start, rot });
+    }
+    const m = wr.finish(); if (!m) return null;
+    return { mesh: { verts: m.verts, indices: new Uint16Array(wr.ind), count: wr.ind.length }, ranges };
+  },
+  setBlockNet(x, y, z, id) {
+    this.world.setBlock(x, y, z, id);
+    if (this.net) this.netSend({ t: 'set', x, y, z, id });
   },
   useItem(item) {
     const p = this.player, w = this.world, t = this.target;
@@ -356,16 +477,21 @@ const Game = {
     if (def.solid) {
       const hits = e => x + 1 > e.pos[0] - e.hw && x < e.pos[0] + e.hw && y + 1 > e.pos[1] && y < e.pos[1] + e.h && z + 1 > e.pos[2] - e.hw && z < e.pos[2] + e.hw;
       if (hits(p) || this.mobs.some(m => !m.dead && hits(m))) return;
+      for (const r of this.remotes.values()) if (r.pos && !r.dead && hits(r)) return;
     }
-    w.setBlock(x, y, z, def.id);
+    this.setBlockNet(x, y, z, def.id);
     AUDIO.dig(def); AUDIO.play('place');
-    p.held.count--; if (!p.held.count) p.inv.slots[p.selected] = null;
+    if (!p.creative) { p.held.count--; if (!p.held.count) p.inv.slots[p.selected] = null; }
     this.placeCd = 0.22; this.swing = 1; UI.renderHotbar();
   },
   spawnMobs(dt, isDay) {
     this.mobSpawnT -= dt; if (this.mobSpawnT > 0) return; this.mobSpawnT = 1.2;
-    const w = this.world, p = this.player;
-    this.mobs = this.mobs.filter(m => !(m.dead && m.deathT > 1) && Math.hypot(m.pos[0] - p.pos[0], m.pos[2] - p.pos[2]) < 90);
+    const w = this.world, me = this.player;
+    const anchors = [me.pos]; for (const r of this.remotes.values()) if (r.pos && !r.dead) anchors.push(r.pos);
+    const near = q => anchors.some(a => Math.hypot(q[0] - a[0], q[2] - a[2]) < 90);
+    this.mobs = this.mobs.filter(m => !(m.dead && m.deathT > 1) && near(m.pos));
+    const ap = anchors[Math.floor(Math.random() * anchors.length)], p = { pos: ap };
+    { const ch = w.getChunk(Math.floor(ap[0] / CS), Math.floor(ap[2] / CS)); if (!ch || ch.state < 2) return; }
     const pigs = this.mobs.filter(m => m.type === 'pig').length, zs = this.mobs.filter(m => m.type === 'zombie').length;
     const a = Math.random() * 6.283, r = 22 + Math.random() * 26;
     const x = Math.floor(p.pos[0] + Math.cos(a) * r), z = Math.floor(p.pos[2] + Math.sin(a) * r);
@@ -382,7 +508,7 @@ const Game = {
         if (!w.isSolid(x, y - 1, z) || w.getBlock(x, y, z) !== B.AIR || w.getBlock(x, y + 1, z) !== B.AIR) continue;
         const L = w.getLight(x, y, z), sky = L >> 4, blk = L & 15;
         const eff = Math.max(blk, isDay ? sky : sky - 12);
-        if (eff <= 4 && Math.hypot(x - p.pos[0], y - p.pos[1], z - p.pos[2]) > 20) { this.mobs.push(new Mob('zombie', [x + 0.5, y, z + 0.5])); break; }
+        if (eff <= 4 && anchors.every(a => Math.hypot(x - a[0], y - a[1], z - a[2]) > 20)) { this.mobs.push(new Mob('zombie', [x + 0.5, y, z + 0.5])); break; }
       }
     }
   },
@@ -494,7 +620,8 @@ const Game = {
     const S = this.settings, p = this.player, w = this.world;
     this.fpsAcc = (this.fpsAcc || 0) + dt; this.fpsN = (this.fpsN || 0) + 1; if (this.fpsAcc > 0.5) { this.fps = Math.round(this.fpsN / this.fpsAcc); this.fpsAcc = 0; this.fpsN = 0; }
     // world simulation
-    const playing = this.state === 'play' || this.state === 'inventory';
+    const online = !!(this.net && this.inGame);
+    const playing = this.state === 'play' || this.state === 'inventory' || (online && this.state !== 'title' && this.state !== 'loading');
     const sunA = this.time * Math.PI * 2, tilt = -25 * Math.PI / 180;
     const sunDir = [Math.cos(sunA), Math.sin(sunA) * Math.cos(tilt), Math.sin(sunA) * Math.sin(tilt)];
     const isDay = sunDir[1] > 0.05;
@@ -504,13 +631,25 @@ const Game = {
     }
     this.simTime = (this.simTime || 0) + ((playing || this.demo) ? dt : 0);
     if (playing || this.demo) this.emitRipples(dt);
+    const guest = this.net && this.net.role === 'guest';
     if (this.state === 'play') {
       this.gameplay(dt);
-      for (const m of this.mobs) m.update(w, dt, p, isDay);
-      this.spawnMobs(dt, isDay);
       this.saveT += dt; if (this.saveT > 30) { this.saveT = 0; this.save(); }
-      if (!isDay && sunDir[1] < -0.1 && !this.tips.night) this.showTip('night', 'Night has fallen. Zombies spawn in darkness: build a shelter and light it with torches.');
-    } else if (this.state === 'inventory') { for (const m of this.mobs) m.update(w, dt, p, isDay); }
+      if (!isDay && sunDir[1] < -0.1 && !this.tips.night && !p.creative) this.showTip('night', 'Night has fallen. Zombies spawn in darkness: build a shelter and light it with torches.');
+    } else if (online && (this.state === 'pause' || this.state === 'dead' || this.state === 'chat')) { // the world keeps going while friends play
+      p.update(w, dt, { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false });
+    }
+    if (playing && this.inGame) {
+      for (const r of this.remotes.values()) r.update(w, dt);
+      if (guest) this.guestMirror(dt);
+      else {
+        const players = [p, ...[...this.remotes.values()].filter(r => r.pos)];
+        for (const m of this.mobs) { const ch = w.getChunk(Math.floor(m.pos[0] / CS), Math.floor(m.pos[2] / CS)); if (ch && ch.state >= 2) m.update(w, dt, players, isDay); }
+        this.spawnMobs(dt, isDay);
+        this.updateDrops(dt);
+      }
+      if (this.net) this.netTick(dt);
+    }
     // streaming
     const pending = this.updateChunks(this.state === 'loading' ? 45 : 7);
     if (this.state === 'loading') {
@@ -546,6 +685,9 @@ const Game = {
     };
     if (this.inGame && this.target) { const tg = this.target; F.sel = [tg.x - cam[0], tg.y - cam[1], tg.z - cam[2]]; F.breakProgress = this.breakP; }
     const ents = this.mobs.map(m => ({ parts: m.parts(cam), light: m.light, hurt: m.hurtT > 0.25 || m.burnT > 0.7 ? 0.8 : 0 }));
+    for (const r of this.remotes.values()) if (r.pos && !r.dead) ents.push({ parts: r.parts(cam), light: r.light, hurt: r.hurtT > 0.25 ? 0.6 : 0 });
+    const dm = this.drops.length ? this.dropMesh(cam) : null;
+    this.renderer.setDropMesh(dm && dm.mesh, dm && dm.ranges);
     let hand = null;
     if (this.inGame && this.state !== 'dead') {
       const hm = this.handMesh(F);
@@ -554,6 +696,7 @@ const Game = {
       F.handLight = hand.light;
     }
     try { this.renderer.render(w, F, S, ents, hand); } catch (e) { this.fatal(e); this.world = null; return; }
+    if (this.remotes.size) this.nameTags(F, cam); else if (this.tagsOn) { UI.$('tags').innerHTML = ''; this.tagsOn = false; }
     // audio
     AUDIO.listener = cam;
     AUDIO.ambient(this.inGame ? this.eyeSky * (0.5 + clamp((cam[1] - SEA) / 40, 0, 1)) : 0.4, this.rain * this.eyeSky, eyeIn);
@@ -565,7 +708,7 @@ const Game = {
       UI.$('crosshair').classList.toggle('hit', !!(this.target || this.mobTarget));
       if (this.debug) {
         const c = this.column || {}; const col = w.column(Math.floor(p.pos[0]), Math.floor(p.pos[2]));
-        UI.$('debug').textContent = `${this.fps} fps · ${this.renderer.chunkDraws} chunks drawn · ${w.chunks.size} loaded\nXYZ ${p.pos.map(v => v.toFixed(1)).join(' / ')}\nbiome ${col.biome} · light sky ${eL >> 4} block ${eL & 15}\nmobs ${this.mobs.length} · rain ${this.rain.toFixed(2)} · seed ${this.seedText}`;
+        UI.$('debug').textContent = `${this.fps} fps · ${this.renderer.chunkDraws} chunks drawn · ${w.chunks.size} loaded\nXYZ ${p.pos.map(v => v.toFixed(1)).join(' / ')}\nbiome ${col.biome} · light sky ${eL >> 4} block ${eL & 15}\nmobs ${this.mobs.length} · drops ${this.drops.length} · rain ${this.rain.toFixed(2)} · seed ${this.seedText}`;
       }
     }
   },

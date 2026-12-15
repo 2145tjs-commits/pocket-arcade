@@ -81,6 +81,22 @@ button.primary:hover{background:#ff9172}
 #stationInfo{font-size:12px;color:var(--acc2);margin:-4px 0 8px}
 .empty{color:var(--dim);font-size:14px}
 #cursorStack{position:fixed;z-index:30;pointer-events:none;transform:translate(-50%,-50%);background:none;border:0}
+#title .row select{flex:0 1 130px;background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:10px;padding:0 10px;min-height:44px}
+#title .row select option{color:#000}
+#online input{background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;font-size:16px;width:100%}
+#online .row{display:flex;gap:10px}#online .row input{flex:1}
+#netBox{display:grid;gap:6px;padding:12px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.04)}
+#netBox p{margin:0}.coderow{display:flex;align-items:center;gap:12px}.coderow b{font-size:28px;letter-spacing:.18em;color:#fff;flex:1}.coderow button{padding:6px 12px;min-height:36px}
+#netHud,#modeTag{position:absolute;top:max(14px,env(safe-area-inset-top));left:max(16px,env(safe-area-inset-left));font-size:13px;color:#fff;background:rgba(0,0,0,.35);padding:5px 10px;border-radius:999px}
+#modeTag{top:calc(max(14px,env(safe-area-inset-top)) + 34px)}#netHud[hidden]+#modeTag{top:max(14px,env(safe-area-inset-top))}
+#tags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.tag{position:absolute;left:0;top:0;background:rgba(0,0,0,.45);color:#fff;font-size:13px;padding:2px 8px;border-radius:6px;white-space:nowrap;will-change:transform}
+#chatLog{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:150px;display:grid;gap:3px;max-width:min(520px,70vw);pointer-events:none}
+#chatLog .line{background:rgba(0,0,0,.45);padding:3px 9px;border-radius:6px;font-size:14px;color:#fff;transition:opacity 1s;width:fit-content;max-width:100%;overflow-wrap:anywhere}
+#chatLog .line.sys{color:#ffe08a}#chatLog .line.old{opacity:0}#chatLog .line b{color:#9fe3ff;font-weight:600}
+#chatIn{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:116px;width:min(520px,70vw);background:rgba(0,0,0,.6);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px;pointer-events:auto}
+#creativeGrid{display:grid;grid-template-columns:repeat(auto-fill,46px);gap:4px;max-height:min(56vh,440px);overflow:auto;padding-right:4px}
+@media (max-width:520px){#creativeGrid{grid-template-columns:repeat(auto-fill,34px)}}
 @media (max-width:860px){#inventory .panel{grid-template-columns:1fr}}
 @media (max-width:520px){#hotbar,#invHotbar,#invGrid{grid-template-columns:repeat(9,34px)}.slot{width:34px;height:34px}.slot img{width:26px;height:26px}}
 /* settings */
@@ -113,6 +129,11 @@ button.primary:hover{background:#ff9172}
   <div id="crosshair"></div>
   <div id="tip" hidden></div>
   <div id="clock"></div>
+  <div id="netHud" hidden></div>
+  <div id="modeTag" hidden>Creative</div>
+  <div id="tags"></div>
+  <div id="chatLog"></div>
+  <input id="chatIn" maxlength="160" placeholder="Say something, Enter to send" autocomplete="off" hidden>
   <div id="debug" hidden></div>
   <div id="itemName"></div>
   <div id="toast"></div>
@@ -129,7 +150,8 @@ button.primary:hover{background:#ff9172}
     <p class="lead">Survive a living world of soft shadows, rippling water and long golden evenings. Gather, craft, build, and make it through the night.</p>
     <div class="stackb">
       <button id="btnContinue" class="primary" hidden>Continue<span id="continueInfo"></span></button>
-      <div class="row"><input id="seed" placeholder="World seed (optional)" aria-label="World seed"><button id="btnNew" class="primary">New world</button></div>
+      <div class="row"><input id="seed" placeholder="World seed (optional)" aria-label="World seed"><select id="mode" aria-label="Game mode"><option value="survival">Survival</option><option value="creative">Creative</option></select><button id="btnNew" class="primary">New world</button></div>
+      <button id="btnOnline">Play online with friends</button>
       <div class="row"><button id="btnSettings">Graphics &amp; settings</button><button id="btnHelp">How to play</button></div>
       <p class="small">Keyboard and mouse. Click the world to capture the mouse; Esc to pause.</p>
     </div>
@@ -143,9 +165,26 @@ button.primary:hover{background:#ff9172}
 <section id="pause" class="screen dim" hidden>
   <div class="panel stackb"><h2>Paused</h2>
     <button id="btnResume" class="primary">Back to the game</button>
+    <button id="btnHost">Open to online</button>
+    <div id="netBox" hidden>
+      <div id="netCodeRow" class="coderow"><span class="small">Online code</span><b id="netCode">·····</b><button id="btnCopyCode" type="button">Copy</button></div>
+      <p id="netPlayers" class="small"></p><p id="netStatus" class="small"></p>
+      <button id="btnHostClose" hidden>Close to online</button>
+    </div>
     <button id="btnPauseSettings">Graphics &amp; settings</button>
     <button id="btnPauseHelp">How to play</button>
     <button id="btnQuit">Save and quit to title</button>
+  </div>
+</section>
+
+ <section id="online" class="screen dim" hidden>
+  <div class="panel stackb"><h2>Play online</h2>
+    <p class="small" style="margin:0">To host: open or start a world, press Esc, then <b>Open to online</b>. You get a 5-letter code to share. Friends join from here, in your world, with your game mode.</p>
+    <label class="small" for="netName">Your name</label><input id="netName" maxlength="16" placeholder="Player name" autocomplete="nickname">
+    <label class="small" for="joinCode">Friend's code</label>
+    <div class="row"><input id="joinCode" maxlength="5" placeholder="ABCDE" autocomplete="off" spellcheck="false" style="text-transform:uppercase;letter-spacing:.2em;font-weight:700"><button id="btnJoin" class="primary">Join</button></div>
+    <p id="joinStatus" class="small" aria-live="polite"></p>
+    <button id="btnOnlineBack">Back</button>
   </div>
 </section>
 
@@ -158,13 +197,15 @@ button.primary:hover{background:#ff9172}
   <div class="panel"><h2>How to play</h2>
     <div class="keys">
       <kbd>W A S D</kbd><span>Move · double-tap W or hold Ctrl to sprint</span>
-      <kbd>Space</kbd><span>Jump · swim up</span>
+      <kbd>Space</kbd><span>Jump · swim up · double-tap to fly in Creative</span>
       <kbd>Shift</kbd><span>Sneak (you won't fall off edges)</span>
       <kbd>Left mouse</kbd><span>Hold to mine · click to attack</span>
       <kbd>Right mouse</kbd><span>Place block · eat · open crafting table or furnace</span>
       <kbd>1–9 / wheel</kbd><span>Choose hotbar slot</span>
       <kbd>E</kbd><span>Inventory and crafting</span>
-      <kbd>Q</kbd><span>Drop held item (Ctrl+Q whole stack)</span>
+      <kbd>Q</kbd><span>Throw held item (Ctrl+Q whole stack) · walk over items to pick them up</span>
+      <kbd>Middle mouse</kbd><span>Creative: pick the block you're looking at</span>
+      <kbd>T</kbd><span>Chat (online)</span>
       <kbd>F1 / F3</kbd><span>Hide HUD / debug info</span>
       <kbd>Esc</kbd><span>Pause</span>
     </div>
@@ -205,7 +246,8 @@ button.primary:hover{background:#ff9172}
 <section id="inventory" class="screen" hidden>
   <div class="panel">
     <div><h3>Inventory</h3><div id="invGrid"></div><div id="invHotbar"></div><p class="small" style="margin:10px 0 0">Click to move stacks · right click splits · shift-click to quick move</p></div>
-    <div><div class="rhead"><h3 style="margin:0">Crafting</h3><label><input type="checkbox" id="recipeFilter">Only what I can make</label></div><div id="stationInfo"></div><div id="recipes"></div><p class="small" style="margin:8px 0 0">Shift-click a recipe to craft as many as you can.</p></div>
+    <div id="creativeCol" hidden><div class="rhead"><h3 style="margin:0">Creative items</h3></div><div id="creativeGrid"></div><p class="small" style="margin:8px 0 0">Click to pick up a stack · shift-click sends it to the hotbar · click here while holding something to throw it away</p></div>
+    <div id="craftCol"><div class="rhead"><h3 style="margin:0">Crafting</h3><label><input type="checkbox" id="recipeFilter">Only what I can make</label></div><div id="stationInfo"></div><div id="recipes"></div><p class="small" style="margin:8px 0 0">Shift-click a recipe to craft as many as you can.</p></div>
   </div>
 </section>
 <div id="cursorStack" class="slot" hidden></div>
@@ -221,6 +263,8 @@ button.primary:hover{background:#ff9172}
 <script src="src/audio.js"></script>
 <script src="src/entities.js"></script>
 <script src="src/ui.js"></script>
+<script src="src/net.js"></script>
 <script src="src/game.js"></script>
+<script src="src/online.js"></script>
 </body>
 </html>
