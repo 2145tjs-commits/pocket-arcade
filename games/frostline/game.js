@@ -19,7 +19,7 @@ function mission(active){
  $('vault').setAttribute('aria-pressed',String(active));$('classic').setAttribute('aria-pressed',String(!active));
  $('chapter').textContent=active?'Sector F07':'Outpost 07';
  $('mode').textContent=active?'Third person':'Survival FPS';
- $('brief').textContent=active?'Survive five waves in the coolant vault. Watch the lights on your suit and collect repair kits before the Matriarch arrives.':alpineBrief;
+ $('brief').textContent=active?'Keep your suit powered through five waves. Recover repair kits along the service aisle before the Matriarch arrives.':alpineBrief;
  $('tips').textContent=active?'Your spine lights show suit health. Walk over a glowing cross to repair. Watch for a red flash before a creature strikes.':'Watch for red flashes before drones fire. White supply cases restore health. You also recover between waves.';
  document.querySelector('.location').innerHTML='<span></span>'+(active?'Cooling system &nbsp; / &nbsp; Level −07':'Alpine relay &nbsp; / &nbsp; 3,840 m');
  if(ready)previewVault();save()

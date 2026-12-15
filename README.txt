@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.23 (2026-12-15)
+- Frostline 1.4 from the v10.7 build: a more detailed suit and creature, a reworked Coolant Vault (conduits, radiators, steam, floor reflections) and a shoulder camera that moves out when aiming. Alpine Outpost is unchanged
+
 v12.22 (2026-12-15)
 - Frostline 1.3 from the v10.6 build: new third-person Coolant Vault mission against creatures, alongside the first-person Alpine Outpost. Pick the mission on the title screen
 

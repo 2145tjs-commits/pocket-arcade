@@ -6,7 +6,7 @@ const Containment=(()=>{
   const id=enemies.length,p=player,initial=wave===1&&stageTime<.1;
   const size=[1,1.17,1.95][t],hp=[69,125,1020][t]*[.85,1,1.15][settings.level];
   let x,z;
-  if(initial){x=id===0?0:2.63;z=id===0?-7.77:1.42}
+  if(initial){x=id===0?p.x+6.73*Math.tan(p.yaw)+.128:1.89;z=id===0?-7.77:1.42}
   else{
    for(let i=0;i<48;i++){
     x=random(-4.55,4.55);z=(p.z<0?1:-1)*random(6,15.5);
@@ -53,13 +53,13 @@ const Containment=(()=>{
   while(fallen.length&&(fallen[0].age>4.4||fallen.length>3))fallen.shift()
  }
  function drop(e){fallen.push({...e,start:e.y,age:0})}
- function reset(){camera=null;arm=1;fallen.length=0;player.pitch=-.087}
+ function reset(){camera=null;arm=1;fallen.length=0;player.x=-2.17;player.yaw=.062;player.pitch=-.081}
  function eye(){
   const p=player;
   let j=settings.shake?shake:0;
-  F=max(H*1.075,W*.56)*mix(1,p.gun?1.54:1.36,p.ads)*(1-.056*p.run);
-  const aspect=clamp(W/H,.5,1.78),side=clamp(.41*aspect,.427,.746)-.14*p.ads;
-  const offset=point(transform(0,0,0,p.yaw,p.pitch),side,.124-.14*p.ads,-2.39+.98*p.ads);
+  F=max(H*1.079,W*.571)*mix(1,p.gun?1.54:1.36,p.ads)*(1-.056*p.run);
+  const aspect=clamp(W/H,.5,1.78),side=mix(clamp(.475*aspect,.623,.825),clamp(.25*aspect+.347,.697,.809),p.ads);
+  const offset=point(transform(0,0,0,p.yaw,p.pitch),side,.094-.093*p.ads,-2.52+1.06*p.ads);
   const target=clamp(obstruction(p,offset,1.1)-.1,0,1);
   arm=min(target,arm+.074);
   firstPerson=arm<.54||abs(p.pitch)>1.01;
@@ -69,7 +69,7 @@ const Containment=(()=>{
   const dest=point(transform(p.x,p.y,p.z,p.yaw,p.pitch),0,0,9.15);
   const yaw=atan2(dest.x-x,dest.z-z),pitch=atan2(dest.y-y,hypot(dest.x-x,dest.z-z));
   camera=transform(x,y,z,yaw,pitch,0);
-  view=inverse(transform(x,y,z,yaw+(state==="title"?-.552:0)+j*random(-.004,.004),pitch+p.recoil*.012+j*random(-.006,.006),j*random(-.015,.015)))
+  view=inverse(transform(x,y,z,yaw+(state==="title"?-.248:0)+j*random(-.004,.004),pitch+p.recoil*.012+j*random(-.006,.006),j*random(-.015,.015)))
  }
  // Pick on the camera axis, then check the path from the player to the
  // impact point. Peering around a corner never permits shooting through it.
@@ -90,13 +90,19 @@ const Containment=(()=>{
   rect(sky,'#0a1013',0,0,W,H);Screen.begin(view,F*RH/H);
   if(Screen.gpu&&ArcQuality.shadows){
    Screen.layer(6);Vault.room();
-   for(const e of enemies)Rigs.beast(e);
+   for(const e of enemies)Rigs.beast(e,false,true);
    Screen.layer(0)
   }
+  // A depth-only pass on opaque architecture avoids shading hidden pipes
+  // and layers of steel wall behind the visible service panels.
+  if(Screen.gpu&&settings.quality>=2){Screen.layer(7);Vault.room();Screen.layer(0)}
   Vault.room();
   if(ArcQuality.reflections){
    Screen.layer(2);Vault.room(Vault.reflection);
-   if(settings.quality>1)for(let e of enemies)Rigs.beast(e,true)
+   if(Screen.gpu&&settings.quality>1)for(let e of enemies){
+    const a=point(view,e.x,-e.y,e.z);
+    if(a.z>0&&abs(a.x)<a.z*W/(2*F)+2.34*e.size&&a.y>-a.z*H/(2*F)-1.48*e.size)Rigs.beast(e,true)
+   }
   }
   Vault.floor();
   for(let e of [...enemies,...fallen]){
@@ -123,6 +129,10 @@ const Containment=(()=>{
    const o=max(0,x-w,z-l);
    if(o<min(.98,x+w,z+l)&&v.y+d.y*o<c.h)return false
   }
+  for(const e of enemies){
+   const t=clamp(((e.x-v.x)*d.x+(e.z-v.z)*d.z)/(d.z*d.z+d.x*d.x+.0001),0,1);
+   if(t<.992&&abs(v.y+d.y*t-e.y)<e.size*.84&&hypot(v.x+d.x*t-e.x,v.z+d.z*t-e.z)<.65*e.size)return false
+  }
   if(!firstPerson&&len>1.7){
    const a=project(player.x,player.y+.1,player.z),b=project(player.x,player.y-.39,player.z);
    if(a&&hypot(u.x-a.x,u.y-a.y)<a.r*.259)return false;
@@ -144,10 +154,10 @@ const Containment=(()=>{
   if(ArcQuality.lighting)for(let b of Vault.lights){
    let u=project(b.x,b.y,b.z);if(!u||u.z<.36||u.x<-220||u.x>W+220||u.y<-290||u.y>H+100||!clearGlow(b,u))continue;
    if(wave<4&&b.c===0x9ffaff&&b.y>1)continue;
-   const hot=b.c===0xff6639||b.c===0xffb06a;
+   const hot=b.c===0xff6639||b.c===0xffb06a||b.c===0xffbf75;
    let col=hot?'255,56,20':b.c===0xefffff?'192,216,226':'78,209,236';
    let r=min(H*.34,b.r*u.r*.9);
-   glow(g,u.x,u.y,r,col,(hot?.199:.095)*(.91+.09*sin(elapsed*6+b.z)));
+   glow(g,u.x,u.y,r,col,(hot?.233:.089)*(.91+.09*sin(elapsed*6+b.z)));
    if(b.y<1.6&&b.y>.2&&abs(b.x)>5.6){
     let a=project(b.x*.91,.05,b.z);
     if(a&&a.z>1&&clearGlow({x:b.x*.91,y:.05,z:b.z},a))glow(g,a.x,a.y,min(a.r*1.6,166),col,.17)
@@ -158,21 +168,15 @@ const Containment=(()=>{
    for(let j=0;j<19;j++){
     const x=4.3*sin(j*14+elapsed*.23),z=16*cos(j*31),a=project(x,.3+.25*sin(j+elapsed),z);
     if(!a||a.z<2.6||!visible(x,.6,z)||!clearGlow({x,y:.3,z},a))continue;
-    g.globalAlpha=.079+.035*sin(j+elapsed*.61);g.drawImage(mistMap,a.x-4*a.r,a.y-a.r,8*a.r,2*a.r)
+    g.globalAlpha=.073+.027*sin(j+elapsed*.61);g.drawImage(mistMap,a.x-4*a.r,a.y-a.r,8*a.r,2*a.r)
    }
    g.globalAlpha=1;
-   for(let z of [-15,-9,-3,3,9,15])for(let x of [-2.95,2.95]){
-    const a=project(x,6.9,z),b=project(x,0,z);
-    if(!a||!b||b.z<3.2||x<0&&z<-5)continue;
-    let w=b.r*1.95;
-    g.save();g.translate(b.x,b.y);g.scale(1,.29);glow(g,0,0,w,'163,226,237',.24);g.restore();
-    if(!clearGlow({x,y:4.9,z},a))continue;
-    const gr=g.createLinearGradient(a.x,a.y,b.x,b.y);
-    gr.addColorStop(0,'#b6f3ff0a');gr.addColorStop(1,'#b6f3ff01');g.fillStyle=gr;
-    for(let k=0;k<5;k++){
-     const r=(k*.12+.5)*w;
-     g.beginPath();g.moveTo(a.x-.22*w,a.y);g.lineTo(a.x+.22*w,a.y);g.lineTo(b.x+r,b.y);g.lineTo(b.x-r,b.y);g.fill()
-    }
+   // Steam is attenuated along the view ray by the vault shader.
+   // The software path uses broad, feathered light pools.
+   if(!Screen.gpu)for(let z of [-15,-9,-3,3,9,15])for(let x of [-2.95,2.95]){
+    const b=project(x,0,z);
+    if(!b||b.z<3.2||!clearGlow({x,y:0,z},b))continue;
+    g.save();g.translate(b.x,b.y);g.scale(1,.29);glow(g,0,0,b.r*1.95,'163,226,237',.23);g.restore()
    }
   }
   if(ArcQuality.particles)for(let i=0;i<[24,80,170,260,420][settings.quality];i++){

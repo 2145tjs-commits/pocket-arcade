@@ -72,12 +72,27 @@ const Vault=(()=>{
    stencil(g,'F 0 7',139,107,41,145,'#dad6c2a0');
    stencil(g,'MAX LOAD   /   02.5 T',142,127,13,148,'#dad6c2a0')
   });
-  sample('scuffed',2,'brightness(1.48) contrast(1.14)');
-  sample('chitin',3,'brightness(1.46) saturate(.46)');
+  sample('scuffed',2,'brightness(1.45) contrast(1.32)',g=>{
+   // Abrasion: bare metal at the shoulders of a gouge, oxide underneath.
+   for(let j=0;j<1640;j++){
+    const x=randV()*512,y=randV()*512,h=randV()**4*43+1,k=randV()*.65-.22,r=.24+randV()**4*1.9;
+    path(g,'#100c0996',r+1,x,y,x+h*.31,y+k*h*.37,x+h,y+k*h);
+    path(g,j%4?'#ede4c995':'#aa5739af',r,x,y-1,x+h*.31,y-1+k*h*.37,x+h,y-1+k*h)
+   }
+  });
+  sample('chitin',3,'brightness(1.29) saturate(.36) contrast(1.07)',g=>{
+   for(let j=0;j<160;j++){
+    let x=randV()*512,y=randV()*512;
+    for(let k=0;k<9;k++){
+     const u=x+randV()*24-10,v=y+randV()*24;
+     path(g,'#4d191854',3.3,x,y,u,v);path(g,'#e0b39e60',1.15,x-1,y,u-1,v);x=u;y=v
+    }
+   }
+  });
   sample('mouth',3,'brightness(.78) contrast(1.22)');
-  sample('bone',3,'brightness(1.81) saturate(.29) contrast(.78)',g=>{
-   rect(g,'#d7ceaea1',0,0,512,512);
-   for(let j=0;j<260;j++){
+  sample('bone',3,'brightness(1.63) saturate(.24) contrast(1.19)',g=>{
+   rect(g,'#b6aba23d',0,0,512,512);
+   for(let j=0;j<334;j++){
     const x=randV()*512;
     path(g,j%3===0?'#36190c2b':'#ece2b73e',.5+randV()*3,x,0,x+18,82,x+21,212,x-11,372,x,512)
    }
@@ -104,7 +119,10 @@ const Vault=(()=>{
     for(let k=0;k<600;k++)rect(g,'#110e0d77',randV()*512,randV()*512,3,11*randV())
    })
   }
-  patch('helmID','09','#b6b197ad','#201e17');
+  sample('helmID',2,'brightness(1.45) contrast(1.32)',g=>{
+   stencil(g,'09',249,366,303,371,'#2c241fd6');
+   for(let j=0;j<340;j++)rect(g,'#8477628a',randV()*512,randV()*512,randV()*28,randV()*7)
+  });
   patch('suitID','C4','#171f21dd','#b8cbc4');
   patch('armID','R–09','#222526ec','#bcbfb4');
   patch('pumpID','O₂ / 98','#14231fdd','#7ebdaa');
@@ -164,10 +182,19 @@ const Vault=(()=>{
     s.bevel(0,2.53,-.45,5.92,5.26,.29,.74,ink);
     s.plane(0,2.28,-.61,4.53,4.56,0x939694,'gate');
     s.box(0,2.1,-.62,.05,4.2,.04,black);
+    s.bevel(0,4.87,-.797,3.92,.45,.26,.085,0x777f7f,'bulk');
+    s.plane(0,4.868,-.943,1.84,.344,0xbab9ac,'bay');
+    for(let i of sides){
+     s.bevel(i*2.76,2.55,-.682,.404,3.25,.124,.162,gun,'scuffed');
+     for(let j=0;j<4;j++)s.box(i*2.75,1.54+j*.62,-.802,.244,.032,.08,trim);
+     for(let j=0;j<3;j++)strip(s,i*(1.1+.221*j),4.88,-.948,.147,.045,.036,0xffbf75,.29);
+     s.bevel(i*.385,1.52,-.634,.741,.781,.067,.17,gun,'plating');
+     s.bevel(i*.385,1.52,-.675,.632,.683,.039,.15,black,'scuffed')
+    }
     for(let i of sides){
      s.beam([i*3,3.95,-.79],[i*1.98,5.11,-.79],.24,trim);
      strip(s,i*2.74,2.52,-.75,.105,2.41,.086,white,1.42);
-     for(let y of [1.34,1.51,1.68])strip(s,i*.39,y,-.66,.38,.052,.05,red,y<1.5?.73:0);
+     for(let y of [1.34,1.51,1.68])strip(s,i*.39,y,-.703,.38,.052,.05,red,y<1.5?.73:0);
      s.box(i*4.6,2.6,-.44,1.23,5.2,.66,trim,'bulk',1,2);
      for(let j=0;j<4;j++)strip(s,i*(.48+j*.49),5.16,-.64,.32,.068,.05,cyan,.35)
     }
@@ -193,12 +220,12 @@ const Vault=(()=>{
      }
      for(let x of [-1.8,1.8]){
       s.box(x,2.95,-.33,.62,2.82,.25,ink);
-      for(let k=0;k<3;k++)strip(s,x,3.56+k*.29,-.49,.089,.24,.06,hot?0xffbf75:cyan,k===1?.64:0)
+      for(let k=0;k<3;k++)strip(s,x,3.29+k*.349,-.49,.093,.294,.06,hot?0xffbf75:cyan,k===1?.94:0)
      }
      s.box(0,.4,-.79,5.98,.73,.36,gun,'drain',4,1);
      for(let x of [-2.84,0,2.84])s.box(x,.61,-1,.12,1.22,.12,gun);
      for(let y of [.83,1.18])s.at(transform(0,y,-1,Math.PI*.5),()=>s.tube(0,0,0,.039,6,0x8d908a,10,0,'scuffed'));
-     for(let x of [-2.2,2.2])strip(s,x,.33,-1.017,.25,.32,.03,lamp,1.16)
+     for(let x of [-2.2,2.2])strip(s,x,.385,-1.017,.191,.51,.03,lamp,1.31)
     });
     d.at(at,()=>{
      for(let k=-1;k<=1;k++){
@@ -246,6 +273,18 @@ const Vault=(()=>{
    for(let j=0;j<6;j++){
     const z=-15+6*j;
     d.at(transform(6.85*i,0,z,i*Math.PI/2),()=>{
+     // Feed an inset set of hot radiator fins behind the handrail.
+     for(let a of sides){
+      for(let u=0;u<(j%2===0&&a>0?3:1);u++){
+       const x=a*(.57+u*.181);
+       d.box(x,1.21,-.612,.143,1.24,.17,0x442e28,'scuffed');
+       strip(d,x,1.24,-.702,.047,1.08,.029,j<3?0xff6639:cyan,u===1?1.38:0);
+       for(let y of [.83,1.57])d.box(x,y,-.73,.145,.089,.071,ink)
+      }
+      // Long service pipes with flanged couplings.
+      conduit(d,[[a*2.62,.103,-.429],[a*2.62,1.53,-.779],[a*2.537,2.15,-.821],[a*2.29,2.56,-.8],[a*2.18,2.818,-.73],[a*2.18,5.41,-.73]],.079,0x874d38,'scuffed',12);
+      for(let y of [2.94,3.28,4.13])d.vertical(a*2.18,y,-.729,.104,.06,0x918573,12,0,'scuffed')
+     }
      // Deep return hoses feed smaller instrument pipes.
      for(let a of [-1,1]){
       const x=a*1.19,r=j%3===0?.224:.164;
@@ -266,9 +305,15 @@ const Vault=(()=>{
      for(let k=0;k<2;k++)conduit(d,[[-1.93+k*.12,.75,-1.053],[-1.92+k*.12,.34,-1.17],[-1.84+k*.12,.203,-1.327],[-1.66+k*.12,.077,-1.49],[-.74,.041,-1.61-k*.11],[1,.04,-1.71-k*.09],[2.5,.076,-1.44],[2.62,.58,-.91]],.028,0x402725,'ribbed',7);
      for(let a of [-1,1]){
       conduit(d,[[a*.007,.75,-.9],[a*.18,.96,-.9],[a*.51,1.08,-.9],[a*.86,1.08,-.9],[a*1.3,.779,-.9]],.044,0x777269);
-      d.plane(a*1.78,2.874,-.524,1.35,.48,0xc9cabc,'bay')
+      if(j%2===0||a===1)d.plane(a*1.78,2.874,-.524,1.35,.48,0xc9cabc,'bay')
      }
     });
+    if(j===0||j===1&&i===1||j===3||j===5){
+     for(let n=0;n<4;n++){
+      const u=n*.071;
+      conduit(d,[[5.78*i,.64,z+1.93+u],[5.53*i,.224,z+1.74+u],[5.33*i,.081,z+1.54+u],[4.91*i,.047,z+1.33+u],[(4.07-u)*i,.039,z+.97+u*.4],[(3.67-u)*i,.04,z+.46],[(3.63-u)*i,.041,z-.043-u],[(3.81-u)*i,.05,z-.544-u],[4.43*i,.049,z-.848-u],[5.37*i,.091,z-.772-u],[5.92*i,.478,z-.904-u]],.028,n===1?0x3c3632:0x974331,'ribbed',9)
+     }
+    }
     d.box(4.74*i,.011,z,.154,.013,2.97,0xe0bb72,'warning',1,4);
     d.box(2.234*i,.012,z,.058,.021,2.98,0x8c8a80,'scuffed');
     for(let k=0;k<3;k++)d.box(4.437*i,.026,z+.74+.073*k,.307,.029,.027,0x96876c);
@@ -311,9 +356,19 @@ const Vault=(()=>{
   }
   rotary=rotor.finish();shell=s.finish();deck=f.finish();details=d.finish();
   let m=new Shape('vault');
-  m.bevel(0,.192,0,.76,.376,.56,.073,gun,'plating');
+  m.bevel(0,.145,0,.664,.29,.456,.057,gun,'bulk');
+  m.bevel(0,.27,0,.665,.064,.457,.029,trim,'scuffed');
+  m.bevel(0,.32,0,.614,.067,.439,.024,gun,'plating');
+  for(let i of sides){
+   for(let j of sides){
+    m.bevel(i*.262,.172,j*.201,.081,.336,.089,.023,ink,'scuffed');
+    m.box(i*.262,.202,j*.244,.066,.079,.01,brass)
+   }
+   m.box(i*.167,.318,0,.043,.087,.454,black);
+   m.box(i*.15,.213,-.238,.055,.102,.025,trim)
+  }
   for(let k=0;k<4;k++)m.at(transform(0,0,0,k*Math.PI/2),()=>{
-   for(let j of [0,1])m.box(0,.196,k%2?.384:.284,j?.056:.21,j?.21:.056,.012,cyan,'lumen',1,1,true)
+   for(let j of [0,1])m.box(0,.155,k%2?.336:.232,j?.039:.144,j?.144:.039,.012,cyan,'lumen',1,1,true)
   });med=m.finish()
  }
  function set(active){colliders.splice(0,colliders.length,...(active?boxes:original))}

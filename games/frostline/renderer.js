@@ -79,9 +79,12 @@ const Screen=(()=>{
   vec3 surfaceLight(vec3 N,vec3 V,vec3 base,vec3 light,vec3 D,float rough,float spec){
     vec3 L=normalize(D); float diff=max(dot(L,N),0.);
     float nh=max(0.,dot(N,normalize(L+V)));
-    float shine=pow(nh,10./(rough*rough+.012));
+    // Trowbridge-Reitz lobe, with a finite area source at small roughness.
+    float alpha2=max(.0027,rough*rough*rough*rough);
+    float curve=(1.-nh*nh)+nh*nh*alpha2;
+    float shine=alpha2/(curve*curve*34.+.00019);
     float rim=pow(1.-max(0.,dot(V,N)),3.);
-    return light*(base*diff+spec*shine*(1.12+1.8*rim)*smoothstep(.0,.17,diff));
+    return light*(base*diff+spec*shine*(1.83+3.55*rim)*smoothstep(.0,.17,diff));
   }
   uniform vec3 cameraPos;
 
@@ -95,8 +98,8 @@ const Screen=(()=>{
   uniform int ultra;
   out vec4 result;
   void main(){
-    if(stage==6){result=vec4(1.);return;}
-    vec3 rgb=texture(surfaces,coords,detail==1?-.22:1.2).rgb*color;
+    if(stage==6||stage==7){result=vec4(1.);return;}
+    vec3 rawTexel=texture(surfaces,coords,detail==1?-.22:1.2).rgb;vec3 rgb=rawTexel*color;
     vec4 finish=texture(material,coords);
     vec2 slope=(finish.rg-.5);
     float metallic=finish.b,roughness=max(.09,finish.a);
@@ -130,17 +133,17 @@ const Screen=(()=>{
      bool organic=(id==mids.x||id==mids.y||id==mids.z);
      bool cloth=(id==mids.w||id==more.x);
      bool grate=(id==more.y);
-     vec3 t=texture(surfaces,coords,detail==1?-.12:1.1).rgb;
+     vec3 t=rawTexel;
      vec3 base=t*color;
      float ao=actor?surf.w:1.;
      float Y=dot(t,vec3(.28,.61,.11));
      float f=length(eye);
      float mist=(storm>0.)?1.-exp(-.017*f):0.;
-     vec3 air=mix(vec3(.081,.093,.092),vec3(.06,.091,.098),core);
+     vec3 air=mix(vec3(.054,.071,.068),vec3(.041,.076,.092),core);
      if(emit){
        vec3 em=color;
        if(!actor&&color.g>color.r*1.18&&color.b>.81&&wp.y>1.)em*=mix(.014,1.,core);
-       if(!actor&&color.r>color.b*1.45&&wp.y>1.)em*=mix(.88,.17,core);
+       if(!actor&&color.r>color.b*1.45&&wp.y>1.)em*=mix(1.,.17,core);
        if(!actor&&wp.y>6.8&&wp.z<-5.&&wp.x<0.)em*=.28;
        result=vec4(mix(em,air,mist*.36),1.);return;
      }
@@ -153,33 +156,40 @@ const Screen=(()=>{
      vec2 uvx=dFdx(coords.xy),uvy=dFdy(coords.xy);
      vec3 tg=q1*uvx.x+q2*uvy.x,bt=q1*uvx.y+q2*uvy.y;
      float scale=inversesqrt(max(1e-15,max(dot(tg,tg),dot(bt,bt))));
-     float micro=organic?.33:actor?.133:.235;
+     float micro=organic?.41:actor?.24:.285;
      if(stage==1)micro=grate?.4:.073;
      if(detail==1)n=normalize(n+(tg*slope.x+bt*slope.y)*scale*micro);
      float nv=clamp(dot(n,v),0.,1.);
      vec3 R=reflect(-v,n);
      float grazing=pow(1.-nv,3.);
      vec3 c=mix(vec3(.93,.89,.84),vec3(.76,.92,1.),core);
-     vec3 key=vec3(.84,.967,1.);
-     vec3 red=mix(vec3(1.,.22,.097),vec3(.16,.75,.89),core);
+     vec3 key=vec3(.799,.947,.939);
+     vec3 red=mix(vec3(1.,.254,.105),vec3(.16,.75,.89),core);
      vec3 green=vec3(.09,.88,.89);
-     float r=organic?.24:cloth?.71:actor?.305:.41;
-     r=clamp(r+(roughness-.55)*.21-(Y-.5)*.16,.15,.85);
-     float spec=cloth?.076:organic?.52:actor?.475:.39;
-     vec3 wet=texture(surfaces,vec3(wp.xz*.167,more.z)).rgb;
+     float r=organic?.255:cloth?.62:actor?.345:.445;
+     r=clamp(r+(roughness-.55)*.12-(Y-.5)*.24,.15,.85);
+     float spec=cloth?.078:organic?.46:actor?.54:.29;
+     vec3 wet=stage==1?texture(surfaces,vec3(wp.xz*.167,more.z)).rgb:vec3(0.);
      if(stage==1&&!grate){
        r=.39-.197*smoothstep(.36,.68,wet.r);
        spec=.21+.27*smoothstep(.28,.65,wet.r);
      }
-     if(organic)base=mix(base,base.ggg,.27);
-     if(actor&&id==mids.y)base*=.78;
-     if(actor&&!organic)base*=1.09;
-     float a=mix(.13,.23,clamp(n.y*.5+.5,0.,1.));
+     if(organic)base=mix(base,base.ggg,.21);
+     if(id==more.w&&detail==1){
+       // Stripped paint, oxide, and burnished edges on the exposed alloy.
+       float abrasion=smoothstep(.57,.85,Y);
+       base=mix(base,vec3(.62,.607,.577)*t,abrasion*.62);
+       r=mix(r,.217,.68*abrasion);
+       spec+=.25*abrasion;
+     }
+     if(actor&&id==mids.y)base*=.80;
+     if(actor&&!organic)base*=.83;
+     float a=mix(.11,.208,clamp(n.y*.5+.5,0.,1.));
      vec3 lit=base*(a*c+.018)*ao;
      vec2 cell=vec2(sign(wp.x)*2.95,3.+6.*floor(wp.z/6.));
      vec3 overhead=vec3(cell.x,6.87,cell.y)-wp;
      vec3 edgeLight=vec3(sign(wp.x)*5.84,.55,cell.y+2.3*sign(wp.z-cell.y))-wp;
-     float cone=exp(-dot(overhead.xz,overhead.xz)*.236);
+     float cone=exp(-dot(overhead.xz,overhead.xz)*.301);
      float beam=(wp.x<0.&&cell.y<-5.)?.27:1.;
      float rimLight=1./(1.+dot(edgeLight,edgeLight)*.42);
      float glimpse=1.;
@@ -197,53 +207,108 @@ const Screen=(()=>{
      }
      vec3 floorLight=vec3(4.48*sign(wp.x),.074,1.5+floor(wp.z/3.)*3.)-wp;
      if(lightOn==1){
-       lit+=surfaceLight(n,v,base,key,overhead,r,spec)*(.13+.84*cone)*beam*glimpse;
+       lit+=surfaceLight(n,v,base,key,overhead,r,spec)*(.15+.74*cone)*beam*glimpse;
        lit+=surfaceLight(n,v,base,red,edgeLight,r,spec)*rimLight*1.44;
        lit+=surfaceLight(n,v,base,vec3(.81,.94,.94),floorLight,r,spec)*(.21/(.25+dot(floorLight,floorLight)));
        vec3 rel=wp-lampEye,dirLamp=normalize(rel);
        float dl=max(.03,length(rel));
        float mask=smoothstep(.915,.995,dot(dirLamp,lampAxis));
        if(stage!=4&&stage!=3){
-         float strength=mask*1.63/(1.+.032*dl*dl);
-         lit+=surfaceLight(n,v,base,vec3(.92,1.,.948),-rel,r,max(.13,spec*.48))*strength;
+         float strength=mask*1.73/(1.+.039*dl*dl);
+         lit+=surfaceLight(n,v,base,vec3(.92,1.,.948),-rel,r,max(.09,spec*.29))*strength;
        }
        if(flash>0.){
          vec3 fire=lampEye+lampAxis*.95-wp;
          lit+=surfaceLight(n,v,base,vec3(1.,.486,.216),fire,r,spec)*flash*3./(.63+dot(fire,fire));
        }
-       // Simulated cylindrical ceiling fixtures and longitudinal service strips.
-       float windowLight=smoothstep(.84,.989,dot(R,normalize(vec3(.05,.93,-.35))));
-       float glancing=pow(max(0.,dot(R,normalize(vec3(-.89,.33,.29)))),19.);
-       lit+=key*spec*(.16+.84*grazing)*(.32*windowLight+.8*glancing)*glimpse;
-       lit+=spec*grazing*(vec3(.127,.147,.14)+red*(.11+.14*max(R.x,0.)));
-       if(stage==4){
-         vec3 back=wp-spinal;
-         float local=dot(back.xz,back.xz)+pow(max(abs(back.y)-.172,0.),2.);
-         lit+=green*.0075/(.044+local*19.)*(.43+.61*Y);
-         lit+=base*vec3(.075,.106,.097);
-         lit+=spec*vec3(.82,.93,.96)*pow(max(dot(R,normalize(vec3(.69,.41,-.53))),0.),39.)*.55;
+       // Warm pipe chase, emergency strips, and reflected grids of ceiling lights.
+       float chase=exp(-.58*max(0.,5.92-abs(wp.x))-.43*abs(wp.y-1.48));
+       float bars=.46+.54*pow(max(0.,cos(wp.z*2.0944)),2.);
+       vec3 rails=vec3(sign(wp.x)*5.6,1.42,cell.y-.8)-wp;
+       lit+=red*chase*(.029+.61*base)*bars;
+       lit+=surfaceLight(n,v,base,red,rails,r,spec)*chase*.97;
+       if(stage==1)lit+=red*chase*bars*(.074+.111*wet.r);
+       if(actor||stage==0){
+         
+         float sideR=abs(R.x);
+         vec3 hit=wp+R*(6.36*sign(R.x)-wp.x)/max(sideR,.04)*sign(R.x);
+         float panel=abs(fract((hit.z+1.3)/3.)-.5);
+         float collar=exp(-abs(hit.y-1.35)*1.04)*smoothstep(.05,.66,sideR);
+         float strip=(1.-smoothstep(.015,.033+r*.12,panel))*smoothstep(.1,.93,hit.y)*(1.-smoothstep(3.,4.5,hit.y));
+         float metallicEdge=(.077+.81*grazing)*spec;
+         float ceiling=max(0.,R.y);
+         vec2 refCeil=wp.xz+R.xz*(6.97-wp.y)/max(.13,ceiling);
+         vec2 delta=abs(vec2(abs(refCeil.x)-2.95,mod(refCeil.y,6.)-3.));
+         float fixture=(1.-smoothstep(.17,.23+r*1.45,delta.x))*(1.-smoothstep(.78,1.16+r,delta.y));
+         float ceilingGrid=fixture*(.46+.54*smoothstep(-.3,.24,cos(refCeil.y*13.38)))*ceiling;
+         lit+=metallicEdge*(key*(.19+.34*ceiling)+red*(.16+.45*collar));
+         if(mirrorOn==1)lit+=spec*(.27+.79*grazing)*(key*2.21*ceilingGrid+red*(.75*strip+.71*collar))*(1.-smoothstep(.19,.57,r));
        }
-       if(organic)lit+=vec3(.064,.016,.014)*max(0.,1.-nv);
+       if(actor){
+         // Opposing soft rim lights reveal contours around the dark metal and the wet carapace.
+         float bright=pow(max(0.,dot(R,normalize(vec3(.71,.53,-.47)))),31.);
+         float kick=pow(max(0.,dot(R,normalize(vec3(-.38,.47,.84)))),17.);
+         float rim=pow(max(0.,dot(R,normalize(vec3(.97,.17,.171)))),16.);
+         float sill=smoothstep(.05,.41,n.y);
+         lit+=spec*(bright*key*.49+(.34+1.37*grazing)*kick*key+rim*red*.56);
+         lit+=spec*key*pow(max(0.,dot(R,normalize(vec3(-.74,.49,-.466)))),104.)*.8;
+         if(stage==4){
+           vec3 back=wp-spinal;
+           float local=dot(back.xz,back.xz)+pow(max(abs(back.y)-.172,0.),2.);
+           lit+=green*.0059/(.049+local*20.)*(.49+.68*Y);
+           lit+=base*(.057+.16*sill)*vec3(.61,.653,.64);
+           lit+=red*spec*max(0.,n.x)*.053;
+         }else if(organic){
+           lit+=vec3(.107,.026,.019)*(1.-nv)*max(.1,.66-n.y);
+           lit+=key*spec*sill*.043;
+         }
+       }
      }else lit+=base*.215;
      lit*=mix(.41,1.,ao);
      if(!actor&&stage!=1)lit*=.65+.35*smoothstep(.03,.52,wp.y);
      if(stage==1&&mirrorOn==1){
        vec2 uv=gl_FragCoord.xy/extent;
-       float film=smoothstep(.29,.66,wet.r);
-       vec2 delta=((wet.gb-.5)*.013+slope*.018+(wet.r-.5)*.004)*(1.-film*.66);
-       vec3 backdrop=textureLod(mirrorTex,uv+delta,1.8*(1.-film)).rgb;
-       float reflectance=(.14+.47*grazing)*(.33+.97*film);
-       lit=mix(lit,backdrop,reflectance*(grate?.13:1.)*glimpse);
-       lit+=max(vec3(0.),backdrop-.51)*.43*film;
+       float film=smoothstep(.26,.57,wet.r);
+       vec2 delta=((wet.gb-.5)*vec2(.013,.043)+slope*.016+(wet.r-.5)*.003)*(1.-film*.54);
+       vec2 st=uv+delta;
+       float level=1.48-.89*film;
+       vec3 backdrop=textureLod(mirrorTex,st,level).rgb;
+       vec2 streak=vec2(.0008,.004+.007*(1.-film));
+       vec3 defocus=textureLod(mirrorTex,st+streak,level+.39).rgb+textureLod(mirrorTex,st-streak,level+.39).rgb;
+       float refl=(.214+.614*grazing)*(.43+.78*film);
+       lit=mix(lit,backdrop*.64+defocus*.18,refl*(grate?.14:.94)*glimpse);
+       lit+=max(vec3(0.),backdrop+.31*defocus-.21)*.82*film*(grate?.15:1.);
+       float lobe=pow(max(0.,dot(R,normalize(overhead))),43.);
+       lit+=key*.29*lobe*film*beam*glimpse;
      }
      if(stage==1)lit*=.49+.51*glimpse;
-     // Local steam density close to the floor.
+     // Integrate the illuminated mist up to the first visible surface. Beam width
+     // varies with height. Scroll a density field through the low pressure vents.
      if(storm>0.&&stage!=4){
-       vec3 noise=texture(surfaces,vec3(wp.xz*.105+vec2(.022,.013)*clock,more.z)).rgb;
-       mist+=.16*noise.x*exp(-pow(max(0.,wp.y)*1.51,2.))*smoothstep(1.,10.,f);
+       vec2 flow=vec2(.061,.031)*clock;
+       vec3 hazeLight=vec3(0.);
+       float reach=min(f,24.);
+       vec3 pos=cameraPos;
+       int steps=ultra==1?7:4;
+       vec3 stepRay=-v*(reach/float(steps));
+       float dither=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
+       pos+=stepRay*dither;
+       for(int i=0;i<9;i++){
+         if(i>=steps)break;
+         vec2 from=vec2(abs(pos.x)-2.95,mod(pos.z,6.)-3.);
+         float falloff=exp(-dot(from,from)/max(.24,2.3-.291*pos.y));
+         float pressure=exp(-abs(pos.y-.37)*3.3);
+         float density=textureLod(surfaces,vec3(pos.xz*.129+pos.y*.092+flow,more.z),3.5).r;
+         float plume=smoothstep(.28,.76,density);
+         float lamp=(pos.x<0.&&pos.z<-5.)?.07:1.;
+         hazeLight+=key*lamp*falloff*(.008+.012*plume)*(1.-smoothstep(6.6,7.1,pos.y));
+         hazeLight+=(vec3(.73,.82,.81)+red*.64*smoothstep(3.6,6.,abs(pos.x)))*pressure*.125*plume;
+         pos+=stepRay;
+       }
+       lit+=hazeLight*(reach/float(steps))*(.81+.26*storm);
      }
      lit=lit/(1.+max(lit-.59,vec3(0.))*.96);
-     result=vec4(mix(lit+vec3(.009,.012,.013),air,clamp(mist,0.,.89)),1.);return;
+     result=vec4(mix(lit+vec3(.005,.007,.008),air,clamp(mist,0.,.89)),1.);return;
    }
 
     vec3 sunlight=vec3(1.0,.66,.31);
@@ -308,12 +373,14 @@ const Screen=(()=>{
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
   const ext=gl.getExtension('EXT_texture_filter_anisotropic');
-  if(ext)gl.texParameterf(gl.TEXTURE_2D_ARRAY,ext.TEXTURE_MAX_ANISOTROPY_EXT,min(16,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  const softwareGPU=gl.getExtension("WEBGL_debug_renderer_info");
+  const lanes=softwareGPU&&/SwiftShader|llvmpipe/i.test(gl.getParameter(softwareGPU.UNMASKED_RENDERER_WEBGL))?3:16;
+  if(ext)gl.texParameterf(gl.TEXTURE_2D_ARRAY,ext.TEXTURE_MAX_ANISOTROPY_EXT,min(lanes,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
   const arr=gl.TEXTURE_2D_ARRAY;
   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(arr,gl.createTexture());gl.texStorage3D(arr,10,gl.RGBA8,512,512,maps.length);
   maps.forEach((c,i)=>{
     let p=c.getContext('2d').getImageData(0,0,512,512).data,r=new Uint8ClampedArray(p.length);
-    const alloy=[mat.device,mat.hull,mat.metal,mat.carbon,mat.panel,mat.shell,mat.freight,mat.freightBlue,mat.deck,mat.drain,mat.bulk,mat.plating,mat.gate].includes(i);
+    const alloy=[mat.device,mat.hull,mat.metal,mat.carbon,mat.panel,mat.shell,mat.freight,mat.freightBlue,mat.deck,mat.drain,mat.scuffed,mat.bulk,mat.plating,mat.gate].includes(i);
     for(let j=0;j<p.length;j+=4){
       const x=j%2048,y=j-x;
       r[j]=127+(p[y+((x+2044)%2048)+1]-p[y+(x+4)%2048+1])*1.45;
@@ -412,6 +479,7 @@ const Screen=(()=>{
   }
   mode=k;
   if(gl){
+   if(settings.vault)gl.colorMask(k!==7,k!==7,k!==7,k!==7);
    gl.uniform1i(pass,k);
    if(k===1&&!settings.vault)gl.enable(gl.BLEND);else gl.disable(gl.BLEND);
   }

@@ -50,12 +50,12 @@ const Rigs=(()=>{
  }
  function suit(){
   const p=player,b=sin(p.bob)*p.stride,load=sin(p.reload/guns[p.gun].time*Math.PI),swap=sin(p.switching/.33*Math.PI),breath=sin(elapsed*1.96);
-  const base=transform(p.x,p.y+.004*breath,p.z,p.yaw+.12+.039*b-.082*p.ads,-.09*p.run+.023*p.recoil+.006*breath,-b*.038-.045*p.ads);
+  const base=transform(p.x,p.y-.024+.007*breath+.014*b*b,p.z,p.yaw+.183+.046*b-.117*p.ads,-.048-.09*p.run+.023*p.recoil+.009*breath,-.039-b*.05-.027*p.ads);
   const local=(x,y,z,a=0,e=0,r=0,k=1)=>multiply(base,transform(x,y,z,a,e,r,k));
   Screen.layer(4);
   Screen.draw(pieces.torso,base);
-  Screen.draw(pieces.helmet,local(.028*p.ads,.098-.027*p.ads,.025+.042*p.ads,-.106+input.swipeX*3,p.pitch*.58-.085*p.run+.013*breath,b*.031-.058*p.ads));
-  const lift=local(0,.008+.05*p.ads,0,-.109-.28*load,p.pitch*.74+.146*p.ads-.264*p.run+.14*p.recoil-.58*load-.56*swap,-.33*load+.054*b);
+  Screen.draw(pieces.helmet,local(.005+.028*p.ads,.099-.027*p.ads,.059+.042*p.ads,-.084+input.swipeX*3+.032*sin(elapsed*1.72),p.pitch*.58-.085*p.run+.017*breath,b*.031-.058*p.ads+.016*sin(elapsed*1.19)));
+  const lift=local(0,.008+.05*p.ads,0,-.127-.28*load,p.pitch*.74+.088*p.ads+.207-.264*p.run+.14*p.recoil-.58*load-.56*swap,-.33*load+.054*b);
   Screen.draw(pieces.sleeves,lift);Screen.draw(device,lift);
   flash=point(lift,.28,-.203,1.08);
   spine=[];
@@ -69,28 +69,31 @@ const Rigs=(()=>{
   }
   Screen.layer(0)
  }
- function beast(e,mirror=false){
+ function beast(e,mirror=false,depthPass=false){
+  const d=hypot(e.x-player.x,e.z-player.z)/e.size;
+  const far=mirror||depthPass||d>[0,7,11,15,20][settings.quality]*(1+.54*player.ads)||(!Screen.gpu&&d>6);
+  const part=key=>pieces[far?key+'_far':key];
   let phase=e.life*5.88+e.seed,a=sin(phase),lunge=e.wait<.68?sin(Math.PI*(1-e.wait/.68)):0;
   if(e.age!==undefined){lunge=0;a=0}
-  let m=transform(e.x,e.y+.038*abs(a),e.z,e.yaw+.09*a,e.tilt-.13*lunge,e.roll*.68,e.size);
+  let m=transform(e.x,e.y+.038*abs(a),e.z,e.yaw+.122*a,e.tilt-.13*lunge-.06,e.roll*.72+.036*a,e.size);
   if(mirror)m=multiply(Vault.reflection,m);
-  Screen.draw(pieces.thorax,m);
-  let head=multiply(m,transform(0,.229+.026*a,.188+.105*lunge,-.108*a,.09*cos(phase)+.212*lunge,-.091*a));
-  Screen.draw(pieces.skull,head);
-  Screen.draw(pieces.jaw,multiply(head,transform(0,-.038,.089,0,-.145-.69*lunge+.085*a)));
+  Screen.draw(part('thorax'),m);
+  let head=multiply(m,transform(0,.255+.032*a,.218+.13*lunge,-.166*a,.086+.092*cos(phase)+.212*lunge,-.133*a));
+  Screen.draw(part('skull'),head);
+  Screen.draw(part('jaw'),multiply(head,transform(0,-.038,.089,0,-.243-.59*lunge+.129*sin(phase*.67))));
   for(let i of sides){
    const swing=a*i,knee=max(0,-cos(phase)*i),fold=e.age===undefined?0:min(1,4*e.age);
    function pair(key,x,y,z,yaw,pitch,roll){
     const t=transform(i*x,y,z,i*yaw,pitch,i*roll);
     for(let j=0;j<3;j++)t[j]*=i;
     const model=multiply(m,t);
-    Screen.draw(pieces[key],model);
+    Screen.draw(part(key),model);
     return model
    }
-   const arm=pair('humerus',.443,.267,-.057,-.161,-swing*.34+.58*lunge,.059+.18*knee+.47*lunge-.39*fold);
-   Screen.draw(pieces.forearm,multiply(arm,transform(.235,-.406,0,-.317-.43*lunge,.114+.293*knee+.48*lunge+.39*fold,-.176-.172*knee)));
+   const arm=pair('humerus',.443,.267,-.057,-.096,-swing*.43+.58*lunge,.089+.175*knee+.47*lunge-.39*fold);
+   Screen.draw(part('forearm'),multiply(arm,transform(.235,-.406,0,-.227-.43*lunge,.022+.31*knee+.59*lunge+.39*fold,-.074-.191*knee)));
    const leg=pair('haunch',.126,-.335,-.05,.07,.51*swing+.21*knee,-.094+.63*fold);
-   Screen.draw(pieces.hock,multiply(leg,transform(.151,-.32,.154,0,-.79*knee-.25*swing-.65*fold)));
+   Screen.draw(part('hock'),multiply(leg,transform(.151,-.32,.154,0,-.79*knee-.25*swing-.65*fold)));
    if(e.t)pair('diadem',0,.04,-.07,.12*sin(phase*.6),-.09+.24*lunge,.046*cos(phase*.73)+.18*lunge)
   }
  }
