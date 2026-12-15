@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.10 (2026-12-15)
+- Stormfall: skydiving and gliding have their own poses. In freefall your soldier lies belly-down with the back arched and arms and legs spread; with the glider open they hang upright, both hands gripping its bars, legs swinging a little
+
 v12.9 (2026-12-15)
 - If a game's code fails to load (a network blip, or the site in the middle of an update), the page now reloads itself once instead of showing a menu whose buttons do nothing. If it fails again it says so and offers a Reload button (shared/recover.js, on every game)
 

@@ -2163,7 +2163,7 @@ function syncRig(c, dt, A, key) {
   if (rig.gun) rig.gun.visible = c.state !== 'sky' && c.state !== 'glide';
   rig.shotAt = c.shotT ?? -9;
   poseSoldier(rig, { x: c.x, y: c.y, z: c.z, yaw: A.ryaw, pitch: c.pitch || 0, dt, t: time, speed: sp, air, jumpT: A.jt, sprint: c.ctl === 'net' ? sp > 7.5 : !!c.sprint && sp > 5,
-    aiming: c.ctl === 'net' ? false : !!c.aiming, dead: !c.alive, deadT: c.alive ? 0 : (c.deadT += dt), reloadU, swingK, using: c.ctl === 'net' ? c.nuse : !!c.using, scene });
+    aiming: c.ctl === 'net' ? false : !!c.aiming, fly: c.alive && (c.state === 'sky' || c.state === 'glide') ? c.state : null, dead: !c.alive, deadT: c.alive ? 0 : (c.deadT += dt), reloadU, swingK, using: c.ctl === 'net' ? c.nuse : !!c.using, scene });
   if (rig.gun && (c.state === 'sky' || c.state === 'glide')) rig.gun.visible = false;
 }
 // the suit: motion-capture idle / walk / run blended by speed, the jump pose in the air, the weapon held out in the right hand

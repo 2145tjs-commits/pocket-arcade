@@ -246,15 +246,19 @@ export function poseSoldier(R, o) {
     if (R.gun) R.gun.visible = false; R.holder.visible = false;
     R.mixer.update(dt); return;
   }
-  // body animation: idle / walk / run by speed, the jump clip in the air
-  const A = R.acts, amp = clamp(o.speed / 7.5, 0, 1);
+  // body animation: idle / walk / run by speed, the jump clip in the air (skydiving and gliding start from the idle pose)
+  const A = R.acts, amp = o.fly ? 0 : clamp(o.speed / 7.5, 0, 1);
   const wIdle = Math.max(0, 1 - amp * 2.2), wRun = Math.max(0, (amp - 0.6) / 0.4), wWalk = Math.max(0, 1 - wIdle - wRun);
-  R.jumpW += ((o.air ? 1 : 0) - R.jumpW) * (1 - Math.exp(-12 * dt));
+  R.jumpW += ((o.air && !o.fly ? 1 : 0) - R.jumpW) * (1 - Math.exp(-12 * dt));
   if (A.idle) A.idle.setEffectiveWeight(wIdle * (1 - R.jumpW));
   if (A.walk) { A.walk.setEffectiveWeight(wWalk * (1 - R.jumpW)); A.walk.timeScale = 0.75 + amp * 0.6; }
   if (A.run) { A.run.setEffectiveWeight(wRun * (1 - R.jumpW)); A.run.timeScale = 0.8 + amp * 0.3; }
   if (A.jump) { A.jump.setEffectiveWeight(R.jumpW); if (o.air) { A.jump.paused = true; A.jump.time = Math.min(A.jump.getClip().duration, 0.6 + Math.max(0, o.jumpT) * 0.95); } }
   R.mixer.update(dt);
+  const ek = 1 - Math.exp(-6 * dt);
+  R.skyK = (R.skyK || 0) + ((o.fly === 'sky' ? 1 : 0) - (R.skyK || 0)) * ek;
+  R.glideK = (R.glideK || 0) + ((o.fly === 'glide' ? 1 : 0) - (R.glideK || 0)) * ek;
+  if (o.fly) { poseFlying(R, o); return; }
   root.updateMatrixWorld(true);
 
   _Qy.setFromAxisAngle(_up, o.yaw);
@@ -364,6 +368,37 @@ export function poseSoldier(R, o) {
   }
 }
 // no gun: the pickaxe or a heal item in the right hand
+// skydiving: belly down, back arched, arms and legs spread wide.  gliding: hanging upright from the glider's two bars
+const _pv = new THREE.Vector3(), _lp = new THREE.Vector3();
+function poseFlying(R, o) {
+  const root = R.root, sk = R.skyK, gk = R.glideK, sway = Math.sin(o.t * 2.1) * 0.04;
+  const tilt = sk * 1.3 + gk * (0.12 + sway);
+  // tip the body over about the hips, so the character stays where the game puts it
+  root.rotation.set(-tilt, o.yaw, 0, 'YXZ');
+  _Qy.setFromAxisAngle(_up, o.yaw);
+  _pv.set(0, Math.cos(tilt), -Math.sin(tilt)).applyQuaternion(_Qy);
+  root.position.set(o.x, o.y + 1, o.z).sub(_pv);
+  root.updateMatrixWorld(true);
+  _right.set(1, 0, 0).applyQuaternion(root.quaternion); _fw.set(0, 0, -1).applyQuaternion(root.quaternion);
+  // legs: spread and bent back in freefall, dangling with a slight swing under the glider
+  for (const [side, sg] of [['Left', -1], ['Right', 1]]) {
+    spinBone(bone(R, side + 'UpLeg'), _fw, sg * (sk * 0.42 + gk * 0.06));
+    spinBone(bone(R, side + 'UpLeg'), _right, sk * 0.25 + gk * (0.18 + sg * sway * 2));
+    spinBone(bone(R, side + 'Leg'), _right, -(sk * 0.95 + gk * 0.35));
+  }
+  spinBone(bone(R, 'Spine1'), _right, -sk * 0.18); spinBone(bone(R, 'Head'), _right, sk * 0.75);
+  // arms: out to the sides with the forearms up in freefall; up over the head gripping the bars when gliding
+  for (const [side, sg] of [['Left', -1], ['Right', 1]]) {
+    if (gk > sk) _lp.set(sg * 0.3, 1.66, 0.02); else _lp.set(sg * 0.72, 1.62, 0.22);
+    root.localToWorld(_lp);
+    bone(R, side + 'Arm').getWorldPosition(_sh);
+    _pole.copy(_sh).addScaledVector(_right, sg * 0.6).addScaledVector(_fw, gk > sk ? -0.3 : -0.6);
+    reach(R, side, _lp, _pole);
+    curlHand(R, side, gk > sk ? 1 : 0.25);
+  }
+  R.holder.visible = false;
+  if (R.gun) R.gun.visible = false;
+}
 function poseHands(R, o, pitch) {
   const hp = (x, y, z, out) => out.set(x, y, z).applyQuaternion(_Qy).add(R.root.position);
   bone(R, 'RightArm').getWorldPosition(_sh);
