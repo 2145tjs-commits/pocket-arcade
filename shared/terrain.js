@@ -16,6 +16,14 @@ export function landscape(m,type){
     vec3 p=fract(vec3(s.xyx)*vec3(.1031,.1030,.0973));
     p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);
   }
+  // Lumenfall water: exp-sine waves with domain drag (same as the Lumenfall shader pack)
+  float lfWave(vec2 p){
+    float w=0.,ws=0.,weight=1.,freq=.55,speed=1.4,it=0.;
+    for(int i=0;i<9;i++){vec2 d=vec2(sin(it),cos(it));float x=dot(d,p)*freq+arcTime*speed;
+      float wave=exp(sin(x)-1.);float dx=wave*cos(x);w+=wave*weight;ws+=weight;p-=d*dx*weight*.42/freq;
+      weight*=.8;freq*=1.21;speed*=1.07;it+=1232.399963;}
+    return w/ws;
+  }
   float arcNoise(vec2 s){
     vec2 i=floor(s),f=fract(s); f=f*f*(3.-2.*f);
     return mix(mix(arcHash(i),arcHash(i+vec2(1,0)),f.x),mix(arcHash(i+vec2(0,1)),arcHash(i+1.),f.x),f.y);
@@ -48,9 +56,12 @@ export function landscape(m,type){
   `}
   `).replace('#include <normal_fragment_maps>',`
   #include <normal_fragment_maps>
-  vec3 wave104=vec3(${sea?'sin(q104.y*2.+arcTime)+cap104-.7,0.,cos(dot(q104,vec2(2.,.85))+arcTime*.76)+cap104-.7':'micro104-.5,0.,noise104-.65'});
-  normal=normalize(normal+mat3(viewMatrix)*wave104*${sea?'.15*arcDetail':'.17*local104'});
-  ${sea?'roughnessFactor=mix(.38,.13,arcSpec);':road?'roughnessFactor=mix(.84,.16,pool104);':''}
+  ${sea?`
+  vec2 wq104=q104*.42;float wh104=lfWave(wq104);
+  vec3 wave104=vec3(wh104-lfWave(wq104+vec2(.06,0.)),0.,wh104-lfWave(wq104+vec2(0.,.06)))*(4.2*mix(.55,1.,arcDetail)*(1.-smoothstep(60.,420.,range104)))+vec3(cap104-.7,0.,cap104-.7)*.06;`
+  :`vec3 wave104=vec3(micro104-.5,0.,noise104-.65);`}
+  normal=normalize(normal+mat3(viewMatrix)*wave104*${sea?'1.':'.17*local104'});
+  ${sea?'roughnessFactor=mix(.3,.06,arcSpec);':road?'roughnessFactor=mix(.84,.16,pool104);':''}
   `);
  };
  return m

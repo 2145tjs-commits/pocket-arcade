@@ -1,0 +1,222 @@
+// Lumenfall FX: the Lumenfall renderer's post stack (bloom, god rays, filmic grade, vignette, FXAA, sharpen)
+// applied on top of any game in the arcade. Load it in <head>, before the game's own scripts.
+// Toggle: the "Lumenfall" box in the Graphics panel (F8), or F9 in games without that panel.
+(() => {
+  'use strict';
+  const GAME = location.pathname.split('/').slice(-2)[0];
+  // per-game profile: canvases to composite (bottom to top), look, and whether to trace god rays
+  const PROFILES = {
+    'frostline':        { src: ['#sky', '#world', '#effects'], mode: '3d', rays: true },
+    'lost-levels':      { src: ['#view'], mode: '3d', rays: false, bloom: 0.11 },
+    'neon-bay-3d':      { src: ['#view'], mode: '3d', rays: true },
+    'nitro-pitch':      { src: ['#view'], mode: '3d', rays: true },
+    'redline-rally':    { src: ['#view'], mode: '3d', rays: true },
+    'stormfall':        { src: ['#view'], mode: '3d', rays: true },
+    'backrooms-godot':  { src: ['#canvas'], mode: '3d', rays: false, bloom: 0.11 },
+    'pocket-rumble':    { src: ['#view'], mode: '2d' },
+    'odd-one-out':      { src: ['#view'], mode: '2d' },
+    'nitro-pitch-mini': { src: ['#view'], mode: '2d' },
+    'lucky-lane':       { mode: 'css' },
+  };
+  const P = PROFILES[GAME];
+  if (!P) return;
+  const KEY = 'arcade.lumenfall';
+  const stored = (() => { try { return localStorage.getItem(KEY); } catch { return null; } })();
+  let enabled = stored === null ? true : stored === '1';
+
+  // Readable WebGL output: the post pass samples the game's canvas after it has been presented.
+  const getCtx = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+    if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') attrs = Object.assign({}, attrs, { preserveDrawingBuffer: true });
+    return getCtx.call(this, type, attrs);
+  };
+
+  const save = () => { try { localStorage.setItem(KEY, enabled ? '1' : '0'); } catch { /* storage off */ } };
+  const setEnabled = (v) => { enabled = v; save(); fx && fx.apply(); const b = document.querySelector('#arc-options input[name=lumenfall]'); if (b) b.checked = v; toast(v ? 'Lumenfall shader on' : 'Lumenfall shader off'); };
+  let toastEl, toastT;
+  function toast(msg) {
+    if (!toastEl) { toastEl = document.createElement('div'); toastEl.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:2147483601;background:#101924e6;color:#e5f3ff;font:600 13px system-ui,sans-serif;padding:7px 14px;border-radius:999px;pointer-events:none;transition:opacity .3s'; document.body.appendChild(toastEl); }
+    toastEl.textContent = msg; toastEl.style.opacity = '1'; clearTimeout(toastT); toastT = setTimeout(() => { toastEl.style.opacity = '0'; }, 1600);
+  }
+  addEventListener('keydown', (e) => { if (e.key === 'F9') { e.preventDefault(); setEnabled(!enabled); } }, true);
+
+  // ---------- CSS look for page-based games ----------
+  function cssMode() {
+    const st = document.createElement('style');
+    st.textContent = 'html.lumenfall body{filter:saturate(1.08) contrast(1.05) brightness(1.02)}html.lumenfall::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:2147483000;background:radial-gradient(ellipse at 50% 45%,transparent 55%,rgba(0,0,0,.28) 100%)}';
+    document.head.appendChild(st);
+    return { apply() { document.documentElement.classList.toggle('lumenfall', enabled); } };
+  }
+
+  // ---------- WebGL2 post stack ----------
+  const VS = `#version 300 es
+  out vec2 uv; void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.-1.,0.,1.);}`;
+  const COPY = `#version 300 es
+  precision highp float; in vec2 uv; uniform sampler2D src; out vec4 o; void main(){o=texture(src,vec2(uv.x,1.-uv.y));}`;
+  const COMMON = `#version 300 es
+  precision highp float; in vec2 uv; uniform sampler2D scene; uniform vec2 res; out vec4 o;
+  float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+  vec3 lin(vec3 c){return pow(max(c,0.),vec3(2.2));}
+  float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}`;
+  // god rays: find the brightest sky region from a coarse mip, then march the bright pass toward it
+  const RAYS = COMMON + `
+  uniform float maxLod;
+  void main(){
+    float best=0.;vec2 lp=vec2(.5,.75);
+    for(int y=0;y<5;y++)for(int x=0;x<8;x++){
+      vec2 q=(vec2(x,y)+.5)/vec2(8.,5.);q.y=.35+q.y*.65;
+      float l=lum(textureLod(scene,q,maxLod-3.).rgb)*(.6+.4*q.y);
+      if(l>best){best=l;lp=q;}
+    }
+    float on=smoothstep(.72,.92,best);
+    if(on<=0.){o=vec4(0.);return;}
+    vec2 d=(lp-uv)/32.;vec2 p=uv;float dith=ign(gl_FragCoord.xy);p+=d*dith;
+    vec3 acc=vec3(0.);float w=1.;
+    for(int i=0;i<32;i++){vec3 c=lin(textureLod(scene,p,1.).rgb);acc+=max(c-.55,0.)*w;w*=.955;p+=d;}
+    float fall=1.-smoothstep(.0,.85,length((uv-lp)*vec2(res.x/res.y,1.)));
+    o=vec4(acc/32.*on*fall,1.);
+  }`;
+  const FINAL = COMMON + `
+  uniform sampler2D rays; uniform float bloomK,raysK,vign,sat,con,sharp,useFxaa,twoD;
+  vec3 fxaa(vec2 p,vec2 inv){
+    const vec3 lw=vec3(.299,.587,.114);
+    vec3 nw=texture(scene,p+vec2(-1,-1)*inv).rgb,ne=texture(scene,p+vec2(1,-1)*inv).rgb,sw=texture(scene,p+vec2(-1,1)*inv).rgb,se=texture(scene,p+vec2(1,1)*inv).rgb,m=texture(scene,p).rgb;
+    float a=dot(nw,lw),b=dot(ne,lw),c=dot(sw,lw),d=dot(se,lw),e=dot(m,lw);
+    float mn=min(e,min(min(a,b),min(c,d))),mx=max(e,max(max(a,b),max(c,d)));
+    vec2 dir=vec2(-((a+b)-(c+d)),(a+c)-(b+d));
+    float r=max((a+b+c+d)*.03125,1./128.);float rc=1./(min(abs(dir.x),abs(dir.y))+r);
+    dir=clamp(dir*rc,vec2(-8.),vec2(8.))*inv;
+    vec3 A=.5*(texture(scene,p+dir*(1./3.-.5)).rgb+texture(scene,p+dir*(2./3.-.5)).rgb);
+    vec3 B=A*.5+.25*(texture(scene,p-dir*.5).rgb+texture(scene,p+dir*.5).rgb);
+    float l=dot(B,lw);return(l<mn||l>mx)?A:B;
+  }
+  void main(){
+    vec2 inv=1./res;vec4 s=texture(scene,uv);
+    vec3 c=useFxaa>.5?fxaa(uv,inv):s.rgb;
+    vec3 n=texture(scene,uv+vec2(0.,inv.y)).rgb+texture(scene,uv-vec2(0.,inv.y)).rgb+texture(scene,uv+vec2(inv.x,0.)).rgb+texture(scene,uv-vec2(inv.x,0.)).rgb;
+    c=clamp(c+(c-n*.25)*sharp,0.,1.);
+    vec3 L=lin(c);
+    vec3 bloom=vec3(0.);
+    for(int i=2;i<=6;i++){float lod=float(i);vec2 px=exp2(lod)*inv;
+      vec3 b=lin(textureLod(scene,uv+px*vec2(.5,.5),lod).rgb)+lin(textureLod(scene,uv+px*vec2(-.5,.5),lod).rgb)+lin(textureLod(scene,uv+px*vec2(.5,-.5),lod).rgb)+lin(textureLod(scene,uv+px*vec2(-.5,-.5),lod).rgb);
+      bloom+=max(b*.25-vec3(twoD>.5?.55:.4),0.)*(1.+lod*.15);}
+    L+=bloom*bloomK/5.;
+    L+=texture(rays,uv).rgb*raysK;
+    // soft filmic shoulder: keeps the game's own exposure, rolls highlights off instead of clipping
+    L=L*(1.+L*.12)/(1.+L*.6)*1.48;
+    vec3 g=pow(max(L,0.),vec3(1./2.2));
+    float l=dot(g,vec3(.2126,.7152,.0722));g=mix(vec3(l),g,sat);
+    g=clamp((g-.5)*con+.5,0.,1.);
+    vec2 v=uv-.5;g*=1.-dot(v,v)*vign;
+    g+=(ign(gl_FragCoord.xy)-.5)/255.;
+    o=vec4(g,s.a);
+  }`;
+
+  function glMode() {
+    const cv = document.createElement('canvas');
+    cv.setAttribute('aria-hidden', 'true');
+    cv.style.cssText = 'position:fixed;pointer-events:none;display:block;margin:0;border:0;padding:0';
+    const gl = getCtx.call(cv, 'webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
+    if (!gl) return null;
+    const prog = (fs) => {
+      const p = gl.createProgram();
+      for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); gl.attachShader(p, sh); }
+      gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+      for (let i = 0; i < n; i++) { const nm = gl.getActiveUniform(p, i).name; u[nm] = gl.getUniformLocation(p, nm); }
+      return { p, u };
+    };
+    let pc, pr, pf;
+    try { pc = prog(COPY); pr = prog(RAYS); pf = prog(FINAL); } catch (e) { console.warn('Lumenfall FX disabled:', e); return null; }
+    const vao = gl.createVertexArray();
+    const mkTex = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); return t; };
+    const srcTex = mkTex(), sceneTex = mkTex(), raysTex = mkTex();
+    gl.bindTexture(gl.TEXTURE_2D, sceneTex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    const sceneFb = gl.createFramebuffer(), raysFb = gl.createFramebuffer();
+    let W = 0, H = 0, levels = 1;
+    const resize = (w, h) => {
+      W = w; H = h; cv.width = w; cv.height = h; levels = Math.floor(Math.log2(Math.max(w, h))) + 1;
+      gl.bindTexture(gl.TEXTURE_2D, sceneTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneTex, 0);
+      gl.bindTexture(gl.TEXTURE_2D, raysTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, Math.max(1, w >> 1), Math.max(1, h >> 1), 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, raysFb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, raysTex, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    };
+    const look = P.mode === '2d'
+      ? { bloomK: P.bloom ?? 0.5, raysK: 0, vign: 0.32, sat: 1.06, con: 1.03, sharp: 0.18, fxaa: 0, twoD: 1 }
+      : { bloomK: (P.bloom ?? 0.16) * 5, raysK: 1.1, vign: 0.6, sat: 1.08, con: 1.05, sharp: 0.28, fxaa: 1, twoD: 0 };
+    let sources = [], anchor = null, active = false, rect = '';
+    const findSources = () => {
+      sources = (P.src || []).map((s) => document.querySelector(s)).filter(Boolean);
+      anchor = sources[sources.length - 1] || null;
+      if (anchor && cv.previousElementSibling !== anchor) anchor.after(cv);
+    };
+    const visible = (el) => el.isConnected && el.offsetParent !== null && el.width > 0 && el.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+    const setSourcesHidden = (h) => { for (const s of sources) { if (h) { if (s.dataset.lfOp === undefined) s.dataset.lfOp = s.style.opacity; s.style.opacity = '0'; } else if (s.dataset.lfOp !== undefined) { s.style.opacity = s.dataset.lfOp; delete s.dataset.lfOp; } } };
+    let failed = false;
+    const frame = () => {
+      requestAnimationFrame(frame);
+      if (!enabled || failed) return;
+      try { draw(); } catch (e) { failed = true; console.warn('Lumenfall FX stopped:', e); cv.style.display = 'none'; setSourcesHidden(false); }
+    };
+    const draw = () => {
+      if (!anchor || !anchor.isConnected) findSources();
+      const vis = sources.filter(visible);
+      if (!anchor || !vis.length) { if (active) { cv.style.display = 'none'; setSourcesHidden(false); active = false; } return; }
+      if (!active) { cv.style.display = 'block'; active = true; }
+      setSourcesHidden(true);
+      const r = anchor.getBoundingClientRect(), key = `${r.left}|${r.top}|${r.width}|${r.height}`;
+      if (key !== rect) { rect = key; Object.assign(cv.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); const z = getComputedStyle(anchor).zIndex; cv.style.zIndex = z === 'auto' ? '' : z; }
+      const w = anchor.width, h = anchor.height;
+      if (w !== W || h !== H) resize(w, h);
+      // composite the source canvases (premultiplied, bottom to top)
+      gl.bindVertexArray(vao);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFb); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(pc.p); gl.uniform1i(pc.u.src, 0); gl.activeTexture(gl.TEXTURE0);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      for (const s of vis) { gl.bindTexture(gl.TEXTURE_2D, srcTex); try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, s); } catch { continue; } gl.drawArrays(gl.TRIANGLES, 0, 3); }
+      gl.disable(gl.BLEND);
+      gl.bindTexture(gl.TEXTURE_2D, sceneTex); gl.generateMipmap(gl.TEXTURE_2D);
+      // god rays
+      if (P.rays && look.raysK) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, raysFb); gl.viewport(0, 0, Math.max(1, W >> 1), Math.max(1, H >> 1));
+        gl.useProgram(pr.p); gl.uniform1i(pr.u.scene, 0); gl.uniform2f(pr.u.res, W, H); gl.uniform1f(pr.u.maxLod, levels - 1);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      } else { gl.bindFramebuffer(gl.FRAMEBUFFER, raysFb); gl.clear(gl.COLOR_BUFFER_BIT); }
+      // final
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(pf.p);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneTex); gl.uniform1i(pf.u.scene, 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, raysTex); gl.uniform1i(pf.u.rays, 1);
+      gl.uniform2f(pf.u.res, W, H); gl.uniform1f(pf.u.bloomK, look.bloomK); gl.uniform1f(pf.u.raysK, P.rays ? look.raysK : 0);
+      gl.uniform1f(pf.u.vign, look.vign); gl.uniform1f(pf.u.sat, look.sat); gl.uniform1f(pf.u.con, look.con);
+      gl.uniform1f(pf.u.sharp, look.sharp); gl.uniform1f(pf.u.useFxaa, look.fxaa); gl.uniform1f(pf.u.twoD, look.twoD);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.activeTexture(gl.TEXTURE0);
+    };
+    requestAnimationFrame(frame);
+    return {
+      apply() {
+        if (!enabled) { cv.style.display = 'none'; setSourcesHidden(false); active = false; }
+      },
+    };
+  }
+
+  let fx = null;
+  const start = () => {
+    fx = P.mode === 'css' ? cssMode() : glMode();
+    if (fx) fx.apply();
+    // add the switch to the shared Graphics panel (F8) where a game has one
+    const tryPanel = () => {
+      const form = document.querySelector('#arc-options form'); if (!form) return false;
+      if (form.querySelector('input[name=lumenfall]')) return true;
+      const lab = document.createElement('label'); lab.innerHTML = 'Lumenfall shader<input name="lumenfall" type="checkbox">';
+      const box = lab.querySelector('input'); box.checked = enabled;
+      box.addEventListener('input', (e) => { e.stopPropagation(); setEnabled(box.checked); });
+      form.querySelector('header').after(lab); return true;
+    };
+    if (!tryPanel()) { let n = 0; const t = setInterval(() => { if (tryPanel() || ++n > 40) clearInterval(t); }, 250); }
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
