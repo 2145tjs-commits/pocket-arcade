@@ -11,10 +11,12 @@ import { RoomEnvironment } from "../nitro-pitch/vendor/environments/RoomEnvironm
 import { mergeGeometries } from "../stormfall/vendor/utils/BufferGeometryUtils.js";
 import { GradeShader, AOShader } from "../lost-levels/fx.js";
 import { loadMocap, addClip, newAcc, solve } from "./mocap.js";
+import { loadPeople } from "./people.js";
 import { buildGun, casingMesh } from "../stormfall/guns.js";
 import { spawnDebris, updateDebris, makeFlash, reloadScript, shotScript, KICK, CASE } from "../stormfall/soldier.js";
 // motion capture for everyone's walk, run, idle and jump (recorded once from the Mixamo clips)
 const MOCAP = await loadMocap();
+const CITY = await loadPeople().catch((e) => { console.warn('people', e); return null; }); // skinned townsfolk (City People)
 
 let inPopup = false;
 try {
@@ -941,6 +943,26 @@ function ppMerge(list) {
   return new THREE.Mesh(geo, pMat);
 }
 const ppAt = (o, x, y, z) => o.position.set(-z, y, x); // joint offsets use the same -z-forward layout
+// A City People townsperson, wrapped with the same extras as personMesh (dizzy stars, soft blob shadow).
+function cityPerson() {
+  const { body, ctl } = CITY.make(), g = new THREE.Group(); g.add(body);
+  const stars = new THREE.Group(); for (let k = 0; k < 3; k++) stars.add(new THREE.Mesh(starGeo, starMat)); stars.visible = false; g.add(stars);
+  g.add(blob(1.2, 1.2)); const shadow = g.children[g.children.length - 1];
+  g.userData = { body, stars, shadow, city: ctl };
+  return g;
+}
+function cityPose(p, u, dt, t, down, dead, moving, running, PP) {
+  const c = u.city;
+  u.body.rotation.z = -Math.PI / 2 * p.fallK + (p.hurtT > 0 ? p.hurtT * 1.4 : 0);
+  u.body.position.set(-0.9 * p.fallK, 0.12 * p.fallK, 0);
+  if (down || dead) c.play(c.idle, 0, 0.12);
+  else if (p.state === "flee" || (running && moving)) c.play("run", 5 / 4.6);
+  else if (moving && p.speed > 0.05) c.play(c.style, p.speed / c.gait);
+  else c.play(c.idle, 1);
+  c.update(dt, Math.hypot(p.x - PP.x, p.z - PP.z) > 45);
+  u.stars.visible = down && !dead;
+  if (down && !dead) u.stars.children.forEach((s, k) => { const a = t * 4 + (k * Math.PI * 2) / 3; s.position.set(Math.cos(a) * 0.35 + 0.9, 0.7, Math.sin(a) * 0.35); });
+}
 function personMesh(L) {
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
   const st = L.style || "tee", skin = L.skin, shirt = L.shirt, pants = L.pants, shoe = L.shoes || "#222222", hairC = L.hairColor || "#222222", dark = "#1d1d24";
@@ -1314,7 +1336,12 @@ function spawnPed(x, z, cop = false, kind) {
   const hat = kind === "cop" ? "#1b2a55" : kind === "gang" ? "#d4a017" : null;
   const p = { x, z, a: 0, vx: 0, vz: 0, state: "walk", t: 0, dir: Math.random() < 0.5 ? 1 : -1, speed: 1.3 + Math.random() * 0.8, walk: Math.random() * 6,
     kind, cop: kind === "cop", hp: kind === "civ" ? 30 : kind === "cop" ? 60 : 50, weapon: null, fireCd: 1 + Math.random(), aimT: 0, keep: false, deadT: 0,
-    mesh: personMesh(kind === "cop" ? copLook() : kind === "gang" ? gangLook() : civLook()) };
+    mesh: kind === "civ" && CITY ? cityPerson() : personMesh(kind === "cop" ? copLook() : kind === "gang" ? gangLook() : civLook()) };
+  if (p.mesh.userData.city) { // pace each person to their walk cycle; some stop to chat, check their phone or dance
+    const c = p.mesh.userData.city;
+    p.speed = c.gait * (0.9 + Math.random() * 0.2) * (c.kid ? 0.9 : 1);
+    if (Math.random() < 0.2) p.speed = 0;
+  }
   if (kind !== "civ") {
     p.weapon = kind === "gang" && Math.random() < 0.35 ? "smg" : "pistol";
     p.mesh.userData.gun.visible = false; // the detailed gun (pedGun) is shown while aiming
@@ -2438,6 +2465,7 @@ function sync(dt) {
     const pra = p.ra; p.ra += wrap(p.a - p.ra) * (isP ? 1 - Math.exp(-30 * dt) : 1 - Math.exp(-9 * dt));
     const turn = wrap(p.ra - pra) / Math.max(dt, 1e-3);
     m.position.set(p.x, (isP ? player.y : 0) + sink + (swim ? -0.75 : 0), p.z); m.rotation.y = -p.ra;
+    if (u.city) { cityPose(p, u, dt, t, down, dead, moving, running, PP); continue; }
     const useMo = MOCAP && !down && !swim && p.fallK < 0.04;
     if (useMo) mocapPose(p, u, dt, t, isP, moving, running, air, turn, jk, PP);
     else {

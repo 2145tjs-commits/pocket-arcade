@@ -43,5 +43,7 @@ Pocket Arcade v10.4 artwork
   The additional shading, environments, clouds, particle effects, animated props and 2D surface patterns were built for this release.
   The credits and licenses for the original collection remain in place.
 
+Neon Bay 3D townsfolk: "City People FREE Samples" v1.4.0 by Denys Almaral (Unity Asset Store), characters, palette textures and animations, supplied by the player. Converted from FBX to glTF and a packed animation file; used under the Unity Asset Store EULA as part of the game.
+
 Lumenfall
   Original game code, WebGL2 renderer, procedurally generated textures and synthesized audio. No third-party assets.

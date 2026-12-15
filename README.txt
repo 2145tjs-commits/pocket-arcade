@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.1 (2026-12-14)
+- Neon Bay 3D: the sidewalks are full of City People. Nine animated townsfolk (casual men and women, an elder, a kid, a doctor and two construction workers) in 22 colour palettes walk at their own pace, check their phones, chat, stretch and dance, and run when trouble starts
+
 v12.0 (2026-12-14)
 - New: Lumenfall, a voxel survival game. Gather, craft, mine and survive the night, with soft shadows, water ripples and caustics, reflections, god rays and volumetric clouds. Its graphics presets are in the game's Graphics & settings menu
 
