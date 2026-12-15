@@ -112,3 +112,19 @@ output{font:700 18px Barlow;width:42px;text-align:right}
  .utility{gap:6px}.utility button{width:36px;height:36px}header a{font-size:17px}
  #keys p,label{font-size:14px}#keys b{font-size:15px}
 }
+#missions{display:flex;gap:4px;margin-top:clamp(15px,3vh,34px)}
+#missions button{padding:9px 16px;font-size:16px;letter-spacing:.09em;background:#071017b3;border:1px solid #a5b8bd61;color:#c6d1d4}
+#missions [aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:#0b171c}
+.vault{--accent:#9bf5ed;background:#060e10}
+.vault #shade{background:radial-gradient(ellipse at center,transparent 45%,#00080d69)}
+.vault #art{background:linear-gradient(90deg,#03090de8 0%,#040b0db8 33%,transparent 72%),linear-gradient(0deg,#030b10c9,transparent 38%,transparent 75%,#030b1085)}
+.vault #arena{background:#060e10}
+.vault #pause{background:#08111369;border-color:#a9b7b942}
+.vault .primary:hover{background:#ddfffb}
+.vault #title svg{filter:drop-shadow(0 6px 17px #0008)}
+.vault .eyebrow{color:#adf5f3}
+#brief{margin:clamp(12px,2.2vh,28px) 0 clamp(16px,3.2vh,40px)}
+@media(max-height:580px){#missions{margin-top:10px}#missions button{padding:6px 9px;font-size:14px}#brief{margin:10px 0 12px}}
+@media(max-height:404px){#brief{display:none}#missions{margin-bottom:12px}#mainPanel{transform:translateY(-38%)}}
+@media(max-width:435px){#missions button{font-size:14px;padding:9px 11px}#brief{font-size:14px}.vault #art{background:linear-gradient(0deg,#020a0eff,#02090bac 54%,transparent 85%)}}
+#arena:has(+ #menu:not([hidden])) #pause{display:none}

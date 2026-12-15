@@ -55,6 +55,7 @@
    </svg>
   </h1>
   <h2 id="result" hidden></h2>
+  <div id="missions" role="group" aria-label="Mission"><button id="vault">Coolant Vault</button><button id="classic">Alpine Outpost</button></div>
   <p id="brief">Survive five waves of rogue drones and take down the carrier at a remote alpine outpost.</p>
   <div id="summary" hidden></div>
   <button class="primary" id="deploy"><svg><use href="#target"/></svg><span>Deploy</span><span class="slashes"></span></button>
@@ -74,7 +75,7 @@
    <p>Reload <b>R</b></p><p>Switch weapon <b>Q / 1 / 2</b></p><p>Pause <b>Esc / P</b></p>
    </div>
    <div class="mobile" hidden><p>Move and sprint <b>Left stick</b></p><p>Look <b>Swipe right side</b></p><p>Fire and look <b>Drag fire button</b></p><p>Zoom <b>Tap Aim</b></p><p>Switch weapon <b>Tap Swap</b></p></div>
-   <small>Watch for red flashes before drones fire. White supply cases restore health. You also recover between waves.</small>
+   <small id="tips"></small>
   </div>
   <div id="prefs">
    <label>Difficulty<select id="level"><option value="0">Recruit</option><option value="1">Standard</option><option value="2">Veteran</option></select></label>
@@ -92,6 +93,6 @@
  </footer>
 </main>
 <script src="../../shared/quality.js"></script>
-<script src="renderer.js"></script><script src="art.js"></script><script src="alpine.js"></script><script src="models.js"></script><script src="audio.js"></script><script src="simulation.js"></script><script src="display.js"></script><script src="game.js"></script>
+<script src="renderer.js"></script><script src="art.js"></script><script src="alpine.js"></script><script src="models.js"></script><script src="audio.js"></script><script src="simulation.js"></script><script src="display.js"></script><script src="foundry.js"></script><script src="assets/anatomy.js"></script><script src="rigs.js"></script><script src="containment.js"></script><script src="game.js"></script>
 </body>
 </html>

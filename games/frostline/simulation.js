@@ -16,6 +16,7 @@ function look(dx,dy){
 function startMission(){
  player={x:0,y:1.65,z:-14.5,vx:0,vz:0,height:0,vy:0,crouch:0,run:0,yaw:0,pitch:.04,health:100,mag:[32,8],gun:0,reload:0,delay:0,switching:0,ads:0,recoil:0,flash:0,bob:0,stride:0,step:0,hurt:0};
  enemies=[];bolts=[];particles=[];packs=[];wave=score=elapsed=between=combo=chain=hitTime=bonusTime=noticeTime=shots=hits=kills=shake=damage=threatDir=0;
+ Vault.set(settings.vault);if(settings.vault)Containment.reset();
  beginWave()
 }
 function beginWave(){
@@ -23,14 +24,15 @@ function beginWave(){
  queued=[
   [0,0,0,0],[0,0,1,0,1,0],[0,1,0,1,0,1,0,1],[1,1,0,1,0,1,1,0,1,1],[2,0,0,1,1,0,1]
  ][wave-1].slice();
- packs=[[-7,-1],[8,6],[.5,15.6],[-14,-9],[15.7,-6]].map(([x,z])=>V(x,0,z));
+ packs=settings.vault?[[-4,-13],[4,1],[0,15],[-3,8],[3,-6]].map(([x,z])=>V(x,0,z)):[[-7,-1],[8,6],[.5,15.6],[-14,-9],[15.7,-6]].map(([x,z])=>V(x,0,z));
  spawnClock=1.45;
  spawn();spawn();if(wave>1)spawn();
- sound.fx('wave');announce(wave===5?'CARRIER INBOUND':'WAVE  0'+wave,1.55)
+ if(state!=='title'||ready&&$('menu').hidden)sound.fx('wave');announce(wave===5?'CARRIER INBOUND':'WAVE  0'+wave,1.55)
 }
 function announce(str,time){notice=str;noticeTime=time}
 function spawn(){
  let t=queued.shift(),p=player,id=enemies.length;
+ if(settings.vault)return Containment.spawn(t);
  const first=wave===1&&stageTime<.1;
  let ang=p.yaw+random(-1.35,1.35),x=clamp(p.x+sin(ang)*19,-18,18),z=clamp(p.z+cos(ang)*19,-16,16);
  if(first){x=id===0?0:-5;z=id===0?1:6}
@@ -80,7 +82,8 @@ function fire(){
  p.mag[p.gun]--;p.delay=g.rate;shots++;
  let drift=(1-p.ads)*(.001+p.stride*.009+p.recoil*.003);
  let a=p.yaw+random(-drift,drift),b=p.pitch+random(-drift,drift);
- const dir=V(sin(a)*cos(b),sin(b),cos(a)*cos(b));
+ let dir=V(sin(a)*cos(b),sin(b),cos(a)*cos(b));
+ if(settings.vault)dir=Containment.shot(p,dir);
  let dist=obstruction(p,dir,56),target=null,weak=false;
  for(let e of enemies){
   if(e.hp<=0)continue;
@@ -88,7 +91,7 @@ function fire(){
   if(d<=0||d>dist)continue;
   const dy=(y-d*dir.y)/e.size,dx=hypot(x-d*dir.x,z-d*dir.z)/e.size;
   const help=touchMode?.19:0;
-  if(dx<1.28+help&&abs(dy)<(dx<.6?.47:.29)+help){
+  if(dx<1.28+help&&abs(dy)<(settings.vault?(dx<.53?1.09:.66):(dx<.6?.47:.29))+help){
    target=e;dist=d;weak=dx<.27&&abs(dy-.09)<.22;
   }
  }
@@ -99,6 +102,7 @@ function fire(){
   const e=target;hits++;e.hp-=g.damage*(weak?1.65:1);e.flash=.09;hitTime=.15;hitKill=e.hp<=0;
   burst(pos.x,pos.y,pos.z,9,3);sound.fx('hit');
   if(hitKill){
+   if(settings.vault)Containment.drop(e);
    kills++;combo=chain>0?combo+1:1;chain=3.5;
    const pts=[100,200,1200][e.t]+(weak?50:0)+min(5,combo-1)*25;
    score+=pts;bonus='+'+pts+(weak?'   CORE':'')+(combo>1?'   ×'+combo:'');bonusTime=1;
@@ -191,8 +195,9 @@ function tick(dt){
   if(queued.length&&(spawnClock-=dt)<=0&&enemies.length<min(6,3+wave)){
    spawn();spawnClock=random(1.1,2.2)
   }
-  updateDrones(dt)
+  if(!settings.vault)updateDrones(dt)
  }
+ if(settings.vault)Containment.update(dt);
  for(let b of bolts){
   const step=V(b.vx*dt,b.vy*dt,b.vz*dt);
   if(obstruction(b,step,1)<1){b.life=0;burst(b.x,b.y,b.z,5,2,true);continue}

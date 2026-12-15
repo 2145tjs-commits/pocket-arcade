@@ -145,12 +145,30 @@ class Shape{
     x=by*dz-bz*dy;y=bz*dx-bx*dz;z=bx*dy-by*dx;
    }
    let l=hypot(x,y,z)||1;x/=l;y/=l;z/=l;
+   if(this.style==='suit'||this.style==='vault'){
+    if(!Screen.gpu){
+    // Bake broad area lights and narrow strip-light highlights into the
+    // facet response. Both backends share this pass, including software.
+    const suit=this.style==='suit',rim=Math.pow(max(0,-.66*x+.732*y-.167*z),24),
+          edge=Math.pow(max(0,.83*x+.46*y-.32*z),24),
+          top=Math.pow(max(0,.183*x+.707*y-.682*z),32),
+          fill=.39+.32*y+.18*max(0,-z)+.09*abs(x),
+          warm=suit?.54:clamp(-a.z*.16,0,1),side=suit?1:clamp((abs(a.x)-2)*.29,0,1),
+          light=(warm*.76+.24)*max(0,.25-y*.46+x*.37)*side,
+          shine=(rim*.44+top*.51+edge*.28)*(tex==='cloth'?.24:1);
+    r=r*(fill*.87+light*.8)+shine*.94+edge*warm*.29;
+    g=g*(fill+light*.15)+shine*1.08;
+    k=k*(fill*1.04+light*.09)+shine*1.12;
+    if(!suit){r*=.62;g*=.62;k*=.62;}
+    }
+   }else{
    const model=this.style!=='world';
    let sun=max(0,.49*x+.39*y+.78*z),amb=.6+.24*y;
    if(model){sun=max(0,.45*x+.8*y+.22*z);amb=.72+.22*y}
    const spec=model?Math.pow(max(0,-.43*x+.64*y-.63*z),14)*.38+Math.pow(max(0,.88*x+.4*y+.24*z),18)*.25:0;
    const ao=model?1:clamp(.77+(a.y+c.y)*.12,.69,1);
    r=(r*(amb+sun*.9)+spec)*ao;g=(g*(amb*1.06+sun*.62)+spec)*ao;k=(k*(amb*1.24+sun*.36)+spec*1.06)*ao;
+   }
   }
   if(this.style==='gear'&&tex==='metal'&&col!==palette.flame){
    tex='carbon';let w=clamp(((col>>8)&255)/56,.34,2.45);

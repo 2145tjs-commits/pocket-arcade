@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.22 (2026-12-15)
+- Frostline 1.3 from the v10.6 build: new third-person Coolant Vault mission against creatures, alongside the first-person Alpine Outpost. Pick the mission on the title screen
+
 v12.21 (2026-12-15)
 - Nitro Pitch: the ball is bigger. Its diameter is now 1.55 times the car's length, and the bots are retuned for it
 

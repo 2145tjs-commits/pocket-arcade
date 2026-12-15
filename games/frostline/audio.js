@@ -14,7 +14,7 @@ const sound=(()=>{
    const drone=ctx.createOscillator();drone.type='triangle';drone.frequency.value=87;hum=ctx.createGain();hum.gain.value=0;drone.connect(hum);hum.connect(out);drone.start();
   }catch(e){ctx=null}
  }
- function ambience(active){if(wind){wind.gain.setTargetAtTime(active?.165:0,ctx.currentTime,.2);hum.gain.setTargetAtTime(active?.028:0,ctx.currentTime,.16)}}
+ function ambience(active){if(wind){wind.gain.setTargetAtTime(active?(settings.vault?.075:.165):0,ctx.currentTime,.2);hum.gain.setTargetAtTime(active?(settings.vault?.065:.028):0,ctx.currentTime,.16)}}
  function play(freq,end,amp,len,delay=0,type='sine',pan=0){
   if(!ctx||!settings.vol)return;
   let n=type==='noise'?ctx.createBufferSource():ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+delay;
@@ -29,6 +29,11 @@ const sound=(()=>{
  }
  const fx=(id,a=0)=>{
   if(!ctx)return;
+  if(settings.vault){
+   if(id==='hiss'){play(2200,190,.43,.72,0,'noise',a);play(318,50,.19,.53,0,'sawtooth',a);play(171,59,.195,.6,.08,'triangle',a);return}
+   if(id==='step'){play(110,41,.39,.23);play(431,336,.043,.26,.02);play(2700,217,.21,.21,.01,'noise');return}
+   if(id==='shot'||id==='boom'){play(1150,106,.17,.68,.107,'noise',.38);play(815,96,.11,.91,.19,'noise',-.5)}
+  }
   switch(id){
    case 'shot':play(9000,200,.75,.26,0,'noise');play(196,38,.66,.205);play(a?1200:710,95,.19,a?.36:.15,0,'triangle');play(1200,210,.26,.65,.052,'noise');play(7900,1000,.11,.075,.059,'noise');break;
    case 'zap':play(845,110,.24,.39,0,'triangle',a);play(3350,240,.22,.3,0,'noise',a);break;

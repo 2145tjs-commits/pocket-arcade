@@ -316,5 +316,5 @@ function models(){
  s.box(0,.39,0,.91,.081,.59,0x212c35);
  for(let q=0;q<4;q++)s.at(transform(0,0,0,q*Math.PI/2),()=>s.plane(0,.36,q%2?-.464:-.31,.42,.42,0xffffff,'case'));
  s.box(0,.68,0,.65,.05,.28,0x51ffc7,'plain',1,1,true);
- aidMesh=s.finish();Screen.setup();
+ aidMesh=s.finish();Vault.make();Rigs.build();Screen.setup();
 }

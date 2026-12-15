@@ -5,7 +5,7 @@ const flakes=Array.from({length:1080},()=>[Math.random(),Math.random(),Math.rand
 function resize(){
  W=innerWidth;H=innerHeight;
  if(W<2||H<2)return;
- const res=Screen.gpu?[.65,.9,1.15,1.5,1.85]:[.52,.75,.92,1,1.14];
+ const res=Screen.gpu?(settings.vault?[.6,.77,.92,1.06,1.28]:[.65,.9,1.15,1.5,1.85]):[.52,.75,.92,1,1.14];
  const r=min(res[settings.quality]*ArcQuality.getScale(),sqrt((Screen.gpu?6800000:[315000,625000,1120000,1820000,2550000][settings.quality])/(W*H)));
  RW=max(1,Math.round(W*r));RH=max(1,Math.round(H*r));Screen.resize(RW,RH);
  for(let ctx of [sky,fx,hud,flurry]){
@@ -80,24 +80,25 @@ function glow(g,x,y,r,color,intensity=1){
 }
 function overlay(){
  const p=player;
- fx.clearRect(0,0,W,H);trail(p);
+ fx.clearRect(0,0,W,H);if(!settings.vault)trail(p);
  for(const e of enemies){
   const sh=project(e.x-.68*e.y,.02,e.z-1.12*e.y);
-  if(ArcQuality.shadows&&sh&&visible(e.x-.68*e.y,.035,e.z-1.12*e.y)){
+  if(!settings.vault&&ArcQuality.shadows&&sh&&visible(e.x-.68*e.y,.035,e.z-1.12*e.y)){
    const w=min(300,sh.r*e.size*1.6);fx.save();fx.translate(sh.x,sh.y);fx.scale(1,clamp((p.y/sh.z)*1.5,.07,.75));glow(fx,0,0,w,'25,46,73',.48);fx.restore()
   }
  }
  fx.globalCompositeOperation='lighter';
- if(ArcQuality.lighting)for(let b of lamps){
+ if(!settings.vault&&ArcQuality.lighting)for(let b of lamps){
   let u=project(b.x,b.y,b.z);
   if(!u||u.x<0||u.x>W||!visible(b.x,b.y,b.z))continue;
   glow(fx,u.x,u.y,min(120,u.r*b.w*2.4),b.c===0xff2400?'255,32,6':'255,159,74',.62)
  }
  for(let e of enemies){
-  let l=point(transform(e.x,e.y,e.z,e.yaw,e.tilt,e.roll,e.size),0,-.104,.645),u=project(l.x,l.y,l.z);
+  let l=settings.vault?point(transform(e.x,e.y,e.z,e.yaw,e.tilt,e.roll,e.size),0,.056,.528):point(transform(e.x,e.y,e.z,e.yaw,e.tilt,e.roll,e.size),0,-.104,.645),u=project(l.x,l.y,l.z);
   if(!u||!visible(l.x,l.y,l.z))continue;
+  if(settings.vault&&e.wait>.62&&e.flash<=0)continue;
   const r=u.r*e.size,charging=e.wait<.61;
-  glow(fx,u.x,u.y,r*(charging?.98:.47),'255,26,4',charging?1:.94);glow(fx,u.x,u.y,r*.135,'255,210,114');
+  glow(fx,u.x,u.y,r*(settings.vault?(charging?.64:.23):charging?.98:.47),'255,26,4',charging?1:.94);glow(fx,u.x,u.y,r*(settings.vault?.066:.135),'255,210,114');
   if(charging){path(fx,'#ff3a1277',2,u.x-r*.82,u.y,u.x+r*.82,u.y);glow(fx,u.x,u.y,r*.32,'255,107,55')}
   if(e.flash>0)glow(fx,u.x,u.y,r,'255,174,102',e.flash*7);
  }
@@ -119,18 +120,20 @@ function overlay(){
  }
  fx.globalAlpha=1;
  if(p.flash>0){
-  let a=point(handTransform,0,-.108,.745),x=W/2+H*.91*a.x/a.z,y=H/2-H*.91*a.y/a.z;
+  let third=settings.vault&&!Containment.fps;
+  let a=third?point(view,Rigs.flash.x,Rigs.flash.y,Rigs.flash.z):point(handTransform,0,-.108,.745),k=third?F:H*.91,x=W/2+k*a.x/a.z,y=H/2-k*a.y/a.z;
   let r=H*(p.gun?.14:.095);glow(fx,x,y,r*1.55,'255,107,33',p.flash*18);
   glow(fx,x,y,r*.69,'255,235,174',p.flash*21);
   for(let i=0;i<7;i++){let an=i*.89+elapsed,l=r*random(.25,1.09);path(fx,'#ffd57082',random(2,6),x,y,x+cos(an)*l,y+sin(an)*l)}
  }
- fx.globalCompositeOperation='source-over';if(ArcQuality.particles)snowDust(fx,elapsed,floor((Screen.gpu?.21:1)*[65,175,350,620,1040][settings.quality]*(.69+.29*sin(elapsed*.57))));
+ fx.globalCompositeOperation='source-over';if(!settings.vault&&ArcQuality.particles)snowDust(fx,elapsed,floor((Screen.gpu?.21:1)*[65,175,350,620,1040][settings.quality]*(.69+.29*sin(elapsed*.57))));
  if(damage>0||p.health<30){
   const h=fx.createRadialGradient(W/2,H/2,H*.25,W/2,H/2,hypot(W,H)*.54);
   h.addColorStop(0,'#a30c0000');h.addColorStop(1,'rgba(215,25,3,'+max(damage,p.health<30?.28:0)+')');rect(fx,h,0,0,W,H)
  }
 }
 function display(){
+ if(settings.vault)return Containment.render();
  const p=player,g=guns[p.gun];
  zoom=mix(1,g.zoom,p.ads);
  const j=settings.shake?shake:0;
