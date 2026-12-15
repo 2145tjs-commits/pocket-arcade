@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.17 (2026-12-15)
+- Every game's tab shows the same plain grey globe as the website
+
 v12.16 (2026-12-15)
 - The website's tab icon is now a plain grey globe (icons/globe*.png and favicon.ico). The Chrome extension keeps its own icon
 
