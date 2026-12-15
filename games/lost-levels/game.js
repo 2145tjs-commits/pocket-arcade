@@ -3121,7 +3121,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   seatTheSitter = LV === 1 && !online();
   if (!tallMesh) tallMesh = monstrGeo ? buildMonstr('tall') : buildCreature();
   if (LV === 2 && !hoodMesh) hoodMesh = buildHooded();
-  if (LV === 1 && !sitterMesh) { if (skinClips) { sitterMesh = buildSkinStealer(skinScene, skinClips); scene.add(sitterMesh); } else sitterMesh = buildCreature({ kind: 'sitter', legScale: 1.4, armScale: 1.2, thick: 1.22, head: 'cone', tilt: 0.6 }); }
+  if (LV === 1 && !sitterMesh) sitterMesh = buildCreature({ kind: 'sitter', legScale: 1.4, armScale: 1.2, thick: 1.22, head: 'cone', tilt: 0.6 }); // the Underlot's cone-headed listener
   if (LV === 4 && !spiderMesh && spiderScene) { spiderMesh = buildSpider(spiderScene); scene.add(spiderMesh); }
   if (LID === 6 && !partyMesh && partyScene) { partyMesh = buildPartygoer(partyScene); scene.add(partyMesh); }
   for (const mm of [tallMesh, hoodMesh, sitterMesh, spiderMesh, partyMesh]) if (mm) mm.visible = false;

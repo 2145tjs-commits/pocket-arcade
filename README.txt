@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.18 (2026-12-15)
+- Backrooms Level 1 (The Underlot): the monster is the cone-headed listener again, instead of the Skin Stealer. It still hunts by sound
+
 v12.17 (2026-12-15)
 - Every game's tab shows the same plain grey globe as the website
 
