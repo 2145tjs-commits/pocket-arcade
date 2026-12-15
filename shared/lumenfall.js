@@ -7,12 +7,12 @@
   // per-game profile: canvases to composite (bottom to top), look, and whether to trace god rays
   const PROFILES = {
     'frostline':        { src: ['#sky', '#world', '#effects'], mode: '3d', rays: true },
-    'lost-levels':      { src: ['#view'], mode: '3d', rays: false, bloom: 0.07 },
+    'lost-levels':      { src: ['#view'], mode: '3d', rays: false, bloom: 0, gentle: true },
     'neon-bay-3d':      { src: ['#view'], mode: '3d', rays: true },
     'nitro-pitch':      { src: ['#view'], mode: '3d', rays: true },
     'redline-rally':    { src: ['#view'], mode: '3d', rays: true },
     'stormfall':        { src: ['#view'], mode: '3d', rays: true },
-    'backrooms-godot':  { src: ['#canvas'], mode: '3d', rays: false, bloom: 0.07 },
+    'backrooms-godot':  { src: ['#canvas'], mode: '3d', rays: false, bloom: 0, gentle: true },
     'pocket-rumble':    { src: ['#view'], mode: '2d' },
     'odd-one-out':      { src: ['#view'], mode: '2d' },
     'nitro-pitch-mini': { src: ['#view'], mode: '2d' },
@@ -22,17 +22,21 @@
   if (!P) return;
   const KEY = 'arcade.lumenfall';
   const stored = (() => { try { return localStorage.getItem(KEY); } catch { return null; } })();
-  let enabled = stored === null ? true : stored === '1';
+  let enabled = stored === null ? !matchMedia('(pointer: coarse)').matches : stored === '1';
 
   // Readable WebGL output: the post pass samples the game's canvas after it has been presented.
   const getCtx = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (type, attrs) {
-    if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') attrs = Object.assign({}, attrs, { preserveDrawingBuffer: true });
+    if (enabled && (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl')) attrs = Object.assign({}, attrs, { preserveDrawingBuffer: true });
     return getCtx.call(this, type, attrs);
   };
 
   const save = () => { try { localStorage.setItem(KEY, enabled ? '1' : '0'); } catch { /* storage off */ } };
-  const setEnabled = (v) => { enabled = v; save(); fx && fx.apply(); const b = document.querySelector('#arc-options input[name=lumenfall]'); if (b) b.checked = v; toast(v ? 'Lumenfall shader on' : 'Lumenfall shader off'); };
+  const startedOn = enabled; // WebGL canvases are only readable when the shader was on as the game loaded
+  const setEnabled = (v) => {
+    if (v && !startedOn) { enabled = true; save(); enabled = false; const b = document.querySelector('#arc-options input[name=lumenfall]'); if (b) b.checked = true; toast('Lumenfall shader turns on next time this game opens'); return; }
+    enabled = v; save(); fx && fx.apply(); const b = document.querySelector('#arc-options input[name=lumenfall]'); if (b) b.checked = v; toast(v ? 'Lumenfall shader on' : 'Lumenfall shader off');
+  };
   let toastEl, toastT;
   function toast(msg) {
     if (!toastEl) { toastEl = document.createElement('div'); toastEl.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:2147483601;background:#101924e6;color:#e5f3ff;font:600 13px system-ui,sans-serif;padding:7px 14px;border-radius:999px;pointer-events:none;transition:opacity .3s'; document.body.appendChild(toastEl); }
@@ -90,7 +94,7 @@
     o=vec4(acc/32.*on*fall*fall,1.);
   }`;
   const FINAL = COMMON + `
-  uniform sampler2D rays; uniform float bloomK,raysK,vign,sat,con,sharp,useFxaa,twoD,grade;
+  uniform sampler2D rays; uniform float bloomK,raysK,vign,sat,con,sharp,useFxaa,twoD,grade,maxLod;
   vec3 fxaa(vec2 p,vec2 inv){
     const vec3 lw=vec3(.299,.587,.114);
     vec3 nw=texture(scene,p+vec2(-1,-1)*inv).rgb,ne=texture(scene,p+vec2(1,-1)*inv).rgb,sw=texture(scene,p+vec2(-1,1)*inv).rgb,se=texture(scene,p+vec2(1,1)*inv).rgb,m=texture(scene,p).rgb;
@@ -113,7 +117,8 @@
     for(int i=2;i<=6;i++){float lod=float(i);vec2 px=exp2(lod)*inv;
       vec3 b=lin(textureLod(scene,uv+px*vec2(.5,.5),lod).rgb)+lin(textureLod(scene,uv+px*vec2(-.5,.5),lod).rgb)+lin(textureLod(scene,uv+px*vec2(.5,-.5),lod).rgb)+lin(textureLod(scene,uv+px*vec2(-.5,-.5),lod).rgb);
       vec3 bb=b*.25;float th=twoD>.5?.7:.62;bloom+=bb*smoothstep(th,th+.3,max(bb.r,max(bb.g,bb.b)))*(1.+lod*.1);}
-    L+=bloom*bloomK/5.;
+    float avg=lum(lin(textureLod(scene,vec2(.5),maxLod).rgb));
+    L+=bloom*bloomK/5.*(1.-smoothstep(.12,.45,avg));
     L+=texture(rays,uv).rgb*raysK;
     // soft filmic shoulder: keeps the game's own exposure, rolls highlights off instead of clipping
     L=L*(1.+L*.12)/(1.+L*.6)*1.48;
@@ -172,7 +177,9 @@
     };
     const look = P.mode === '2d'
       ? { bloomK: P.bloom ?? 0.35, raysK: 0, vign: 0.45, sat: 1.12, con: 1.06, sharp: 0.22, fxaa: 0, twoD: 1, grade: 0.55 }
-      : { bloomK: (P.bloom ?? 0.09) * 5, raysK: 0.9, vign: 0.7, sat: 1.15, con: 1.08, sharp: 0.3, fxaa: 1, twoD: 0, grade: 1 };
+      : P.gentle // flickering horror lighting: no bloom and a light grade, so strobing lamps aren't amplified
+        ? { bloomK: 0, raysK: 0, vign: 0.45, sat: 1.04, con: 1.0, sharp: 0.15, fxaa: 1, twoD: 0, grade: 0.4 }
+        : { bloomK: (P.bloom ?? 0.09) * 5, raysK: 0.9, vign: 0.7, sat: 1.15, con: 1.08, sharp: 0.3, fxaa: 1, twoD: 0, grade: 1 };
     let sources = [], anchor = null, active = false, rect = '';
     const findSources = () => {
       sources = (P.src || []).map((s) => document.querySelector(s)).filter(Boolean);
@@ -229,7 +236,7 @@
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, raysTex); gl.uniform1i(pf.u.rays, 1);
       gl.uniform2f(pf.u.res, W, H); gl.uniform1f(pf.u.bloomK, look.bloomK); gl.uniform1f(pf.u.raysK, P.rays && floatOK ? look.raysK : 0);
       gl.uniform1f(pf.u.vign, look.vign); gl.uniform1f(pf.u.sat, look.sat); gl.uniform1f(pf.u.con, look.con);
-      gl.uniform1f(pf.u.sharp, look.sharp); gl.uniform1f(pf.u.useFxaa, look.fxaa); gl.uniform1f(pf.u.twoD, look.twoD); gl.uniform1f(pf.u.grade, look.grade);
+      gl.uniform1f(pf.u.sharp, look.sharp); gl.uniform1f(pf.u.useFxaa, look.fxaa); gl.uniform1f(pf.u.twoD, look.twoD); gl.uniform1f(pf.u.grade, look.grade); gl.uniform1f(pf.u.maxLod, levels - 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.activeTexture(gl.TEXTURE0);
     };

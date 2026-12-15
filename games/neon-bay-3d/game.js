@@ -1028,7 +1028,9 @@ function cityPose(p, u, dt, t, down, dead, moving, running, PP) {
   else if (p.state === "flee" || (running && moving)) c.play("run", 5 / 4.6);
   else if (moving && p.speed > 0.05) c.play(c.style, p.speed / c.gait);
   else c.play(c.idle, 1);
-  c.update(dt, Math.hypot(p.x - PP.x, p.z - PP.z) > 45);
+  const far = Math.hypot(p.x - PP.x, p.z - PP.z);
+  c.castShadows(far < 28); // nearby people cast real shadows, the rest keep the soft blob
+  c.update(dt, far > 45);
   u.stars.visible = down && !dead;
   if (down && !dead) u.stars.children.forEach((s, k) => { const a = t * 4 + (k * Math.PI * 2) / 3; s.position.set(Math.cos(a) * 0.35 + 0.9, 0.7, Math.sin(a) * 0.35); });
 }

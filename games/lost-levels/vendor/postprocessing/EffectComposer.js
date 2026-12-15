@@ -213,6 +213,11 @@ class EffectComposer {
 	 */
 	render( deltaTime ) {
 
+		// follow the renderer's pixel ratio (the arcade's adaptive resolution changes it at runtime)
+		const pr = this.renderer.getPixelRatio();
+		if ( pr !== this._pixelRatio ) this.setPixelRatio( pr );
+
+
 		// deltaTime value is in seconds
 
 		this.timer.update();

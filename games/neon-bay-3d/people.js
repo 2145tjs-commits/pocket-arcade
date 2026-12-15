@@ -68,7 +68,14 @@ export async function loadPeople() {
   function make(opts = {}) {
     const ch = (opts.char && ok.find((c) => c.f === opts.char)) || pickChar(), clips = clipsFor(ch), sex = ch.sex;
     const model = cloneSkinned(ch.scene), mat = opts.palette != null ? mats[PALETTES.indexOf(opts.palette)] || mats[0] : pick(mats);
-    model.traverse((o) => { if (o.isMesh) { o.material = mat; o.castShadow = true; o.frustumCulled = false; } });
+    const meshes = [];
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      o.material = mat; o.castShadow = true; meshes.push(o);
+      // bounds from the bind pose, padded for arm swings and dances, so off-screen people are skipped
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      o.boundingSphere = o.geometry.boundingSphere.clone(); o.boundingSphere.radius *= 1.6;
+    });
     model.rotation.y = Math.PI / 2; // the characters face +z; Neon Bay people face +x
     if (!opts.char) model.scale.multiplyScalar(0.94 + Math.random() * 0.12);
     const body = new THREE.Group(); body.add(model);
@@ -79,7 +86,8 @@ export async function loadPeople() {
     let cur = null, curName = '', acc = 0, skip = 0;
     const bones = {}; model.traverse((o) => { if (o.isBone) bones[o.name] = o; });
     const ctl = {
-      kid: !!ch.kid, sex, style, idle, gait: GAIT[style], bones,
+      kid: !!ch.kid, sex, style, idle, gait: GAIT[style], bones, meshes, shadowOn: true,
+      castShadows(on) { if (on === this.shadowOn) return; this.shadowOn = on; for (const m of meshes) m.castShadow = on; },
       play(name, timeScale = 1, fade = 0.25) {
         if (name !== curName) {
           const c = /^(walk|slow|phonewalk|jog|run)$/.test(name) ? clip(name) : clips[name] || clips[idle] || clips['idle_' + sex + '1'];

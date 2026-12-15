@@ -25,6 +25,11 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.5 (2026-12-14)
+- Faster 3D games: Neon Bay 3D, Nitro Pitch, Stormfall and Redline Rally now have adaptive resolution (shared/perf.js). When the frame rate drops below about 50 fps they draw at a lower resolution, down to 55% (50% on phones), and climb back when there's headroom. Their post-processing follows the same resolution. Pixel density is capped at 2x. Add ?perf=off to a game's address to turn it off
+- Neon Bay 3D: townsfolk off screen aren't drawn, and only people within 28 m cast real-time shadows (the rest keep their soft shadow)
+- Lumenfall shader: off by default on phones and tablets; bloom backs off when much of the screen is bright; Backrooms gets a gentle grade with no bloom so its flickering lights aren't amplified (its own Reduced flicker setting calms them further)
+
 v12.4 (2026-12-14)
 - Lumenfall shader: much softer bloom, and the god rays no longer flash when you turn the camera. Their light source now glides to the sun and fades in and out instead of jumping to the brightest pixel each frame
 
