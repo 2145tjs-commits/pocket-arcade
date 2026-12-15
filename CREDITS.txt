@@ -47,6 +47,8 @@ Neon Bay 3D townsfolk: "City People FREE Samples" v1.4.0 by Denys Almaral (Unity
 
 Stormfall town houses: "LowPoly House 20 Pack" (Blender file with its colour palette texture), supplied by the player; source and license to be confirmed. Baked to vertex colours and a compact binary (models/houses.bin, houses.json) with collision boxes.
 
+Backrooms new levels, supplied by the player (sources and licenses to be confirmed): "Partygoer from Backrooms" by FilinMinv (rigged model, balloon); "Soda Cans Classic 355ml" (six cans; the drink brands belong to their owners); "Backrooms Object 16 Royal Rations"; "Backrooms room with plants overgrown" (grass, ivy, flower, bush and moss textures used for Level 0.1). Converted to glTF and web textures.
+
 Lumenfall shader (shared/lumenfall.js) is original code ported from the Lumenfall renderer.
 
 Lumenfall

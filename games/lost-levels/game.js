@@ -18,7 +18,7 @@ import { GradeShader, createDust, setGrade, beamGeometry, beamMaterial, flashlig
 import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
 import { createCanvasRenderer } from './fallback.js';
 const loadingStatus=document.getElementById('status');
-const assets=['monstr_black.glb', 'spider.glb', 'hazmat.glb', 'skinstealer.glb', 'almond_water.glb', 'flashlight.glb', 'bloop.glb', 'anim_idle.glb', 'anim_walk.glb', 'anim_run.glb', 'anim_cidle.glb', 'anim_cwalk.glb', 'anim_jump.glb'];
+const assets=['partygoer.glb', 'soda.glb', 'ration.glb', 'monstr_black.glb', 'spider.glb', 'hazmat.glb', 'skinstealer.glb', 'almond_water.glb', 'flashlight.glb', 'bloop.glb', 'anim_idle.glb', 'anim_walk.glb', 'anim_run.glb', 'anim_cidle.glb', 'anim_cwalk.glb', 'anim_jump.glb'];
 let loaded=0;
 const files = new Map(assets.map(name=>[name,new GLTFLoader().loadAsync('models/'+name).catch(err=>{
   console.warn('Skipping unavailable model',name,err);return null;
@@ -57,6 +57,8 @@ const bottleTex = (() => {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t;
 })();
 const flashScene = await model('flashlight.glb');
+// the new levels' models: the Partygoer (Level Fun), six soda cans and a Royal Ration (Object 16)
+const partyScene = await model('partygoer.glb'), sodaScene = await model('soda.glb'), rationScene = await model('ration.glb');
 const bloopScene = await model('bloop.glb');
 
 const $ = (id) => document.getElementById(id);
@@ -73,9 +75,9 @@ if (!save.camV) { save.camcorder = true; save.camV = 1; } // the camcorder look 
 let networkSession = false;
 function persist(capture = state === 'play') {
   if (networkSession || online()) return;
-  if (capture && !DEV.on && save.level === LV && player.mind > 0) {
+  if (capture && !DEV.on && save.level === LID && player.mind > 0) {
     const { x,z,yaw,pitch,mind,battery,light,stamina } = player;
-    save.checkpoint = {level:LV,seed,exit:[exitCell.i,exitCell.j],picked:[...picked],
+    save.checkpoint = {level:LID,seed,exit:[exitCell.i,exitCell.j],picked:[...picked],
       x,z,yaw,pitch,mind,battery,light,stamina,levelTime};
   }
   try {localStorage.setItem(SAVE_KEY, JSON.stringify(save));}
@@ -419,6 +421,50 @@ function buildTextures(images) {
     }
     for (let k = 0; k < 7; k++) { const x = 60 + k * 36 + rnd() * 10; pass(x, MY + 14, x + 16, MY - 12, 1.2, 0.22); } // a few loose ticks along the shaft
     TX.arrow = tex(c); }
+  // ---- the new levels' surfaces
+  { // Level Fun: party wallpaper (pastel stripes, little balloons and confetti), and a dark carpet full of confetti
+    const P = [[255, 154, 196], [140, 206, 255], [255, 226, 120], [150, 232, 190], [205, 165, 255]];
+    let p = pixels(512, (x, y) => {
+      const st = Math.floor(x / 32) % 4, n = fbm(x / 80, y / 80, 41, 6.4), k = 0.9 + n * 0.12 + (ihash(x, y, 43) - 0.5) * 0.05;
+      let c = st === 0 ? P[(Math.floor(x / 128)) % 5] : [252, 240, 226];
+      const bx = (x % 128) - 80, by = (y % 128) - 60 - ((x >> 7) & 1) * 40, br = Math.hypot(bx / 13, by / 16);
+      if (br < 1) c = P[(ihash(x >> 7, y >> 7, 44) * 5) | 0].map((v) => v * (0.85 + 0.15 * (1 - br)));
+      if (Math.abs(bx + Math.sin(by * 0.2) * 1.5) < 0.8 && by > 15 && by < 44) c = [120, 110, 120];
+      if (ihash(x >> 2, y >> 2, 45) > 0.985) c = P[(ihash(x >> 2, y >> 2, 46) * 5) | 0];
+      return [c[0] * k, c[1] * k, c[2] * k, 0.45 + (st === 0 ? 0.08 : 0) + n * 0.1 + (br < 1 ? 0.2 : 0)];
+    });
+    stains(p.color, 5, 'rgba(120,70,60,A)', 0.03, 0.12, 47, 0.3);
+    TX.partyWall = tex(p.color); TX.partyWallN = tex(normalMap(p.height, 1.4), false);
+    p = pixels(512, (x, y) => {
+      const fiber = ihash(x, y, 48), n = fbm(x / 40, y / 40, 49, 12.8), k = 0.55 + fiber * 0.3 + n * 0.2;
+      let c = [74 * k, 40 * k, 92 * k];
+      if (ihash(x >> 1, y >> 1, 50) > 0.982) { const q = P[(ihash(x >> 1, y >> 1, 51) * 5) | 0]; c = [q[0] * 0.9, q[1] * 0.9, q[2] * 0.9]; }
+      return [c[0], c[1], c[2], fiber * 0.6 + n * 0.4];
+    });
+    TX.partyCarpet = tex(p.color); TX.partyCarpetN = tex(normalMap(p.height, 3), false);
+  }
+  { // Level !: painted hospital block walls (pale green over a darker band) and speckled linoleum
+    let p = pixels(512, (x, y) => {
+      const row = Math.floor(y / 32), bx = (x + (row & 1) * 64) % 128, mortar = (y % 32) < 2 || bx < 2 ? 1 : 0;
+      const low = y > 384, n = fbm(x / 70, y / 70, 52, 7.3), k = 0.92 + n * 0.1 + (ihash(x, y, 53) - 0.5) * 0.04 - mortar * 0.1;
+      const c = low ? [118, 150, 132] : y > 376 ? [70, 76, 74] : [208, 222, 210];
+      return [c[0] * k, c[1] * k, c[2] * k, 0.55 - mortar * 0.3 + n * 0.08];
+    });
+    stains(p.color, 9, 'rgba(90,60,40,A)', 0.02, 0.09, 54, 0.6);
+    TX.hospital = tex(p.color); TX.hospitalN = tex(normalMap(p.height, 1.6), false);
+    p = pixels(512, (x, y) => {
+      const tx = Math.floor(x / 128), ty = Math.floor(y / 128), seam = x % 128 < 2 || y % 128 < 2 ? 1 : 0, alt = (tx + ty) & 1;
+      const sp = ihash(x, y, 55), k = 0.92 + (sp > 0.92 ? -0.25 : 0) + (sp < 0.04 ? 0.1 : 0) + fbm(x / 60, y / 60, 56, 8.5) * 0.08 - seam * 0.35;
+      const c = alt ? [214, 208, 192] : [176, 182, 178];
+      return [c[0] * k, c[1] * k, c[2] * k, 0.6 - seam * 0.5];
+    });
+    TX.hospitalFloor = tex(p.color); TX.hospitalFloorN = tex(normalMap(p.height, 1.2), false);
+  }
+  { // Level 0.1: moss from the overgrown-rooms pack
+    const ld = new THREE.TextureLoader(), wrap = (t, srgb) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+    TX.moss = wrap(ld.load('textures/moss.jpg'), true); TX.mossN = wrap(ld.load('textures/moss_n.jpg'), false);
+    TX.plants = wrap(ld.load('textures/plants.webp'), true); TX.bush = wrap(ld.load('textures/bush.webp'), true);
+  }
   // wall writing: how to get out of each level, plus a few scrawls
   WORDS = {
     0: ['FOLLOW THE RED ARROWS', 'ARROWS -> LEVEL 1', 'THE EXIT FLICKERS', 'WALK INTO THE STATIC', 'LOOK FOR "OUT"', 'PICK ONE WAY. STAY ON IT'],
@@ -426,11 +472,17 @@ function buildTextures(images) {
     2: ['CLIMB THE LIT LADDER', 'THE WAY OUT IS UP', 'ARROWS -> LADDER'],
     3: ['SWIM FOR THE LIGHT', 'THE WHITE DOORWAY'],
     4: ['GO TO THE CASTLE', 'INSIDE BEFORE DARK', 'THE HOUSES ARE SAFE', 'SMILE FOR THE CAMERA', 'IT MOVES WHEN YOU BLINK'],
+    5: ['THE LIGHTS GO OUT', 'KEEP MOVING IN THE DARK', 'THE IVY HIDES THE ARROWS', 'FOLLOW THE ARROWS', 'IT GROWS BACK'],
+    6: ['=)', 'JOIN THE PARTY =)', "DON'T FORGET TO SMILE", 'HAPPY BIRTHDAY =)', 'THE EXIT IS NOT FUN', 'STAY FOR CAKE'],
+    7: ['RUN FOR YOUR LIFE', 'RUN', "DON'T STOP", "DON'T LOOK BACK", 'KEEP RUNNING', 'IT IS RIGHT BEHIND YOU'],
     f: ['KEEP WALKING', "DON'T STOP", 'IT HEARS THE LIGHTS', 'NOT ALONE', 'how long has it been'],
   };
-  { let n = 0; for (const k of [0, 1, 2, 3, 'f']) { WORDS[k] = { from: n, len: WORDS[k].length, list: WORDS[k] }; n += WORDS[k].length; } }
-  TX.words = [].concat(WORDS[0].list, WORDS[1].list, WORDS[2].list, WORDS[3].list, WORDS.f.list).map((w) => {
-    const c = cnv(768, 160), g = c.getContext('2d'); let px = 88; g.fillStyle = 'rgba(32,24,20,0.92)'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const GROUPS = [0, 1, 2, 3, 4, 5, 6, 7, 'f'], inkOf = {};
+  { let n = 0; for (const k of GROUPS) { for (let q = 0; q < WORDS[k].length; q++) inkOf[n + q] = k; WORDS[k] = { from: n, len: WORDS[k].length, list: WORDS[k] }; n += WORDS[k].length; } }
+  const PARTY_INK = ['rgba(220,40,120,0.95)', 'rgba(30,120,220,0.95)', 'rgba(230,150,0,0.95)', 'rgba(30,160,90,0.95)', 'rgba(140,60,210,0.95)'];
+  TX.words = [].concat(...GROUPS.map((k) => WORDS[k].list)).map((w, wi) => {
+    const grp = inkOf[wi], ink = grp === 7 ? 'rgba(150,8,8,0.96)' : grp === 6 ? PARTY_INK[wi % 5] : 'rgba(32,24,20,0.92)';
+    const c = cnv(768, 160), g = c.getContext('2d'); let px = 88; g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
     do { g.font = `bold italic ${px}px "Segoe Print", "Comic Sans MS", cursive`; px -= 2; } while (g.measureText(w).width > 736 && px > 22);
     g.save(); g.translate(384, 80); g.rotate(-0.035); g.fillText(w, 0, 0); g.restore(); return tex(c);
   });
@@ -454,7 +506,10 @@ const NOTES = [
   'Look for the green sign. I\'ve seen it twice. Both times I was too scared to walk through.',
   'The pipes knock when it\'s close. Some say turn your light off and stay still. Some say run. I still don\'t know which is right.',
   'Every level, the way out is UP or THROUGH. There\'s a ladder somewhere in this maze. Follow the old arrows, they haven\'t lied yet.',
-  'The pools here are warm and shallow, except one. There is a hall where the water has no bottom and the ceiling is lost in the light. Stay on the walkways. Something enormous lives down there and it cannot climb out. The door home is in the light on the far side. Don\'t look down for long.',
+  'The pools here are warm and shallow, except one. There is a hall where the water has no bottom and the ceiling is lost in the light. Stay on the walkways. Something enormous lives down there and it cannot climb out. The door home is in the light on the far side. Don\'t look down for long.',,
+  'The yellow rooms go soft here. Moss on the floor, ivy over the wallpaper, bulbs instead of tubes. Every so often every light dies at once. Don\'t stop walking when it happens. The arrows are under the leaves.',
+  'Someone is throwing a party and everyone is invited. Balloons, streamers, a music box playing somewhere. If you see a yellow face smiling at you, it is not a guest. Do not let it give you the balloon.',
+  'It is a hospital hallway and it does not end for a long time. The lights went red and something came through the door behind me. Do not stop. Do not look back. Drink every can you pass, they keep your legs going.'
 ];
 const LEVELS = [
   { name: 'LEVEL 0', sub: 'The Yellow Rooms', cs: 3.6, wh: 2.85, fog: 0xcdbd78, fogD: 0.026, hemi: [0xfff4cf, 0x8a7a45, 1.1], amb: 0.38, light: 0xfff1c8, lightI: 3.6, lightD: 10,
@@ -471,13 +526,25 @@ const LEVELS = [
   // Everything looks hand-made and moves on twos, like stop motion. Safe by day; after sunset an Animation comes out.
   { name: 'LEVEL 94', sub: 'Motion', cs: 6, wh: 3.0, fog: 0xcfe6ff, fogD: 0.0062, hemi: [0xdff0ff, 0x6f9a52, 18], amb: 0.5, light: 0xfff4d6, lightI: 0, lightD: 10,
     bake: { amb: 0.42, I: 0, r0: 1, R: 1, col: [1, 0.97, 0.92] }, darkT: 9, wall: 'clay', floor: 'grass', ceil: 'clay', trim: 0x8a5a36, exitDist: 15, spawn: 105, speed: 4.6, notes: [], surface: 'grass', hum: 0, water: 0.012, battery: 0.008, dark: false, outdoor: true },
+  // Level 0.1: the yellow rooms gone to seed. Moss underfoot, grass and ivy up the walls, warm bulbs instead of tubes, and now and then every light dies at once
+  { name: 'LEVEL 0.1', sub: 'Overgrowth', base: 0, cs: 3.6, wh: 2.85, fog: 0xa9b06a, fogD: 0.028, hemi: [0xfff0c8, 0x6a7a3a, 1.05], amb: 0.34, light: 0xffc98a, lightI: 3.8, lightD: 11,
+    bake: { amb: 0.07, I: 3.3, r0: 1.4, R: 8.8, col: [1, 0.84, 0.58] }, darkT: 0.62, wall: 'wallpaper', floor: 'moss', ceil: 'ceiling', trim: 0x5a4a28, exitDist: 20, spawn: 60, speed: 3.7, notes: [8], surface: 'grass', hum: 0.55, water: 0.016, battery: 0.014, soda: 0.008, ration: 0.002, dark: false, words: 5, grade: 5, hint: 'The lights go out. Keep moving.' },
+  // Level Fun =): party rooms. Streamers, balloons, confetti in the carpet, a music box somewhere, and a Partygoer who wants you to join in
+  { name: 'LEVEL FUN', sub: '=)', base: 0, cs: 3.8, wh: 3.0, fog: 0xd9a9c2, fogD: 0.024, hemi: [0xfff0f6, 0x8a5070, 1.1], amb: 0.38, light: 0xfff2ea, lightI: 3.6, lightD: 10,
+    bake: { amb: 0.06, I: 3.1, r0: 1.6, R: 8.8, col: [1, 0.93, 0.96] }, darkT: 0.66, wall: 'partyWall', floor: 'partyCarpet', ceil: 'ceiling', trim: 0x7a3a5a, exitDist: 20, spawn: 22, speed: 3.95, notes: [9], surface: 'carpet', hum: 0.7, water: 0.012, battery: 0.012, soda: 0.016, ration: 0.002, dark: false, words: 6, grade: 6, hint: "Don't join the party." },
+  // Level ! (Run For Your Life!): one endless hospital hallway under red lights, and something right behind you. Sodas keep you running
+  { name: 'LEVEL !', sub: 'Run For Your Life', base: 0, cs: 3.4, wh: 3.0, fog: 0x4a0a08, fogD: 0.03, hemi: [0xff8a7a, 0x3a0a08, 0.9], amb: 0.3, light: 0xff3a24, lightI: 4.2, lightD: 11,
+    bake: { amb: 0.05, I: 3.2, r0: 1.5, R: 8.5, col: [1, 0.22, 0.16] }, darkT: 9, wall: 'hospital', floor: 'hospitalFloor', ceil: 'ceiling', trim: 0x8a8f8a, exitDist: 56, spawn: 3.5, speed: 4.25, notes: [10], surface: 'concrete', hum: 0.4, water: 0, battery: 0, soda: 0, ration: 0, dark: false, words: 7, grade: 7, run: true, hint: "RUN. Don't stop. Grab the sodas." },
 ];
-let LV = 0, L = LEVELS[0], seed = 1;
+// the order you play them in: 0, 0.1, 1, 2, 3 (the Poolrooms), Fun, Run, and 94
+const ORDER = [0, 5, 1, 2, 3, 6, 7, 4];
+const nextOf = (id) => { const k = ORDER.indexOf(id); return k >= 0 && k < ORDER.length - 1 ? ORDER[k + 1] : null; };
+let LV = 0, LID = 0, L = LEVELS[0], seed = 1; // LID: which level this is; LV: whose rules it runs on (L.base)
 const NET = { role: 'off', peers: [], host: null, myId: 0, nextId: 1, monsterId: -1, players: new Map(), sendT: 0, roundOver: false, monPick: 'rand', name: '' };
 const online = () => NET.role !== 'off';
 const iAmMonster = () => online() && NET.monsterId === NET.myId;
-function chash(k, i, j) { return ihash(i * 7 + k * 101, j * 13 - k * 57, seed * 31 + LV * 977 + k); }
-function cnoise(x, z, k) { return vnoise(x, z, seed * 17 + LV * 5 + k, 1e6); }
+function chash(k, i, j) { return ihash(i * 7 + k * 101, j * 13 - k * 57, seed * 31 + LID * 977 + k); }
+function cnoise(x, z, k) { return vnoise(x, z, seed * 17 + LID * 5 + k, 1e6); }
 let exitCell = { i: 40, j: 0 };
 const nearStart = (i, j) => Math.abs(i) <= 1 && Math.abs(j) <= 1;
 const nearExit = (i, j) => Math.abs(i - exitCell.i) <= 1 && Math.abs(j - exitCell.j) <= 1;
@@ -486,7 +553,7 @@ const edgeCache = new Map();
 function edge(kind, i, j) {
   const key = ((i + 40000) * 80000 + (j + 40000)) * 2 + kind;
   let v = edgeCache.get(key);
-  if (v === undefined) { v = edgeRaw(kind, i, j) && (LV === 4 || !forcedOpen(kind, i, j)); /* Level 94: open fields; houses keep all their walls */ edgeCache.set(key, v); }
+  if (v === undefined) { v = edgeRaw(kind, i, j) && (LV === 4 || L.run || !forcedOpen(kind, i, j)); /* Level 94: open fields; houses keep all their walls */ edgeCache.set(key, v); }
   return v;
 }
 // No sealed rooms: the map is cut into BLK x BLK blocks. Inside each block, walls are knocked out (fewest possible, picked by hash)
@@ -523,6 +590,10 @@ function blockOpens(bi, bj) {
   blockCache.set(key, set); return set;
 }
 function edgeRaw(kind, i, j) {
+  if (L.run) { // the hallway: cells j = 0 from the back wall (i = -1) to the exit room; everything else is solid
+    if (kind === 1) return (j === 0 || j === -1) && i >= -1 && i <= exitCell.i + 1;
+    return j === 0 && (i === -2 || i === exitCell.i + 1);
+  }
   if (nearStart(i, j) && nearStart(kind === 0 ? i + 1 : i, kind === 1 ? j + 1 : j)) return false;
   if (nearExit(i, j) || nearExit(kind === 0 ? i + 1 : i, kind === 1 ? j + 1 : j)) return false;
   if (LV === 0) {
@@ -566,6 +637,7 @@ function exitSteps(i, j) { const F = exitField; if (!F || i < F.i0 || i > F.i1 |
 const towardExit = (i, j, di, dj) => { const ex = exitCell.i - i, ez = exitCell.j - j, d = Math.hypot(ex, ez) || 1; return (ex * di + ez * dj) / d > 0.42; };
 const open = (i, j, di, dj) => (di === 1 ? !edge(0, i, j) : di === -1 ? !edge(0, i - 1, j) : dj === 1 ? !edge(1, i, j) : !edge(1, i, j - 1));
 function pillar(i, j) {
+  if (L.run) return j === 0 && i > 2 && i < exitCell.i - 1 && i % 9 !== 4 && chash(20, i, 0) < 0.42 ? 0.5 : 0; // junk to weave round
   if (nearStart(i, j) || nearExit(i, j)) return 0;
   if (LV === 0) return chash(20, i, j) < 0.035 ? 0.32 : 0;
   if (LV === 4) return !house(i, j) && chash(155, i, j) < 0.1 ? 0.24 : 0; // a lollipop tree
@@ -575,7 +647,7 @@ function pillar(i, j) {
 }
 // pitfalls: a hole in one corner of some rooms on Levels 0 and 1, clear of the paths through the middle of the room
 function pitCell(i, j) {
-  if (LV > 1 || (Math.abs(i) <= 2 && Math.abs(j) <= 2) || nearExit(i, j) || pillar(i, j)) return null;
+  if (LV > 1 || L.run || (Math.abs(i) <= 2 && Math.abs(j) <= 2) || nearExit(i, j) || pillar(i, j)) return null;
   if (chash(140, i, j) >= (LV === 0 ? 0.03 : 0.04)) return null;
   const cs = L.cs, m = 0.3, ps = Math.min(1.4, cs / 2 - 0.45 - m), q = (chash(141, i, j) * 4) | 0;
   const x0 = i * cs + (q & 1 ? cs - m - ps : m), z0 = j * cs + (q & 2 ? cs - m - ps : m);
@@ -586,7 +658,7 @@ function inPit(x, z, shrink = 0) { const p = pitCell(Math.floor(x / L.cs), Math.
 let HOLE_W = 0.95, HOLE_H = 1.0; // Level 94 widens these into doorways
 function crawlHole(kind, i, j) {
   if (LV === 4) return edge(kind, i, j) && doorEdge(kind, i, j);
-  if (LV === 3 || !edge(kind, i, j) || nearStart(i, j)) return false;
+  if (LV === 3 || L.run || !edge(kind, i, j) || nearStart(i, j)) return false;
   return chash(150 + kind, i, j) < (LV === 2 ? 0.05 : 0.07);
 }
 function inHole(x, z) {
@@ -617,7 +689,9 @@ function darkZone(i, j) { return Math.hypot(i, j) > 3 && cnoise(i * 0.065 + 40, 
 function lightIn(i, j) {
   if (darkZone(i, j)) return null;
   if (LV === 4) return null; // daylight, no lamps
+  if (L.run) return j === 0 && i >= -1 ? { off: false, flicker: chash(33, i, j) < 0.18 } : null;
   if (LV!==3 && i===0 && j===0) return {off:false,flicker:false};
+  if (LID === 5) return chash(31, i, j) < 0.6 ? { off: chash(32, i, j) < 0.08, flicker: chash(33, i, j) < 0.12 } : null; // fewer, warmer bulbs
   if (LV === 0) return chash(31,i,j)<(nearStart(i,j) ? .81:.59+cnoise(i*.27,j*.27,89)*.3) ? { off: chash(32, i, j) < 0.04, flicker: chash(33, i, j) < 0.07 } : null;
   if (LV === 1) return ((i & 1) || (j & 1)) && chash(31, i, j) < 0.55 ? { off: chash(32, i, j) < 0.1, flicker: chash(33, i, j) < 0.12 } : null;
   if (LV === 2) return chash(31, i, j) < 0.3 ? { off: chash(32, i, j) < 0.08, flicker: chash(33, i, j) < 0.25 } : null;
@@ -679,6 +753,20 @@ function buildMaterials() {
   MAT.clay = std(TX.clay, TX.clayN, { roughness: 0.9, normalScale: new THREE.Vector2(0.7, 0.7) });
   MAT.grass = std(TX.grass, TX.grassN, { roughness: 1, normalScale: new THREE.Vector2(0.9, 0.9) });
   MAT.roof = std(TX.roof, TX.roofN, { roughness: 0.85 });
+  MAT.partyWall = std(TX.partyWall, TX.partyWallN, { roughness: 0.6, normalScale: new THREE.Vector2(0.6, 0.6) });
+  MAT.partyCarpet = std(TX.partyCarpet, TX.partyCarpetN, { roughness: 1, normalScale: new THREE.Vector2(0.9, 0.9) });
+  MAT.hospital = std(TX.hospital, TX.hospitalN, { roughness: 0.5, normalScale: new THREE.Vector2(0.7, 0.7) });
+  MAT.hospitalFloor = std(TX.hospitalFloor, TX.hospitalFloorN, { roughness: 0.32, metalness: 0.05 });
+  MAT.moss = std(TX.moss, TX.mossN, { roughness: 1, normalScale: new THREE.Vector2(1.1, 1.1) });
+  // Level 0.1's plants: cut-out cards from the overgrown-rooms pack, lit by the same baked light as the rooms
+  MAT.plant = baked(new THREE.MeshStandardMaterial({ map: TX.plants, color: new THREE.Color(1.9, 1.9, 1.6), vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.9 }));
+  MAT.bush = baked(new THREE.MeshStandardMaterial({ map: TX.bush, color: new THREE.Color(1.7, 1.7, 1.5), vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1 }));
+  // Level Fun's streamers and balloons
+  MAT.party = [0xff5aa8, 0x4ab0ff, 0xffd23a, 0x5fe0a0, 0xb07aff].map((c) => baked(new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: 0.55, side: THREE.DoubleSide })));
+  // Level !: hospital fittings
+  MAT.steel = baked(new THREE.MeshStandardMaterial({ color: 0xb8bcc0, vertexColors: true, roughness: 0.35, metalness: 0.7 }));
+  MAT.sheet = baked(new THREE.MeshStandardMaterial({ color: 0xe8ece8, vertexColors: true, roughness: 0.85 }));
+  MAT.door = baked(new THREE.MeshStandardMaterial({ color: 0x6a8a84, vertexColors: true, roughness: 0.55, metalness: 0.2 }));
   MAT.bark = baked(new THREE.MeshStandardMaterial({ color: 0x8a5a36, roughness: 0.9, vertexColors: true, flatShading: true }));
   MAT.leaf = baked(new THREE.MeshStandardMaterial({ color: 0x5fb34a, roughness: 0.85, vertexColors: true, flatShading: true }));
   MAT.paint = baked(new THREE.MeshStandardMaterial({ color: 0xf6f0e4, roughness: 0.7, vertexColors: true, flatShading: true }));
@@ -775,6 +863,126 @@ function cylinder(b, ax, ay, az, bx, by, bz, r, col = 0.9) {
 // Detail geometry is deterministic per wall. Boxes, plates and piping share each
 // chunk's existing draw batches; none of these occupy walkable cells.
 const FULL_UV=[[0,0],[1,0],[1,1],[0,1]];
+// a closed box between two corners (x0 < x1 and so on), all faces outward
+function box3(b, x0, y0, z0, x1, y1, z1, k = 0.9) {
+  const c = [k, k, k, k];
+  b.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], FULL_UV, c);
+  b.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], FULL_UV, c);
+  b.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], FULL_UV, c);
+  b.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], FULL_UV, c);
+  b.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], FULL_UV, c);
+  b.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], [0, -1, 0], FULL_UV, c);
+}
+// an egg-shaped balloon (stretched sphere)
+function balloon(b, cx, cy, cz, r) {
+  const S = 8, R = 6, pt = (a, t) => { const st = Math.sin(t), y = Math.cos(t); return [cx + Math.cos(a) * st * r, cy + y * r * (y < 0 ? 1.25 : 1.1), cz + Math.sin(a) * st * r]; };
+  for (let q = 0; q < R; q++) for (let p = 0; p < S; p++) {
+    const a0 = p / S * 6.2832, a1 = (p + 1) / S * 6.2832, t0 = q / R * Math.PI, t1 = (q + 1) / R * Math.PI;
+    const A = pt(a0, t0), Bq = pt(a1, t0), C = pt(a1, t1), D = pt(a0, t1), n = [Math.cos(a0) * Math.sin((t0 + t1) / 2), Math.cos((t0 + t1) / 2), Math.sin(a0) * Math.sin((t0 + t1) / 2)];
+    b.quad(D, C, Bq, A, n, FULL_UV, [0.8, 0.8, 1, 1]);
+  }
+}
+// cards of the plant atlas: 0 a big tuft, 1 a small tuft, 2 flowers, 3 ivy (the atlas is 2 x 2)
+const PLANT_UV = [[0, 0.5], [0.5, 0.5], [0, 0], [0.5, 0]];
+function plantCard(b, x, z, ang, w, h, cell, y0 = 0) {
+  const [u, v] = PLANT_UV[cell], ax = Math.cos(ang) * w / 2, az = Math.sin(ang) * w / 2, uv = [[u, v], [u + 0.5, v], [u + 0.5, v + 0.5], [u, v + 0.5]];
+  b.quad([x - ax, y0, z - az], [x + ax, y0, z + az], [x + ax, y0 + h, z + az], [x - ax, y0 + h, z - az], [-az, 0, ax], uv, [0.55, 0.55, 1, 1]);
+}
+function tuft(b, x, z, w, h, cell, rot) { plantCard(b, x, z, rot, w, h, cell); plantCard(b, x, z, rot + Math.PI / 2, w, h, cell); }
+// Level 0.1: grass along the foot of the walls, ivy climbing them, tufts and leafy patches across the moss
+function overgrow(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh) {
+  const h = (k) => chash(200 + k, i, j), cs = x1 - x0;
+  const sides = [[wE, x1 - t - 0.1, null, 0], [wW, x0 + t + 0.1, null, 1], [wN, null, z1 - t - 0.1, 2], [wS, null, z0 + t + 0.1, 3]];
+  for (const [has, wx, wz, k] of sides) {
+    if (!has) continue;
+    const n = 1 + Math.floor(h(k) * 4);
+    for (let q = 0; q < n; q++) {
+      const a = 0.15 + h(10 + k * 7 + q) * 0.7, x = wx ?? x0 + a * cs, z = wz ?? z0 + a * cs;
+      tuft(B.plant, x, z, 0.7 + h(40 + q + k * 5) * 0.6, 0.45 + h(50 + q + k * 5) * 0.55, h(60 + q) < 0.75 ? 0 : 1, h(70 + q) * 3);
+    }
+    if (h(80 + k) < 0.42) { // ivy up the wallpaper, flush with the wall
+      const a = 0.2 + h(90 + k) * 0.6, w = 1.0 + h(95 + k) * 0.8, hh = 1.2 + h(98 + k) * (wh - 1.3), off = 0.02;
+      if (wx != null) { const sx = k === 0 ? -1 : 1, x = wx + 0.1 * (k === 0 ? 1 : -1) + sx * off, z = z0 + a * cs; plantCard(B.plant, x, z, Math.PI / 2, w, hh, 3); }
+      else { const z = wz + 0.1 * (k === 2 ? 1 : -1) + (k === 2 ? -off : off), x = x0 + a * cs; plantCard(B.plant, x, z, 0, w, hh, 3); }
+    }
+  }
+  for (let q = 0; q < 3; q++) if (h(110 + q) < 0.55) tuft(B.plant, x0 + cs * (0.2 + h(120 + q) * 0.6), z0 + cs * (0.2 + h(130 + q) * 0.6), 0.5 + h(140 + q) * 0.5, 0.3 + h(150 + q) * 0.4, h(160 + q) < 0.2 ? 2 : 1, h(170 + q) * 3);
+  if (h(180) < 0.3) { // a leafy patch spreading over the moss
+    const r = 0.6 + h(181) * 0.6, x = x0 + cs * (0.3 + h(182) * 0.4), z = z0 + cs * (0.3 + h(183) * 0.4), a = h(184) * 6.28, ca = Math.cos(a) * r, sa = Math.sin(a) * r, y = 0.015;
+    B.bush.quad([x - ca + sa, y, z - sa - ca], [x + ca + sa, y, z + sa - ca], [x + ca - sa, y, z + sa + ca], [x - ca - sa, y, z - sa + ca], [0, 1, 0], FULL_UV, [0.9, 0.9, 0.9, 0.9]);
+  }
+}
+// Level Fun: streamers swagged along the tops of the walls, balloons bunched under the ceiling, presents on the floor
+function partyDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh) {
+  const h = (k) => chash(300 + k, i, j), cs = x1 - x0, col = (k) => B['party' + (Math.floor(h(k) * 5) % 5)];
+  const sides = [[wE, 'x', x1 - t - 0.03, -1], [wW, 'x', x0 + t + 0.03, 1], [wN, 'z', z1 - t - 0.03, -1], [wS, 'z', z0 + t + 0.03, 1]];
+  sides.forEach(([has, ax, at, nrm], k) => {
+    if (!has || h(k) > 0.62) return;
+    const b = col(10 + k), seg = 12, sag = 0.25 + h(20 + k) * 0.2;
+    for (const [u0, u1] of [[0.04, 0.5], [0.5, 0.96]]) for (let q = 0; q < seg; q++) {
+      const ua = u0 + (u1 - u0) * q / seg, ub = u0 + (u1 - u0) * (q + 1) / seg;
+      const ya = wh - 0.12 - sag * Math.sin(Math.PI * (ua - u0) / (u1 - u0)), yb = wh - 0.12 - sag * Math.sin(Math.PI * (ub - u0) / (u1 - u0)), w = 0.05;
+      const P = (u, y) => ax === 'x' ? [at, y, z0 + u * cs] : [x0 + u * cs, y, at], n = ax === 'x' ? [nrm, 0, 0] : [0, 0, nrm];
+      const A = P(ua, ya - w), Bv = P(ub, yb - w), C = P(ub, yb + w), D = P(ua, ya + w);
+      if ((ax === 'x') === (nrm > 0)) b.quad(A, Bv, C, D, n, FULL_UV, [0.9, 0.9, 1, 1]); else b.quad(Bv, A, D, C, n, FULL_UV, [0.9, 0.9, 1, 1]);
+    }
+  });
+  if (h(40) < 0.32) { // a bunch of balloons floating against the ceiling, strings hanging down
+    const n = 2 + Math.floor(h(41) * 3), bx = x0 + cs * (0.25 + h(42) * 0.5), bz = z0 + cs * (0.25 + h(43) * 0.5);
+    for (let q = 0; q < n; q++) {
+      const r = 0.17 + h(50 + q) * 0.05, x = bx + (h(60 + q) - 0.5) * 0.55, z = bz + (h(70 + q) - 0.5) * 0.55, y = wh - r * 1.25 - 0.03;
+      balloon(col(80 + q), x, y, z, r); cylinder(B.pipe, x, y - r * 1.25, z, bx + (h(90 + q) - 0.5) * 0.2, 1.0 + h(95 + q) * 0.4, bz, 0.004, 0.6);
+    }
+  }
+  if (h(100) < 0.12) { // a present
+    const s = 0.22 + h(101) * 0.18, x = x0 + cs * (0.2 + h(102) * 0.6), z = z0 + cs * (0.2 + h(103) * 0.6), a = col(104), r = col(105);
+    box3(a, x - s, 0, z - s, x + s, s * 1.5, z + s, 0.95);
+    box3(r, x - s - 0.005, 0, z - 0.03, x + s + 0.005, s * 1.5 + 0.005, z + 0.03, 1); box3(r, x - 0.03, 0, z - s - 0.005, x + 0.03, s * 1.5 + 0.005, z + s + 0.005, 1);
+  }
+  if (h(110) < 0.18) { // a lone balloon on the carpet, as if someone let go of it
+    const x = x0 + cs * (0.2 + h(111) * 0.6), z = z0 + cs * (0.2 + h(112) * 0.6), r = 0.18; balloon(col(113), x, r * 1.25, z, r);
+  }
+}
+// Level !: hospital handrails on both walls, and a closed door every other bay (they never open)
+function hallwayDecor(B, i, x0, z0, x1, z1, t, wh) {
+  for (const [z, nz] of [[z0 + t + 0.07, 1], [z1 - t - 0.07, -1]]) {
+    cylinder(B.steel, x0, 0.92, z, x1, 0.92, z, 0.025, 0.85);
+    const bz = z - nz * 0.04; box3(B.steel, x0 + 0.4, 0.86, Math.min(z, bz) - 0.01, x0 + 0.45, 0.94, Math.max(z, bz) + 0.01);
+  }
+  if (i >= 1 && i % 2 === 1) {
+    const side = Math.floor(i / 2) % 2 ? 1 : -1, zf = side > 0 ? z1 - t : z0 + t, d = 0.04, xm = x0 + (x1 - x0) / 2;
+    const za = side > 0 ? zf - d : zf, zb = side > 0 ? zf : zf + d;
+    box3(B.door, xm - 0.55, 0, za, xm + 0.55, 2.15, zb, 0.85);                       // the door
+    box3(B.steel, xm - 0.65, 0, Math.min(za, zb) - 0.01, xm - 0.55, 2.25, Math.max(za, zb) + 0.01); // frame
+    box3(B.steel, xm + 0.55, 0, Math.min(za, zb) - 0.01, xm + 0.65, 2.25, Math.max(za, zb) + 0.01);
+    box3(B.steel, xm - 0.65, 2.15, Math.min(za, zb) - 0.01, xm + 0.65, 2.25, Math.max(za, zb) + 0.01);
+    const wz = side > 0 ? za - 0.003 : zb + 0.003; box3(B.pipe, xm - 0.18, 1.35, Math.min(wz, wz + side * -0.004), xm + 0.18, 1.85, Math.max(wz, wz + side * -0.004), 0.1); // its little dark window
+    cylinder(B.steel, xm + 0.38, 1.0, side > 0 ? za - 0.06 : zb + 0.06, xm + 0.38, 1.0, side > 0 ? za : zb, 0.03, 0.9);  // handle
+  }
+}
+// Level !: what's been left in the hallway. Beds, carts and piles of chairs, each about a metre square
+function junkPile(B, i, mx, mz, pr) {
+  const kind = Math.floor(chash(210, i, 0) * 3), r = pr * 0.96;
+  if (kind === 0) { // a hospital bed shoved across the hall
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { cylinder(B.steel, mx + sx * (r - 0.06), 0.08, mz + sz * (r - 0.06), mx + sx * (r - 0.06), 0.5, mz + sz * (r - 0.06), 0.025, 0.8); box3(B.pipe, mx + sx * (r - 0.06) - 0.05, 0, mz + sz * (r - 0.06) - 0.03, mx + sx * (r - 0.06) + 0.05, 0.1, mz + sz * (r - 0.06) + 0.03, 0.3); }
+    box3(B.steel, mx - r, 0.48, mz - r, mx + r, 0.55, mz + r, 0.8);
+    box3(B.sheet, mx - r + 0.03, 0.55, mz - r + 0.03, mx + r - 0.03, 0.72, mz + r - 0.03, 0.95);
+    box3(B.sheet, mx - r + 0.08, 0.72, mz - 0.25, mx - r + 0.45, 0.8, mz + 0.25, 1); // pillow
+    box3(B.steel, mx - r, 0.5, mz - r, mx - r + 0.05, 1.15, mz + r, 0.8); // headboard
+  } else if (kind === 1) { // a steel cart with drawers
+    box3(B.steel, mx - r * 0.9, 0.12, mz - r * 0.7, mx + r * 0.9, 0.95, mz + r * 0.7, 0.85);
+    for (let q = 0; q < 3; q++) box3(B.pipe, mx - r * 0.85, 0.25 + q * 0.23, mz + r * 0.7, mx + r * 0.85, 0.27 + q * 0.23, mz + r * 0.71, 0.3);
+    box3(B.steel, mx - r, 0.95, mz - r * 0.8, mx + r, 0.99, mz + r * 0.8, 1);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box3(B.pipe, mx + sx * r * 0.8 - 0.05, 0, mz + sz * r * 0.6 - 0.05, mx + sx * r * 0.8 + 0.05, 0.12, mz + sz * r * 0.6 + 0.05, 0.25);
+  } else { // waiting-room chairs, piled up
+    for (let q = 0; q < 3; q++) {
+      const ox = (chash(220 + q, i, 0) - 0.5) * 0.4, oz = (chash(230 + q, i, 0) - 0.5) * 0.4, y = q * 0.42, s = 0.24;
+      box3(B.door, mx + ox - s, y + 0.4, mz + oz - s, mx + ox + s, y + 0.45, mz + oz + s, 0.8);
+      box3(B.door, mx + ox - s, y + 0.45, mz + oz + s - 0.04, mx + ox + s, y + 0.85, mz + oz + s, 0.8);
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) cylinder(B.steel, mx + ox + sx * (s - 0.03), y, mz + oz + sz * (s - 0.03), mx + ox + sx * (s - 0.03), y + 0.4, mz + oz + sz * (s - 0.03), 0.015, 0.8);
+    }
+  }
+}
 const fill4=x=>[x,x,x,x];
 function utilityWall(B,axis,i,j,cs,t,wh){
   const h=k=>chash(k+axis*81,i,j);
@@ -1005,7 +1213,7 @@ const BEAM = [{ rt: 0.45, rb: 1.5, h: 2.5, flat: 0.6, s: 0.07 }, { rt: 1.0, rb: 
 let lightList = [], itemList = [], picked = new Set(), exitObj = null;
 function buildChunk(cx, cz) {
   const cs = L.cs, wh = L.wh, t = LV === 2 ? 0.16 : 0.11, ts = LV === 1 ? 4 : LV === 2 ? 2 : LV === 3 ? 1.6 : LV === 4 ? 1.4 : 2.45;
-  const B = { outlet:new Builder(), louver:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
+  const B = { plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), outlet:new Builder(), louver:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
   const words = [];
   const grp = new THREE.Group(), lights = [], items = [];
   const i0 = cx * N, j0 = cz * N;
@@ -1091,6 +1299,7 @@ function buildChunk(cx, cz) {
     }
     const pr = pillar(i, j);
     if (LV === 4) town94(B, i, j, x0, z0, x1, z1, t, wh, pr);
+    else if (pr && L.run) junkPile(B, i, x0 + cs / 2, z0 + cs / 2, pr);
     else if (pr) { const mx = x0 + cs / 2, mz = z0 + cs / 2; wallBox(B.wall, mx - pr, mz - pr, mx + pr, mz + pr, fy, wh, ts);
       if (LV === 0)trimBox(B.trim,mx-pr-.019,mz-pr-.019,mx+pr+.019,mz+pr+.019,.12);
       if (LV === 1) trimBox(B.trim, mx - pr - 0.01, mz - pr - 0.01, mx + pr + 0.01, mz + pr + 0.01, 0.9); }
@@ -1099,11 +1308,15 @@ function buildChunk(cx, cz) {
       if(wE)utilityWall(B,0,i,j,cs,t,wh);
       if(wN)utilityWall(B,1,i,j,cs,t,wh);
     }
+    if (LID === 5) overgrow(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
+    if (LID === 6) partyDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
+    if (L.run && j === 0 && i >= -1 && i <= exitCell.i) hallwayDecor(B, i, x0, z0, x1, z1, t, wh);
     // ceiling lights
     const li = lightIn(i, j);
     if (li) {
-      const mx = x0 + cs / 2, mz = z0 + cs / 2 + (LV===0 ? .3:0), hw = LV === 1 ? 1.1 : LV === 2 ? 0.12 : 0.6, hd = LV === 1 ? 0.12 : LV === 2 ? 0.12 : 0.3, ly = LV === 1 ? wh - 0.45 : wh - 0.015;
-      if(LV===0) {
+      const bulb = LID === 5, mx = x0 + cs / 2, mz = z0 + cs / 2 + (LV===0 && !bulb ? .3:0), hw = bulb ? 0.09 : LV === 1 ? 1.1 : LV === 2 ? 0.12 : 0.6, hd = bulb ? 0.09 : LV === 1 ? 0.12 : LV === 2 ? 0.12 : 0.3, ly = bulb ? wh - 0.55 : LV === 1 ? wh - 0.45 : wh - 0.015;
+      if (bulb) { cylinder(B.pipe, mx, ly + 0.05, mz, mx, wh, mz, 0.008, 0.3); trimBox(B.pipe, mx - 0.05, mz - 0.05, mx + 0.05, mz + 0.05, 0); }
+      if(LV===0 && !bulb) {
         const a=hw+.035,b=hd+.035,y=ly+.005;
         B.pipe.quad([mx-a,y,mz-b],[mx+a,y,mz-b],[mx+a,y,mz+b],[mx-a,y,mz+b],[0,-1,0],
           [[0,0],[1,0],[1,1],[0,1]],[.28,.28,.28,.28]);
@@ -1157,10 +1370,10 @@ function buildChunk(cx, cz) {
         const sameWay = ax * (tx * s) + az * (tz * s) > 0;
         const uv = sameWay ? [[0, 0], [1, 0], [1, 1], [0, 1]] : [[1, 0], [0, 0], [0, 1], [1, 1]];
         B.arrow.quad(p0, p1, p2, p3, [nx, 0, nz], uv, [1, 1, 1, 1]);
-      } else if (r > 0.962) {
+      } else if (r > (L.run ? 0.78 : LID === 6 ? 0.9 : 0.962)) {
         const side = chash(54, i, j) < 0.5 ? -1 : 1, nx = kind === 0 ? side : 0, nz = kind === 1 ? side : 0, wx = kind === 0 ? x1 : x0 + cs / 2, wz = kind === 0 ? z0 + cs / 2 : z1;
         // most signs tell you how to get out of this level; the rest are old scrawls
-        const pool = chash(56, i, j) < (dExit < 12 ? 0.9 : 0.65) ? WORDS[LV] : WORDS.f;
+        const pool = chash(56, i, j) < (dExit < 12 ? 0.9 : 0.65) || L.words >= 6 ? WORDS[L.words ?? LV] : WORDS.f;
         const idx = pool.from + Math.floor(chash(55, i, j) * pool.len);
         const m = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.42), MAT.words[idx]);
         m.position.set(wx + nx * (t + 0.013), LV === 2 ? wh - 0.7 : 1.3, wz + nz * (t + 0.013)); m.rotation.y = Math.atan2(nx, nz); words.push(m);
@@ -1169,11 +1382,14 @@ function buildChunk(cx, cz) {
     // supplies on the floor
     let hx = x0 + cs * (0.25 + chash(60, i, j) * 0.5), hz = z0 + cs * (0.25 + chash(61, i, j) * 0.5);
     if (pit && hx > pit.x0 - 0.3 && hx < pit.x1 + 0.3 && hz > pit.z0 - 0.3 && hz < pit.z1 + 0.3) { hx = x0 + cs / 2; hz = z0 + cs / 2; }
-    const key = `${LV}:${i}:${j}`;
-    if (!pool && !nearStart(i, j) && !picked.has(key)) {
-      const r = chash(62, i, j);
+    const key = `${LID}:${i}:${j}`;
+    if (L.run) { if (j === 0 && i > 0 && i % 9 === 4 && !picked.has(key)) items.push(makeItem('soda', x0 + cs / 2, 0, z0 + cs * (chash(63, i, j) < 0.5 ? 0.35 : 0.65), key)); }
+    else if (!pool && !nearStart(i, j) && !picked.has(key)) {
+      const r = chash(62, i, j), sw = L.soda ?? 0.006, rw = L.ration ?? 0.0012;
       if (r < L.water) items.push(makeItem('water', hx, floorAt(hx, hz), hz, key));
       else if (r < L.water + L.battery) items.push(makeItem('battery', hx, floorAt(hx, hz), hz, key));
+      else if (r < L.water + L.battery + sw) items.push(makeItem('soda', hx, floorAt(hx, hz), hz, key));
+      else if (r < L.water + L.battery + sw + rw) items.push(makeItem('ration', hx, floorAt(hx, hz), hz, key));
     }
   }
   // notes are placed along the way to the exit
@@ -1182,12 +1398,14 @@ function buildChunk(cx, cz) {
     if (ni >= i0 && ni < i0 + N && nj >= j0 && nj < j0 + N && !save.notes.includes(n) && !picked.has('note' + n)) items.push(makeItem('note', (ni + 0.5) * cs, floorAt((ni + 0.5) * cs, (nj + 0.5) * cs), (nj + 0.5) * cs, 'note' + n, n));
   });
   const baker = makeBaker(i0, j0);
-  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak']) if (B[k].p.length) B[k].bake(baker);
+  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak','plant','bush','steel','sheet','door','party0','party1','party2','party3','party4']) if (B[k].p.length) B[k].bake(baker);
   const add = (b, m, cast) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = !!cast; mesh.userData.floorLike = !cast; mesh.userData.staticRoom = true; grp.add(mesh); return mesh; } return null; };
   add(B.wall, MAT[L.wall], true); add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]);
   add(B.trim, MAT.trim, true);
   add(B.roof, MAT.roof, true); add(B.bark, MAT.bark, true); add(B.leaf, MAT.leaf, true); add(B.paint, MAT.paint, true); add(B.win, MAT.win); add(B.glow, MAT.glow);
   for(const k of ['outlet','louver','cabinet','leak'])add(B[k],MAT[k],k==='cabinet');
+  add(B.plant, MAT.plant); add(B.bush, MAT.bush); add(B.steel, MAT.steel, true); add(B.sheet, MAT.sheet, true); add(B.door, MAT.door, true);
+  for (let k = 0; k < 5; k++) add(B['party' + k], MAT.party[k], true);
   add(B.pipe, MAT.pipe, true); add(B.arrow, MAT.arrow); add(B.water, MAT.water); add(B.deep, MAT.deep);
   const lightMesh = add(B.light, MAT.light);
   for (const w of words) grp.add(w);
@@ -1243,6 +1461,16 @@ function makeItem(type, x, y, z, key, note) {
     itemMat.bottle = itemMat.bottle || new THREE.MeshStandardMaterial({ map: bottleTex, emissiveMap: bottleTex, emissive: new THREE.Color(0.32, 0.3, 0.26), roughness: 0.35, metalness: 0 });
     const b = bottleScene.clone(true), box = new THREE.Box3().setFromObject(b), sz = box.getSize(new THREE.Vector3()), k = 0.27 / sz.y;
     b.scale.setScalar(k); b.position.y = -box.min.y * k; b.traverse((o) => { if (o.isMesh) { o.material = itemMat.bottle; o.castShadow = true; } }); g.add(b);
+  }
+  else if ((type === 'soda' && sodaScene) || (type === 'ration' && rationScene)) {
+    let src;
+    if (type === 'soda') { const cans = sodaScene.children.filter((o) => o.isMesh || o.children.length); src = cans[Math.floor(ihash(Math.floor(x * 10), Math.floor(z * 10), 9) * cans.length)] || sodaScene; }
+    else src = rationScene;
+    const b = src.clone(true); b.position.set(0, 0, 0); b.rotation.set(0, 0, 0); b.scale.set(1, 1, 1);
+    const wrap = new THREE.Group(); wrap.add(b);
+    const box = new THREE.Box3().setFromObject(wrap), sz = box.getSize(new THREE.Vector3()), k = type === 'soda' ? 0.122 / sz.y : 0.17 / Math.max(sz.x, sz.z);
+    wrap.scale.setScalar(k); wrap.position.set(-(box.min.x + box.max.x) / 2 * k, -box.min.y * k, -(box.min.z + box.max.z) / 2 * k);
+    wrap.traverse((o) => { if (o.isMesh) o.castShadow = true; }); g.add(wrap);
   }
   else if (type === 'water') { const b = new THREE.Mesh(itemGeo.water, itemMat.water); b.position.y = 0.12; g.add(b); const c = new THREE.Mesh(itemGeo.cap, itemMat.cap); c.position.y = 0.26; g.add(c); const lb = new THREE.Mesh(new THREE.CylinderGeometry(0.051, 0.051, 0.07, 12), itemMat.label); lb.position.y = 0.12; g.add(lb); }
   else if (type === 'battery') { for (let k = 0; k < 2; k++) { const b = new THREE.Mesh(itemGeo.battery, itemMat.battery); b.rotation.z = Math.PI / 2; b.position.set(0, 0.02, k * 0.045); g.add(b); const tp = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.02, 10), itemMat.batteryTop); tp.rotation.z = Math.PI / 2; tp.position.set(0.04, 0.02, k * 0.045); g.add(tp); } }
@@ -1980,8 +2208,61 @@ function poseMonstr(m, o) {
   R.body.position.y = Math.abs(c) * 0.04 * amp - 0.05 * amp - sit * 0.5 * (m.userData.height / 2.6); // a little lower mid-stride so the feet stay down
   R.body.rotation.set(0, 0, 0);
 }
+// Level Fun's Partygoer: the rigged model from the pack (no animation of its own), walked and posed here,
+// holding its red balloon by the string
+function buildPartygoer(src) {
+  const root = new THREE.Group(), body = cloneSkinned(src); let bal = null;
+  body.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; if (/aloon/i.test(o.name)) bal = o; } });
+  root.add(body); root.updateMatrixWorld(true);
+  const box = new THREE.Box3(); body.traverse((o) => { if (o.isMesh && o !== bal) box.expandByObject(o); });
+  const k = 2.12 / (box.max.y - box.min.y);
+  body.scale.multiplyScalar(k); root.updateMatrixWorld(true);
+  const balScale = new THREE.Vector3(1, 1, 1), balQ = new THREE.Quaternion();
+  if (bal) { bal.getWorldScale(balScale); bal.getWorldQuaternion(balQ); bal.parent.remove(bal); }
+  const b2 = new THREE.Box3().setFromObject(body); body.position.y -= b2.min.y; body.position.x -= (b2.min.x + b2.max.x) / 2; body.position.z -= (b2.min.z + b2.max.z) / 2;
+  root.updateMatrixWorld(true);
+  const bones = {}; body.traverse((o) => { if (o.isBone) bones[o.name.replace(/^CC_Base_/, '')] = o; });
+  const rest = new Map(); for (const bn of Object.values(bones)) rest.set(bn, bn.quaternion.clone());
+  let balG = null;
+  if (bal) { // the balloon hangs from its string; remember where the bottom of the string is
+    balG = new THREE.Group(); const inner = bal; inner.position.set(0, 0, 0); inner.quaternion.copy(balQ); inner.scale.copy(balScale);
+    balG.add(inner); inner.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(inner);
+    inner.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); inner.castShadow = true; root.add(balG);
+  }
+  root.rig = { bones, rest, balG, head: bones.Head || body };
+  root.userData = { kind: 'party', party: true, height: 2.12, pad: 0.15 };
+  return root;
+}
+const _pq0 = new THREE.Quaternion(), _pq1 = new THREE.Quaternion(), _pq2 = new THREE.Quaternion(), _pax = new THREE.Vector3(), _pfw = new THREE.Vector3(), _pup = new THREE.Vector3(0, 1, 0), _phand = new THREE.Vector3();
+function pgSpin(bn, axis, ang) { // turn a bone about a world axis
+  if (!bn || !ang) return;
+  bn.getWorldQuaternion(_pq1); _pq1.premultiply(_pq0.setFromAxisAngle(axis, ang));
+  bn.parent.getWorldQuaternion(_pq2); bn.quaternion.copy(_pq2.invert().multiply(_pq1)); bn.updateMatrixWorld(true);
+}
+function posePartygoer(m, o) {
+  const R = m.rig, B = R.bones; for (const [bn, q] of R.rest) bn.quaternion.copy(q);
+  const a = clamp(o.amp || 0, 0, 1), ch = o.chase || 0, ph = (o.phase || 0) * 1.2, sn = Math.sin(ph), cs = Math.cos(ph), t = o.t || 0;
+  m.position.y += Math.abs(sn) * 0.045 * a; m.updateMatrixWorld(true);
+  _pax.set(1, 0, 0).applyQuaternion(m.quaternion); _pfw.set(0, 0, 1).applyQuaternion(m.quaternion);
+  // hunched, leaning in harder when it chases; the head lolls to one side and turns to watch you
+  pgSpin(B.Spine01, _pax, 0.08 + ch * 0.22 + sn * 0.02 * a); pgSpin(B.Spine02, _pax, 0.05 + ch * 0.12);
+  pgSpin(B.NeckTwist01, _pup, (o.lookYaw || 0) * 0.45); pgSpin(B.Head, _pup, (o.lookYaw || 0) * 0.35);
+  pgSpin(B.Head, _pfw, 0.28 + Math.sin(t * 0.7) * 0.08); pgSpin(B.Head, _pax, -(o.lookPitch || 0) * 0.5);
+  // a stiff, long-legged walk
+  pgSpin(B.L_Thigh, _pax, -sn * 0.5 * a); pgSpin(B.R_Thigh, _pax, sn * 0.5 * a);
+  pgSpin(B.L_Calf, _pax, Math.max(0, cs) * 0.75 * a); pgSpin(B.R_Calf, _pax, Math.max(0, -cs) * 0.75 * a);
+  // arms hang long at its sides and barely swing; reaching out when it's close behind you
+  pgSpin(B.L_Upperarm, _pfw, -0.55); pgSpin(B.R_Upperarm, _pfw, 0.55);
+  pgSpin(B.L_Upperarm, _pax, sn * 0.22 * a - ch * 0.5); pgSpin(B.R_Upperarm, _pax, -sn * 0.22 * a - ch * 0.15);
+  pgSpin(B.L_Forearm, _pax, -0.25 - ch * 0.4); pgSpin(B.R_Forearm, _pax, -0.35);
+  if (R.balG && B.R_Hand) { // the balloon string in its right hand, bobbing a little
+    B.R_Hand.getWorldPosition(_phand); m.worldToLocal(_phand);
+    R.balG.position.copy(_phand).add(_pax.set(0, -0.02, 0)); R.balG.rotation.set(Math.sin(t * 1.3) * 0.08, 0, Math.sin(t * 0.9) * 0.1 + sn * 0.05 * a);
+  }
+}
 // any monster: pose it, and size it to the room
 function poseMonster(m, o) {
+  if (m.userData.party) return posePartygoer(m, o);
   if (m.userData.skin) { const now = performance.now(), dt = m.userData.lastT ? (now - m.userData.lastT) / 1000 : 1 / 60; m.userData.lastT = now; return poseSkinStealer(m, { ...o, dt }); }
   if (m.userData.spider) return poseSpider(m, o);
   if (m.userData.glb) return poseMonstr(m, o);
@@ -2048,7 +2329,14 @@ function spawnCreature() {
 function updateCreature(dt) {
   const c = creature;
   if (online()) { c.active = false; c.mesh.visible = false; c.seen = false; return; }
-  if (!c.active) { if (L.spawn < 1e8 && levelTime > c.spawnT) spawnCreature(); return; }
+  if (!c.active) {
+    if (L.run && levelTime > c.spawnT) { // through the back wall, right behind you
+      Object.assign(c, { x: -0.5 * L.cs, z: 0.5 * L.cs, active: true, state: 'chase', path: [], repath: 0, lastSeen: { x: player.x, z: player.z }, lostT: 0, amp: 0, chaseK: 1 });
+      c.mesh.visible = true; c.mesh.rotation.y = Math.PI / 2; sfxChase(); burstNoise(0.8, 260, 0.7, 'lowpass', 1); camShake = Math.max(camShake, 0.6); toast('RUN');
+      return;
+    }
+    if (L.spawn < 1e8 && levelTime > c.spawnT) spawnCreature(); return;
+  }
   const dx = player.x - c.x, dz = player.z - c.z, dist = Math.hypot(dx, dz);
   const hooded = c.mesh.userData.kind === 'hood', listens = c.mesh.userData.kind === 'sitter', giant = !!c.mesh.userData.spider && !!L.outdoor;
   // the hooded one only moves while you are not looking at it, and only if there is light enough to see it by
@@ -2073,7 +2361,7 @@ function updateCreature(dt) {
   }
   // the long-legged one doesn't care about your light: it hears you (walls muffle you a little)
   // the giant looks down over the rooftops: hiding behind a house doesn't help, only distance and crouching do
-  const sees = giant ? dist < (lit ? 75 : 55) * (player.crouch ? 0.6 : 1) : listens ? dist < (player.noise || 0) * (los(c.x, c.z, player.x, player.z) ? 1 : 0.65) : dist < range && los(c.x, c.z, player.x, player.z);
+  const sees = L.run ? true : giant ? dist < (lit ? 75 : 55) * (player.crouch ? 0.6 : 1) : listens ? dist < (player.noise || 0) * (los(c.x, c.z, player.x, player.z) ? 1 : 0.65) : dist < range && los(c.x, c.z, player.x, player.z);
   if (sees) { if (c.state !== 'chase') { c.state = 'chase'; sfxChase(); } c.lastSeen = { x: player.x, z: player.z }; c.lostT = 0; }
   else if (c.state === 'chase') { c.lostT += dt; if (c.lostT > 6) { c.state = 'search'; } }
   if (c.state === 'search' && c.lastSeen && Math.hypot(c.lastSeen.x - c.x, c.lastSeen.z - c.z) < 1) { c.state = 'wander'; c.lastSeen = null; }
@@ -2294,7 +2582,8 @@ function updatePlayer(dt) {
   // how far away you can be heard: running carries a long way, creeping hardly at all
   p.noise = DEV.on ? 0 : p.crouch ? (moving > 0.3 ? 2.5 : 1) : moving > 3.6 ? 28 : moving > 0.6 ? 10 : 2;
   p.noiseShow = lerp(p.noiseShow || 0, p.noise, 1 - Math.exp(-6 * dt));
-  if (wantSprint && moving > 3) p.stamina = Math.max(0, p.stamina - 20 * dt); else p.stamina = Math.min(100, p.stamina + (moving < 0.5 ? 18 : 11) * dt);
+  if ((p.sugarT || 0) > 0) p.sugarT -= dt;
+  if (wantSprint && moving > 3) p.stamina = Math.max(0, p.stamina - (L.run ? 2.6 : 20) * ((p.sugarT || 0) > 0 ? 0.45 : 1) * dt); else p.stamina = Math.min(100, p.stamina + (moving < 0.5 ? 18 : 11) * dt);
   if (!DEV.on) p.y = lerp(p.y, floorAt(p.x, p.z), 1 - Math.exp(-8 * dt));
   // jumping (Space): a short hop; landing makes a little noise
   if (!DEV.on) {
@@ -2361,7 +2650,9 @@ function updatePlayer(dt) {
   const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
   for (const it of itemList) {
     if (it.taken) continue;
-    const d = Math.hypot(it.x - p.x, it.z - p.z); if (d > best) continue;
+    const d = Math.hypot(it.x - p.x, it.z - p.z);
+    if (it.type === 'soda' && d < 0.8 && !mon) { interactTarget = it; interact(); interactTarget = null; continue; } // run over a can to grab it
+    if (d > best) continue;
     const to = new THREE.Vector3(it.x - camera.position.x, it.y + 0.1 - camera.position.y, it.z - camera.position.z).normalize();
     if (to.dot(fwd) > (LV===2 ? .82:.71) && losFast(p.x,p.z,it.x,it.z)) { best = d; interactTarget = it; }
   }
@@ -2373,6 +2664,8 @@ function interact() {
   const it = interactTarget; if (!it || it.taken) return; interactTarget=null;
   it.taken = true; it.mesh.visible = false; picked.add(it.key);
   if (it.type === 'water') { save.water++; toast('Picked up almond water  [Q to drink]'); sfxPickup('water'); }
+  else if (it.type === 'soda') { player.stamina = 100; player.sugarT = 20; toast('Soda. Sugar rush: your stamina lasts longer'); sfxCan(); }
+  else if (it.type === 'ration') { player.mind = 100; player.stamina = 100; toast('A Royal Ration. The best thing you have ever tasted'); sfxPickup('water'); }
   else if (it.type === 'battery') { if (player.battery < 70) { player.battery = Math.min(100, player.battery + 55); toast('Flashlight recharged'); } else { save.batteries++; toast('Picked up batteries  [R to swap]'); } sfxPickup('battery'); }
   else { if (!save.notes.includes(it.note)) save.notes.push(it.note); showNote(it.note); sfxPaper(); }
   persist(true);
@@ -2380,7 +2673,7 @@ function interact() {
 
 /* ================= audio ================= */
 let acoustics=null,footSide=1;
-let AC = null, master = null, noiseBuf = null, humNodes = null, droneNodes = null, exitTone = null, camNodes = null, SAMPLES = {};
+let sirenNode = null, musicT = 0, musicI = 0, AC = null, master = null, noiseBuf = null, humNodes = null, droneNodes = null, exitTone = null, camNodes = null, SAMPLES = {};
 // recorded-style sounds, synthesised once into buffers: paper, a plastic bottle, liquid, metal clicks, tape hiss
 function makeSamples() {
   const sr = AC.sampleRate, buf = (sec, fill) => { const b = AC.createBuffer(1, Math.floor(sr * sec), sr), d = b.getChannelData(0); fill(d, sr); return b; };
@@ -2423,6 +2716,11 @@ function ensureAudio() {
   const cam=AC.createGain(); cam.gain.value=0; master.connect(wow).connect(hp).connect(mid).connect(lp).connect(sat).connect(cam).connect(limiter);
   const hissSrc=AC.createBufferSource(); hissSrc.loop=true; const hissF=AC.createBiquadFilter(); hissF.type='highpass'; hissF.frequency.value=3800; const hiss=AC.createGain(); hiss.gain.value=0;
   camNodes={dry,cam,hiss};
+  // Level !'s siren: two tones swept up and down, slightly apart, through a tinny speaker
+  { const sg = AC.createGain(); sg.gain.value = 0; const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 0.8; sg.connect(bp).connect(master); bp.connect(acoustics.send);
+    const sw = AC.createOscillator(); sw.frequency.value = 0.42; const swg = AC.createGain(); swg.gain.value = 170; sw.connect(swg); sw.start();
+    for (const [f0, ty] of [[760, 'square'], [771, 'sawtooth']]) { const o = AC.createOscillator(); o.type = ty; o.frequency.value = f0; swg.connect(o.frequency); const og = AC.createGain(); og.gain.value = 0.5; o.connect(og).connect(sg); o.start(); }
+    sirenNode = sg; }
   makeSamples();
   hissSrc.buffer=SAMPLES.hiss; hissSrc.connect(hissF).connect(hiss).connect(limiter); hissSrc.start();
   noiseBuf = AC.createBuffer(1, AC.sampleRate * 3, AC.sampleRate); const d = noiseBuf.getChannelData(0);
@@ -2502,6 +2800,8 @@ function sfxPickup(kind) {
   if (kind === 'battery') { play('metal', { vol: 0.16, rate: 1 }); play('metal', { vol: 0.12, rate: 1.18, at: 0.09 }); burstNoise(0.06, 3000, 0.05, 'bandpass', 3); return; }
   play('plastic', { vol: 0.32, rate: 0.9 + Math.random() * 0.2 }); play('slosh', { vol: 0.22, at: 0.05, rate: 1.1, freq: 1400 }); burstNoise(0.03, 2200, 0.08, 'bandpass', 5);
 }
+function sfxCan() { burstNoise(0.05, 2400, 0.12, 'bandpass', 3); setTimeout(() => { burstNoise(0.45, 5200, 0.1, 'highpass', 0.7); play('slosh', { vol: 0.14, rate: 1.6, freq: 2200, type: 'highpass' }); }, 60); for (let k = 0; k < 2; k++) play('gulp', { vol: 0.24, rate: 1.05, at: 0.5 + k * 0.32, wet: false }); }
+function sfxBlackout() { if (!AC) return; burstNoise(0.12, 900, 0.25, 'lowpass', 1); tone(120, 0.5, 'sawtooth', 0.04, 40); setTimeout(() => burstNoise(0.6, 140, 0.18, 'lowpass', 1), 80); }
 function sfxPaper() { play('paper', { vol: 0.34, rate: 0.85 + Math.random() * 0.3 }); play('paper', { vol: 0.16, rate: 1.3, at: 0.22 }); }
 function sfxClick() { burstNoise(0.03, 3000, 0.15, 'bandpass', 4); }
 function sfxDrink() { // the cap, the bottle, three gulps and a breath
@@ -2559,7 +2859,15 @@ function updateAudio(dt) {
   if (!exitObj) exitTone.eg.gain.setTargetAtTime(0,t,.18);
   if (exitObj) { const ed = Math.hypot(exitObj.position.x - player.x, exitObj.position.z - player.z); exitTone.eg.gain.setTargetAtTime(state === 'play' ? clamp(1 - ed / 40, 0, 1) * 0.02 : 0, t, 0.5); exitTone.ep.pan.setTargetAtTime(clamp(-Math.sin(Math.atan2(exitObj.position.z - player.z, exitObj.position.x - player.x) + player.yaw + Math.PI / 2), -1, 1), t, 0.3); }
   if (camNodes) { const on = save.camcorder ? 1 : 0; camNodes.cam.gain.setTargetAtTime(on * 0.95, t, 0.08); camNodes.dry.gain.setTargetAtTime(1 - on, t, 0.08); camNodes.hiss.gain.setTargetAtTime(on * 0.011 * save.volume, t, 0.2); }
+  if (sirenNode) sirenNode.gain.setTargetAtTime(state === 'play' && L.run && creature.active ? 0.045 : 0, t, 0.3);
+  if (humNodes && LID === 5) humNodes.hg.gain.setTargetAtTime(blackout.t > 0 ? 0 : L.hum * (0.03 + near * 0.05), t, 0.05);
   if (state !== 'play') return;
+  // Level Fun: a music box somewhere in the rooms, a little out of tune
+  if (LID === 6 && (musicT -= dt) <= 0) {
+    const TUNE = [0, 4, 7, 12, 11, 7, 9, 7, 4, 5, 4, 2, 0, null, null, 7, 9, 11, 12, 7, 4, 2, 4, 0, null, null, null, null];
+    const n = TUNE[musicI++ % TUNE.length]; musicT = 0.34;
+    if (n != null) { const f = 523.25 * Math.pow(2, n / 12) * (1 + Math.sin(levelTime * 0.37) * 0.012), pan = Math.sin(levelTime * 0.05) * 0.7; tone(f, 1.2, 'triangle', 0.02, f * 0.995, pan); tone(f * 2.01, 0.5, 'sine', 0.006, f * 2, pan); }
+  }
   // a failing fluorescent tube nearby sometimes crackles and buzzes
   if (L.hum && near > 0.35 && Math.random() < dt * 0.12 * near) { const pn = (Math.random() - 0.5) * 0.6; for (let k = 0; k < 3 + Math.floor(Math.random() * 4); k++) setTimeout(() => { tone(120, 0.06, 'sawtooth', 0.025 * near, 118, pn); burstNoise(0.03, 4200, 0.04 * near, 'bandpass', 3, pn); }, k * (40 + Math.random() * 70)); }
   if(player.stamina<62 && t>(player.breatheAt||0)){
@@ -2750,13 +3058,13 @@ function updateGrass(dt) {
 /* ================= game flow ================= */
 let state = 'menu', levelTime = 0, transT = 0, deathReason = '', toastMsg = null, titleT = 0, startEl = 0;
 let seatTheSitter = false;
-let creatureMesh = null, tallMesh = null, hoodMesh = null, sitterMesh = null, spiderMesh = null;
+let creatureMesh = null, tallMesh = null, hoodMesh = null, sitterMesh = null, spiderMesh = null, partyMesh = null;
 function toast(t, dur = 2.2) { toastMsg = { t, until: performance.now() + dur * 1000 }; }
 function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = null) {
   canReuse=false;water.reset(); wet.was = false;
-  LV = n; L = LEVELS[n];
+  LID = n; L = LEVELS[n]; LV = L.base ?? n;
   if(!software&&save.quality>0){
-    const next=LEVELS[n+1];
+    const next=LEVELS[nextOf(n)];
     const queue=next?[...new Set([next.wall,next.floor,next.ceil].flatMap(k=>[MAT[k]?.map,MAT[k]?.normalMap,MAT[k]?.aoMap]))].filter(Boolean):[];
     const defer=window.requestIdleCallback?.bind(window)||((fn)=>setTimeout(fn,120));
     function preload(){
@@ -2768,10 +3076,11 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   HOLE_W = L.outdoor ? 1.3 : 0.95; HOLE_H = L.outdoor ? 2.25 : 1.0; LAMP_U.bakeK.value = 1; motionTick = true;
   if (L.outdoor && !OUT.group) buildOutdoors();
   if (L.outdoor && !GRASS.mesh && !software) buildGrass();
-  acoustics?.set(n); seed = netSeed || Math.floor(Math.random() * 1e6) + 1;
+  acoustics?.set(LV); seed = netSeed || Math.floor(Math.random() * 1e6) + 1;
   for (const c of chunks.values()) disposeChunk(c);
   chunks.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear();
   if (netExit) exitCell = { i: netExit[0], j: netExit[1] };
+  else if (L.run) exitCell = { i: L.exitDist, j: 0 };
   else { const a = Math.random() * Math.PI * 2, d = L.exitDist + Math.floor(Math.random() * 5); exitCell = { i: Math.round(Math.cos(a) * d), j: Math.round(Math.sin(a) * d) }; }
   if (LV === 3 && !netExit) exitCell = { i: Math.round(exitCell.i / 4) * 4 + 1, j: Math.round(exitCell.j / 4) * 4 + 1 }; // Level 3: in open water, one cell off two walkways
   if (LV !== 3) buildExitField(); else exitField = null;
@@ -2779,9 +3088,10 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2] * 0.05; ambient.intensity = 0.01; ambient.color.set(L.light);
   for (const pl of lightPool) { pl.color.set(L.light); pl.distance = L.lightD * 0.6; }
   MAT.trim.color.set(L.trim);
-  MAT.light.color.setRGB(LV===2?3.8:3.4,LV===2?1.63:3.32,LV===2 ? .69:2.9); // level 2's bulbs hang right over your head, so they glow less
+  MAT.light.color.setRGB(LV===2?3.8:3.4,LV===2?1.63:3.32,LV===2 ? .69:2.9);
+  if (L.run) MAT.light.color.setRGB(3.8, 0.55, 0.42); else if (LID === 5) MAT.light.color.setRGB(3.6, 2.5, 1.35); else if (LID === 6) MAT.light.color.setRGB(3.5, 3.2, 3.25); // level 2's bulbs hang right over your head, so they glow less
   bloom.strength = LV===3 ? .1:LV===2 ? .2:.16; bloom.radius=.45; bloom.threshold=1.1;
-  setGrade(grade, LV);
+  setGrade(grade, L.grade ?? LV);
   suitAmbient.set(L.hemi[0]).lerp(_sa.set(L.light), 0.5); if (myBody) setSuitAmbient(myBody, suitAmbient, SUIT_AMB[LV]); if (armVM) setSuitAmbient(armVM, suitAmbient, SUIT_AMB[LV]);
   renderer.toneMappingExposure = LV === 3 ? 0.72 : LV === 0 || L.outdoor ? 1.0 : 1.15; // the Poolrooms' white tile washed everything out
   Object.assign(player, { x: L.cs / 2, z: L.cs / 2, y: 0, vx: 0, vz: 0, yaw: Math.random() * 6.28, pitch: 0, stamina: 100, mind: keepInventory ? Math.max(player.mind, 70) : 100, light: false, dead: false });
@@ -2802,18 +3112,20 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
     }
     choices.sort((a,b)=>view(b)-view(a));
     if(choices.length)player.yaw=Math.atan2(-choices[0][0],-choices[0][1])+.136;
+    if (L.run) player.yaw = -Math.PI / 2; // down the hallway, away from what's coming
   }
   FV.lastYaw=player.yaw;FV.lastPitch=player.pitch;FV.lag.set(0,0);player.roll=player.heel=0;
   if (hallMesh) hallMesh.visible=false;
   interactTarget=null;toastMsg=null; keys.clear();mouseDX=mouseDY=0;
-  distantT=6+Math.random()*5;
+  distantT=6+Math.random()*5; blackout.t = 0; blackout.next = 20 + Math.random() * 20; musicT = 3; musicI = 0;
   seatTheSitter = LV === 1 && !online();
   if (!tallMesh) tallMesh = monstrGeo ? buildMonstr('tall') : buildCreature();
   if (LV === 2 && !hoodMesh) hoodMesh = buildHooded();
   if (LV === 1 && !sitterMesh) { if (skinClips) { sitterMesh = buildSkinStealer(skinScene, skinClips); scene.add(sitterMesh); } else sitterMesh = buildCreature({ kind: 'sitter', legScale: 1.4, armScale: 1.2, thick: 1.22, head: 'cone', tilt: 0.6 }); }
   if (LV === 4 && !spiderMesh && spiderScene) { spiderMesh = buildSpider(spiderScene); scene.add(spiderMesh); }
-  for (const mm of [tallMesh, hoodMesh, sitterMesh, spiderMesh]) if (mm) mm.visible = false;
-  creatureMesh = LV === 2 ? hoodMesh : LV === 1 ? sitterMesh : LV === 4 && spiderMesh ? spiderMesh : tallMesh;
+  if (LID === 6 && !partyMesh && partyScene) { partyMesh = buildPartygoer(partyScene); scene.add(partyMesh); }
+  for (const mm of [tallMesh, hoodMesh, sitterMesh, spiderMesh, partyMesh]) if (mm) mm.visible = false;
+  creatureMesh = LID === 6 && partyMesh ? partyMesh : LV === 2 ? hoodMesh : LV === 1 ? sitterMesh : LV === 4 && spiderMesh ? spiderMesh : tallMesh;
   Object.assign(creature, { mesh: creatureMesh, active: false, state: 'idle', path: [], spawnT: online() ? 1e9 : L.spawn * (0.8 + Math.random() * 0.4), lastSeen: null });
   creatureMesh.visible = false;
   if (seatTheSitter) { // the first time you meet it on Level 1, it is sitting on the floor, eight rooms along the way out
@@ -2869,7 +3181,7 @@ function devSpawnMonster() {
   c.x = (spot[0] + 0.5) * L.cs; c.z = (spot[1] + 0.5) * L.cs;
   Object.assign(c, { active: true, state: 'wander', path: [], repath: 0, sit: 0, lastSeen: null, lostT: 0, amp: 0, chaseK: 0 });
   c.mesh.visible = true; c.mesh.rotation.y = Math.atan2(player.x - c.x, player.z - c.z);
-  sfxClick(); toast('Spawned the ' + (c.mesh.userData.kind === 'hood' ? 'hooded one' : c.mesh.userData.kind === 'sitter' ? (c.mesh.userData.skin ? 'skin stealer' : 'long-legged one') : 'tall one'));
+  sfxClick(); toast('Spawned the ' + (c.mesh.userData.party ? 'Partygoer' : c.mesh.userData.kind === 'hood' ? 'hooded one' : c.mesh.userData.kind === 'sitter' ? (c.mesh.userData.skin ? 'skin stealer' : 'long-legged one') : 'tall one'));
 }
 function drawDevPad() { [...$('devDigits').children].forEach((el, k) => { el.textContent = DEV.code[k] ? '•' : ''; el.classList.toggle('on', k < DEV.code.length); }); }
 function closeDevPad() { $('devPad').hidden = true; state = 'play'; DEV.code = ''; lock(); }
@@ -3040,7 +3352,7 @@ function drawHUD() {
   if (state === 'play') {
     g.fillStyle = interactTarget ? '#fff' : 'rgba(255,255,255,0.4)'; g.beginPath(); g.arc(W / 2, H / 2, interactTarget ? 3 : 1.8, 0, 7); g.fill();
     if (interactTarget) {
-      const n = { water: 'Pick up almond water', battery: 'Pick up batteries', note: 'Read note' }[interactTarget.type];
+      const n = { water: 'Pick up almond water', battery: 'Pick up batteries', note: 'Read note', soda: 'Drink the soda', ration: 'Eat the Royal Ration' }[interactTarget.type];
       g.font = `600 15px ${UI}`; const tw = g.measureText(n).width + 50, px = W / 2 - tw / 2, py = H / 2 + 34;
       g.fillStyle = 'rgba(0,0,0,0.55)'; pill(px, py, tw, 30, 15); g.fill(); g.strokeStyle = 'rgba(255,255,255,0.18)'; g.stroke();
       g.fillStyle = '#e8d27a'; pill(px + 6, py + 5, 20, 20, 4); g.fill(); g.fillStyle = '#17140a'; g.font = `700 13px ${UI}`; g.textAlign = 'center'; g.fillText(window.__touch?'USE':'E', px + 16, py + 15.5,19);
@@ -3099,7 +3411,7 @@ function drawHUD() {
     g.shadowBlur=5;g.shadowColor='#100b04';g.shadowOffsetY=2;g.textAlign='center';
     g.font='bold 13px "Courier New",monospace';g.fillStyle='#ffda79';g.fillText(L.name.split('').join(' '),W/2,cy-33);
     g.font=Math.min(48,W*.11)+'px Tape,sans-serif';g.fillStyle='#fffbed';g.fillText(L.sub.toUpperCase(),W/2,cy+3);
-    g.font='600 14px system-ui';g.fillText(['Follow the red arrows.','Keep quiet. It hears you.','Find the ladder under a lit hatch.','Stay on the walkways.','Reach the castle before dark.'][LV],W/2,cy+39);
+    g.font='600 14px system-ui';g.fillText(L.hint||['Follow the red arrows.','Keep quiet. It hears you.','Find the ladder under a lit hatch.','Stay on the walkways.','Reach the castle before dark.'][LV],W/2,cy+39);
     g.restore();
   }
   if (!locked && !freeLook && !window.__touchLook && state==='play' && titleT<=0) {
@@ -3133,6 +3445,7 @@ function sampleLightField(x,y,z){
   }
   renderer.roomAmbient=scale;
 }
+const blackout = { t: 0, len: 1, next: 25 };
 function lightsUpdate(t) {
   sampleLightField(player.x,1.34,player.z);
   // move the pool of real lights to the nearest working fixtures and run the flicker
@@ -3151,10 +3464,19 @@ function lightsUpdate(t) {
   }
   const cd = creature.active ? creature : null;
   const touched = new Set();
+  // Level 0.1: every so often every bulb dies at once for a few seconds (it stutters back on)
+  let mains = 1;
+  if (LID === 5 && state === 'play' && !save.calm) {
+    if (blackout.t <= 0 && levelTime > blackout.next) { blackout.t = 5 + Math.random() * 4; blackout.len = blackout.t; blackout.next = levelTime + blackout.t + 35 + Math.random() * 35; sfxBlackout(); }
+    if (blackout.t > 0) { blackout.t -= 1 / 60; const u = 1 - blackout.t / blackout.len; mains = u < 0.06 || u > 0.9 ? (Math.sin(t * 40) > 0 ? 1 : 0.05) : 0.02; }
+  }
+  LAMP_U.bakeK.value = LID === 5 ? Math.max(0.05, mains) : L.outdoor ? LAMP_U.bakeK.value : 1;
+  // Level !: the red lights pulse with the siren
+  const siren = L.run && !save.calm ? 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * 3.4)) : 1;
   for (const l of lightList) {
-    let lv = l.off ? 0.05 : 1;
+    let lv = (l.off ? 0.05 : 1) * mains * siren;
     const nearC = cd && (cd.x-l.x)**2+(cd.z-l.z)**2<196;
-    if (!l.off && !save.calm && (l.flicker || nearC)) { const s = Math.sin(t * 23 + l.phase) + Math.sin(t * 7.1 + l.phase * 2); lv = s > (nearC ? 0.2 : 1.3) ? 0.08 : 1; if (nearC && Math.random() < 0.02) lv = 0; }
+    if (!l.off && !save.calm && mains > 0.5 && (l.flicker || nearC)) { const s = Math.sin(t * 23 + l.phase) + Math.sin(t * 7.1 + l.phase * 2); lv = (s > (nearC ? 0.2 : 1.3) ? 0.08 : 1) * siren; if (nearC && Math.random() < 0.02) lv = 0; }
     if (Math.abs(lv - l.level) > 0.01 && l.mesh) { const col = l.mesh.geometry.attributes.color; for (let k = l.start / 3; k < l.start / 3 + l.count; k++) col.setXYZ(k, lv, lv, lv); touched.add(col); l.level = lv; }
     if (l.beam) {l.beam.visible=ArcQuality.volumetrics&&lv>.1&&(l.x-camera.position.x)**2+(l.z-camera.position.z)**2<(save.quality>1?1056:540);l.beam.material.uniforms.level.value = lv * lv;}
   }
@@ -3223,7 +3545,7 @@ function frame(now) {
     if (save.elapsed % 10 < dt && state==='play') persist();
   } else if (state === 'transition') {
     transT += dt;
-    if (transT > 1.6 && transT - dt <= 1.6) { if (LV === LEVELS.length - 1) { ending(); } else { setupLevel(LV + 1, true); } }
+    if (transT > 1.6 && transT - dt <= 1.6) { { const nx = nextOf(LID); if (nx == null) ending(); else setupLevel(nx, true); } }
     if (transT > 2.6 && state === 'transition') state = 'play';
   } else if (state === 'dying') {
     transT += dt;
@@ -3333,10 +3655,10 @@ function setupMenus(){
   $('quit').onclick=()=>{persist(false);goToTitle();};
   $('retry').onclick=()=>{
     $('death').hidden=true;player.mind=100;player.battery=Math.max(player.battery,60);
-    beginLevel(LV,true,{level:LV,seed,exit:[exitCell.i,exitCell.j],picked:[...picked],retry:true});
+    beginLevel(LID,true,{level:LID,seed,exit:[exitCell.i,exitCell.j],picked:[...picked],retry:true});
   };
   $('deathMenu').onclick=()=>{
-    save.checkpoint={level:LV,seed,exit:[exitCell.i,exitCell.j],picked:[...picked],retry:true};persist(false);goToTitle();
+    save.checkpoint={level:LID,seed,exit:[exitCell.i,exitCell.j],picked:[...picked],retry:true};persist(false);goToTitle();
   };
   $('endMenu').onclick=goToTitle;
   $('noteClose').onclick=closeNote;
@@ -3727,4 +4049,4 @@ function stirWater(dt) {
   water.update(dt, player.x, player.z, on);
 }
 // for automated checks: jump levels and poke the creature
-window.__debug = { beginLevel, spawnCreature, creature, player, save, get LV() { return LV; }, get state() { return state; } };
+window.__debug = { beginLevel, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, get LV() { return LV; }, get state() { return state; } };

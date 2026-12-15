@@ -25,6 +25,13 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.15 (2026-12-15)
+- Backrooms: three new levels. The order is now 0, 0.1, 1, 2, 3 (the Poolrooms), Fun, Run, 94
+- Level 0.1, Overgrowth: the yellow rooms gone to seed. Moss floor, grass along the walls, ivy up the wallpaper and leafy patches (from the overgrown-rooms pack), warm bulbs on cords instead of tubes, and every so often every light dies at once
+- Level Fun =): party rooms with striped balloon wallpaper, confetti carpet, streamers, balloons against the ceiling, presents, an out-of-tune music box, and a Partygoer (the uploaded model, animated in code, holding its red balloon) that hunts you
+- Level ! (Run For Your Life): one long red-lit hospital hallway with closed doors, handrails, beds, carts and piled chairs to weave round. A few seconds in, something comes through the wall behind you and never stops chasing. A siren wails and the lights pulse. Your stamina drains slowly here, and soda cans along the way refill it
+- New pickups: soda cans (six kinds; refill your stamina and make it last longer for 20 seconds) and Object 16, Royal Rations (rare; fully restore your mind and stamina)
+
 v12.14 (2026-12-15)
 - Backrooms camcorder, now on by default (V or Settings turns it off). It's styled like found-footage camcorders: a wide fisheye lens, colour that bleeds sideways off a sharp picture, an edge-sharpening halo, lifted blacks and rolled-off whites with a green-yellow cast, interlaced lines, a tracking band that rolls down the picture now and then, and glitchy noise along the bottom edge. The viewfinder shows a blinking REC with a tape counter, a battery that follows your flashlight's charge (it blinks when low), SP, an AM/PM time and date stamp, and the level. The sound goes through the camcorder's microphone too: thinner, a little crunchy, with tape wow and flutter and a bed of hiss
 - Backrooms sound effects: almond water crinkles and sloshes, batteries clink, notes rustle like real paper, drinking has the cap, gulps and a breath. The chase stinger is a low brass swell with a rising scrape and your pulse jumping. The jumpscare is an impact, a voice-like screech, a dissonant string cluster and tape static. Failing fluorescent tubes crackle and buzz nearby. Toggling the camcorder beeps
