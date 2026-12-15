@@ -120,7 +120,7 @@ const PHASES = [
 ];
 
 const SAVE_KEY = 'stormfall_v1';
-const save = { wins: 0, games: 0, kills: 0, best: 0, diff: 1, count: 1, outfit: 0, sens: 1, name: 'Player', fov: 72, quality: 'pretty', showFps: false };
+const save = { wins: 0, games: 0, kills: 0, best: 0, diff: 1, count: 1, outfit: 0, sens: 1, name: 'Player', fov: 72, quality: 'pretty', showFps: false, assist: 1, aimToggle: 0 };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh save */ }
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* storage blocked */ } };
 
@@ -2002,7 +2002,7 @@ function updateBot(b, dt) {
 
 /* ================= local input ================= */
 const keys = {};
-let mouseDown = false, rmb = false, clickEdge = false, jumpEdge = false, pendingSlot = null, pendingInteract = false, pendingReload = false;
+let aimLatch = false, assistSlow = 1, mouseDown = false, rmb = false, clickEdge = false, jumpEdge = false, pendingSlot = null, pendingInteract = false, pendingReload = false;
 let buildMode = null, buildMat = 'wood', buildCd = 0, mapOpen = false, locked = false, everLocked = false;
 const holdingWeapon = (c) => { const it = c.slot >= 0 ? c.inv[c.slot] : null; return !!(it && it.kind === 'weapon'); };
 function aimRay() {
@@ -2061,7 +2061,8 @@ function readLocalInput(c, dt) {
   let mx = fx * iz + rx * ix, mz = fz * iz + rz * ix; const l = Math.hypot(mx, mz); if (l > 0) { mx /= l; mz /= l; }
   c.mx = mapOpen ? 0 : mx; c.mz = mapOpen ? 0 : mz;
   if (l > 0 || mouseDown || c.state !== 'ground') c.emote = false;
-  c.aiming = rmb && !buildMode && holdingWeapon(c) && c.state === 'ground';
+  c.aiming = (save.aimToggle ? aimLatch : rmb || !!keys.KeyZ) && !buildMode && holdingWeapon(c) && c.state === 'ground';
+  if (!holdingWeapon(c) || buildMode || c.state !== 'ground') aimLatch = false;
   c.sprint = !!keys.ShiftLeft && iz > 0 && !c.aiming && !c.using;
   // jump at a ledge (or hold jump while in the air against one) to climb it
   if (c.state === 'ground' && iz > 0 && !c.mantle && (jumpEdge || (keys.Space && !c.grounded && c.vy < 5))) {
@@ -2111,7 +2112,47 @@ function humanActions(c, inp) {
 /* ================= camera ================= */
 let camYaw = 0, camPitch = 0, specTarget = null;
 const _fwd = new THREE.Vector3();
+// aim assist (Settings): while you hold a gun, the aim slows down over an enemy and is pulled gently onto them,
+// with a quick snap when you start aiming. Strong is for trackpads and touch screens.
+const ASSIST = [null, { cone: 5, adsCone: 9, pull: 2.2, slow: 0.55, snap: 0.55 }, { cone: 8, adsCone: 14, pull: 4.5, slow: 0.4, snap: 0.9 }];
+const _af = new THREE.Vector3(); let assistWasAiming = false, assistSeeT = 0, assistSee = new Map();
+function aimAssist(dt) {
+  assistSlow = 1;
+  const c = player, A = ASSIST[save.assist | 0];
+  if (!A || !c || !c.alive || c.state !== 'ground' || !holdingWeapon(c) || buildMode || editing || mapOpen || paused) { assistWasAiming = false; return; }
+  const W = WEAPONS[c.inv[c.slot].id], ads = !!c.aiming, startAim = ads && !assistWasAiming; assistWasAiming = ads;
+  camera.getWorldDirection(_af);
+  const cone = (ads ? A.adsCone : A.cone) * Math.PI / 180, ox = camera.position.x, oy = camera.position.y, oz = camera.position.z;
+  assistSeeT -= dt; const recheck = assistSeeT <= 0; if (recheck) assistSeeT = 0.12;
+  let best = null, bestA = cone;
+  for (const t of chars) {
+    if (t === c || !t.alive || t.state !== 'ground' && t.state !== 'glide') continue;
+    const dx = t.x - ox, dy = t.y + 1.15 - oy, dz = t.z - oz, d = Math.hypot(dx, dy, dz);
+    if (d < 1.5 || d > Math.min(W.range, 160)) continue;
+    // the cone widens a little up close, so a target filling the screen is still caught
+    const ang = Math.acos(clamp((dx * _af.x + dy * _af.y + dz * _af.z) / d, -1, 1)), lim = cone + Math.atan(0.5 / d);
+    if (ang > lim || ang - Math.atan(0.5 / d) > bestA) continue;
+    if (recheck) { const r = rayCast({ x: ox, y: oy, z: oz }, { x: dx / d, y: dy / d, z: dz / d }, d - 0.6, { noChars: true }); assistSee.set(t, !r.hit || r.hit.kind === 'ground' && r.t > d - 1); }
+    if (!assistSee.get(t)) continue;
+    best = { t, dx, dy, dz, d }; bestA = ang - Math.atan(0.5 / d);
+  }
+  if (!best) return;
+  const wantYaw = yawTo(best.dx, best.dz), wantPitch = Math.atan2(best.dy, Math.hypot(best.dx, best.dz));
+  const dyaw = wrapA(wantYaw - camYaw), dpitch = wantPitch - camPitch;
+  const close = 1 - Math.min(1, Math.max(0, bestA) / cone);
+  assistSlow = 1 - (1 - A.slow) * close * (ads ? 1 : 0.6);
+  let k = A.pull * (ads ? 1 : 0.35) * (0.35 + 0.65 * close) * dt;
+  if (startAim) k = Math.max(k, A.snap);
+  k = Math.min(1, k);
+  camYaw = wrapA(camYaw + dyaw * k); camPitch = clamp(camPitch + dpitch * k, -1.35, 1.35);
+}
 function updateCamera(dt) {
+  if (phase === 'play') aimAssist(dt);
+  if (phase === 'play' && player && (locked || freeLook) && !mapOpen) { // arrow keys turn the view finely (handy on a trackpad)
+    const tr = dt * 1.7 * save.sens * (player.aiming ? 0.45 : 1);
+    if (keys.ArrowLeft) camYaw = wrapA(camYaw + tr); if (keys.ArrowRight) camYaw = wrapA(camYaw - tr);
+    if (keys.ArrowUp) camPitch = clamp(camPitch + tr * 0.8, -1.35, 1.35); if (keys.ArrowDown) camPitch = clamp(camPitch - tr * 0.8, -1.35, 1.35);
+  }
   if (phase === 'menu' || !player) {
     const t = performance.now() / 1000 * 0.04;
     camera.position.set(Math.cos(t) * 280, 150, Math.sin(t) * 280); camera.lookAt(0, 0, 0); camera.fov = 60; camera.updateProjectionMatrix(); return;
@@ -2904,14 +2945,14 @@ view.addEventListener('mousedown', (e) => {
   ac();
   if (phase !== 'play') return;
   if (!locked && !freeLook) { requestLock(); return; }
-  if (e.button === 0) { mouseDown = true; clickEdge = true; } else if (e.button === 2) rmb = true;
+  if (e.button === 0) { mouseDown = true; clickEdge = true; } else if (e.button === 2) { rmb = true; aimLatch = !aimLatch; }
 });
 addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false; else if (e.button === 2) rmb = false; });
 addEventListener('contextmenu', (e) => { if (phase === 'play') e.preventDefault(); });
 addEventListener('mousemove', (e) => {
   if ((!locked && !freeLook) || phase !== 'play') return;
   const s = 0.0022 * save.sens * (player && player.aiming ? (holdingWeapon(player) && player.inv[player.slot].id === 'sniper' ? 0.3 : 0.6) : 1);
-  camYaw = wrapA(camYaw - e.movementX * s); camPitch = clamp(camPitch - e.movementY * s, -1.35, 1.35);
+  camYaw = wrapA(camYaw - e.movementX * s * assistSlow); camPitch = clamp(camPitch - e.movementY * s * assistSlow, -1.35, 1.35);
 });
 addEventListener('wheel', (e) => {
   if (phase !== 'play' || !player || (!locked && !freeLook)) return;
@@ -2921,11 +2962,12 @@ addEventListener('wheel', (e) => {
 });
 addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-  if (phase === 'play' && ['Space', 'Tab', 'KeyQ', 'KeyF', 'KeyC', 'KeyT'].includes(e.code)) e.preventDefault();
+  if (phase === 'play' && ['Space', 'Tab', 'KeyQ', 'KeyF', 'KeyC', 'KeyT', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
   if (e.repeat) { keys[e.code] = true; return; }
   keys[e.code] = true; ac();
   if (phase !== 'play' || !player) return;
   if (e.code === 'Space') jumpEdge = true;
+  else if (e.code === 'KeyZ') aimLatch = !aimLatch;
   else if (/^Digit[1-6]$/.test(e.code)) { pendingSlot = +e.code.slice(5) - 2; buildMode = null; if (NET.role === 'guest') player.slot = pendingSlot; }
   else if (e.code === 'KeyT') { if (editing) confirmEdit(); else startEdit(); }
   else if (e.code === 'KeyE') { if (editing) confirmEdit(); else pendingInteract = true; }
@@ -2948,6 +2990,8 @@ function setupMenu() {
   seg('outfits', OUTFITS.map((o) => `<span class="sw" style="background:linear-gradient(135deg,${o.shirt} 50%,${o.accent} 50%)"></span>${o.name}`), () => save.outfit, (i) => (save.outfit = i));
   seg('diffs', DIFFS.map((d) => d.name), () => save.diff, (i) => (save.diff = i));
   seg('counts', COUNTS.map((n) => n + ' players'), () => save.count, (i) => (save.count = i));
+  seg('assist', ['Off', 'Light', 'Strong'], () => save.assist | 0, (i) => (save.assist = i));
+  seg('aimMode', ['Hold', 'Tap on / off'], () => save.aimToggle | 0, (i) => (save.aimToggle = i));
   seg('quality', ['Fast', 'Pretty (shadows)'], () => (save.quality === 'pretty' ? 1 : 0), (i) => { save.quality = i ? 'pretty' : 'fast'; ArcQuality.preset(i?2:0); });
   const slider = (id, key, fmt) => { const el = $(id), out = $(id + 'V'); el.value = save[key]; out.textContent = fmt(save[key]); el.oninput = () => { save[key] = +el.value; out.textContent = fmt(save[key]); persist(); }; };
   slider('sens', 'sens', (v) => v.toFixed(1) + '×'); slider('fov', 'fov', (v) => v + '°');

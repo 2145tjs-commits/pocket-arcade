@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.12 (2026-12-15)
+- Stormfall, easier aiming on a trackpad. Settings > Aim assist (Off / Light / Strong, Light by default): the view slows down while it's over an enemy you can see, is pulled gently onto them, and snaps onto them when you start aiming. Strong is meant for trackpads and touch screens. Settings > Aim (Hold / Tap on/off): with Tap, right-click or Z once to aim and again to stop. Z also works as the aim key in Hold mode. The arrow keys turn the view slowly for small corrections
+
 v12.11 (2026-12-15)
 - Stormfall skins: soldiers come in 18 skins, with the armour, cloth, stripes and visor repainted. There are plain colours (Volt, Coral, Midnight, Frost, Ember, Toxic, Cobalt, Gold Rush, Sakura, Phantom, Marine), patterns (Woodland, Desert, Urban and Arctic camo, Tiger stripes, Jester) and the original Ranger. Every bot gets a random skin, and the six outfits in the menu each have their own
 - Stormfall aiming: every gun has its own sight and zoom when you aim. Pistol: a tight cross with a dot. SMG: a green holographic circle. Shotgun: a wide ring showing the pellet spread. Assault rifle: a red dot in a reflex sight, zoomed furthest. Rocket launcher: a yellow box with drop marks. The sniper scope now has thick outer posts, range dots and a red centre dot
