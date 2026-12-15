@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.4 (2026-12-14)
+- Lumenfall shader: much softer bloom, and the god rays no longer flash when you turn the camera. Their light source now glides to the sun and fades in and out instead of jumping to the brightest pixel each frame
+
 v12.3 (2026-12-14)
 - Lumenfall shader on every game: Lumenfall's bloom, god rays toward the sun, cool-shadow/warm-highlight grade, soft filmic highlights, sharpening, FXAA and vignette on top of each game (a lighter version on the 2D games, a colour grade on Lucky Lane). Switch it in the Graphics panel (F8), or with F9 in Redline Rally and Backrooms
 - Neon Bay 3D and Stormfall: the sea uses Lumenfall's exp-sine waves

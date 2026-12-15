@@ -7,12 +7,12 @@
   // per-game profile: canvases to composite (bottom to top), look, and whether to trace god rays
   const PROFILES = {
     'frostline':        { src: ['#sky', '#world', '#effects'], mode: '3d', rays: true },
-    'lost-levels':      { src: ['#view'], mode: '3d', rays: false, bloom: 0.2 },
+    'lost-levels':      { src: ['#view'], mode: '3d', rays: false, bloom: 0.07 },
     'neon-bay-3d':      { src: ['#view'], mode: '3d', rays: true },
     'nitro-pitch':      { src: ['#view'], mode: '3d', rays: true },
     'redline-rally':    { src: ['#view'], mode: '3d', rays: true },
     'stormfall':        { src: ['#view'], mode: '3d', rays: true },
-    'backrooms-godot':  { src: ['#canvas'], mode: '3d', rays: false, bloom: 0.2 },
+    'backrooms-godot':  { src: ['#canvas'], mode: '3d', rays: false, bloom: 0.07 },
     'pocket-rumble':    { src: ['#view'], mode: '2d' },
     'odd-one-out':      { src: ['#view'], mode: '2d' },
     'nitro-pitch-mini': { src: ['#view'], mode: '2d' },
@@ -58,23 +58,36 @@
   float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
   vec3 lin(vec3 c){return pow(max(c,0.),vec3(2.2));}
   float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}`;
-  // god rays: find the brightest sky region from a coarse mip, then march the bright pass toward it
-  const RAYS = COMMON + `
-  uniform float maxLod;
+  // Light finder (1x1, ping-pong): the bright-weighted centre of the upper screen, eased over time so the
+  // rays' source glides with the camera instead of jumping to whatever pixel is brightest this frame.
+  const LIGHT = COMMON + `
+  uniform sampler2D prevLight; uniform float maxLod, ease;
   void main(){
-    float best=0.;vec2 lp=vec2(.5,.75);
-    for(int y=0;y<5;y++)for(int x=0;x<8;x++){
-      vec2 q=(vec2(x,y)+.5)/vec2(8.,5.);q.y=.35+q.y*.65;
-      float l=lum(textureLod(scene,q,maxLod-3.).rgb)*(.6+.4*q.y);
-      if(l>best){best=l;lp=q;}
+    vec2 sum=vec2(0.);float sw=0.,peak=0.;
+    for(int y=0;y<6;y++)for(int x=0;x<10;x++){
+      vec2 q=(vec2(x,y)+.5)/vec2(10.,6.);q.y=.4+q.y*.6;
+      float l=lum(textureLod(scene,q,maxLod-3.).rgb);
+      float w=smoothstep(.7,.97,l)*(.5+.5*q.y);
+      sum+=q*w;sw+=w;peak=max(peak,l);
     }
-    float on=smoothstep(.62,.88,best);
-    if(on<=0.){o=vec4(0.);return;}
+    // a real light source is a large bright area, not one bright pixel
+    float strength=smoothstep(.6,3.5,sw)*smoothstep(.82,.97,peak);
+    vec2 target=sw>0.?sum/sw:vec2(.5,.8);
+    vec4 prev=texture(prevLight,vec2(.5));
+    vec2 pos=prev.z<.02?target:mix(prev.xy,target,ease);
+    o=vec4(pos,mix(prev.z,strength,ease*.6),1.);
+  }`;
+  // god rays: march the bright pass toward the eased light position
+  const RAYS = COMMON + `
+  uniform sampler2D light;
+  void main(){
+    vec4 L=texture(light,vec2(.5));float on=L.z;vec2 lp=L.xy;
+    if(on<.01){o=vec4(0.);return;}
     vec2 d=(lp-uv)/32.;vec2 p=uv;float dith=ign(gl_FragCoord.xy);p+=d*dith;
     vec3 acc=vec3(0.);float w=1.;
-    for(int i=0;i<32;i++){vec3 c=lin(textureLod(scene,p,1.).rgb);acc+=max(c-.45,0.)*w;w*=.96;p+=d;}
-    float fall=1.-smoothstep(.0,.85,length((uv-lp)*vec2(res.x/res.y,1.)));
-    o=vec4(acc/32.*on*fall,1.);
+    for(int i=0;i<32;i++){vec3 c=lin(textureLod(scene,p,2.).rgb);acc+=max(c-.6,0.)*w;w*=.95;p+=d;}
+    float fall=1.-smoothstep(.0,.7,length((uv-lp)*vec2(res.x/res.y,1.)));
+    o=vec4(acc/32.*on*fall*fall,1.);
   }`;
   const FINAL = COMMON + `
   uniform sampler2D rays; uniform float bloomK,raysK,vign,sat,con,sharp,useFxaa,twoD,grade;
@@ -99,7 +112,7 @@
     vec3 bloom=vec3(0.);
     for(int i=2;i<=6;i++){float lod=float(i);vec2 px=exp2(lod)*inv;
       vec3 b=lin(textureLod(scene,uv+px*vec2(.5,.5),lod).rgb)+lin(textureLod(scene,uv+px*vec2(-.5,.5),lod).rgb)+lin(textureLod(scene,uv+px*vec2(.5,-.5),lod).rgb)+lin(textureLod(scene,uv+px*vec2(-.5,-.5),lod).rgb);
-      bloom+=max(b*.25-vec3(twoD>.5?.55:.4),0.)*(1.+lod*.15);}
+      vec3 bb=b*.25;float th=twoD>.5?.7:.62;bloom+=bb*smoothstep(th,th+.3,max(bb.r,max(bb.g,bb.b)))*(1.+lod*.1);}
     L+=bloom*bloomK/5.;
     L+=texture(rays,uv).rgb*raysK;
     // soft filmic shoulder: keeps the game's own exposure, rolls highlights off instead of clipping
@@ -129,13 +142,25 @@
       for (let i = 0; i < n; i++) { const nm = gl.getActiveUniform(p, i).name; u[nm] = gl.getUniformLocation(p, nm); }
       return { p, u };
     };
-    let pc, pr, pf;
-    try { pc = prog(COPY); pr = prog(RAYS); pf = prog(FINAL); } catch (e) { console.warn('Lumenfall FX disabled:', e); return null; }
+    let pc, pr, pf, pl;
+    try { pc = prog(COPY); pr = prog(RAYS); pf = prog(FINAL); pl = prog(LIGHT); } catch (e) { console.warn('Lumenfall FX disabled:', e); return null; }
     const vao = gl.createVertexArray();
     const mkTex = () => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); return t; };
     const srcTex = mkTex(), sceneTex = mkTex(), raysTex = mkTex();
     gl.bindTexture(gl.TEXTURE_2D, sceneTex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     const sceneFb = gl.createFramebuffer(), raysFb = gl.createFramebuffer();
+    // two 1x1 float targets for the eased light (half-float keeps the slow easing from stalling)
+    const floatOK = !!gl.getExtension('EXT_color_buffer_float');
+    const lightTex = [mkTex(), mkTex()], lightFb = [gl.createFramebuffer(), gl.createFramebuffer()];
+    lightTex.forEach((t, i) => {
+      gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      if (floatOK) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 1, 1, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, lightFb[i]); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    let li = 0, lastT = performance.now();
     let W = 0, H = 0, levels = 1;
     const resize = (w, h) => {
       W = w; H = h; cv.width = w; cv.height = h; levels = Math.floor(Math.log2(Math.max(w, h))) + 1;
@@ -146,8 +171,8 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     };
     const look = P.mode === '2d'
-      ? { bloomK: P.bloom ?? 0.9, raysK: 0, vign: 0.45, sat: 1.12, con: 1.06, sharp: 0.22, fxaa: 0, twoD: 1, grade: 0.55 }
-      : { bloomK: (P.bloom ?? 0.32) * 5, raysK: 2.0, vign: 0.8, sat: 1.16, con: 1.09, sharp: 0.34, fxaa: 1, twoD: 0, grade: 1 };
+      ? { bloomK: P.bloom ?? 0.35, raysK: 0, vign: 0.45, sat: 1.12, con: 1.06, sharp: 0.22, fxaa: 0, twoD: 1, grade: 0.55 }
+      : { bloomK: (P.bloom ?? 0.09) * 5, raysK: 0.9, vign: 0.7, sat: 1.15, con: 1.08, sharp: 0.3, fxaa: 1, twoD: 0, grade: 1 };
     let sources = [], anchor = null, active = false, rect = '';
     const findSources = () => {
       sources = (P.src || []).map((s) => document.querySelector(s)).filter(Boolean);
@@ -183,17 +208,26 @@
       gl.disable(gl.BLEND);
       gl.bindTexture(gl.TEXTURE_2D, sceneTex); gl.generateMipmap(gl.TEXTURE_2D);
       // god rays
-      if (P.rays && look.raysK) {
+      const now = performance.now(), dts = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+      if (P.rays && look.raysK && floatOK) {
+        // ease the light source toward this frame's estimate
+        gl.bindFramebuffer(gl.FRAMEBUFFER, lightFb[1 - li]); gl.viewport(0, 0, 1, 1);
+        gl.useProgram(pl.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneTex); gl.uniform1i(pl.u.scene, 0);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lightTex[li]); gl.uniform1i(pl.u.prevLight, 1);
+        gl.uniform2f(pl.u.res, W, H); gl.uniform1f(pl.u.maxLod, levels - 1); gl.uniform1f(pl.u.ease, 1 - Math.exp(-dts * 2.2));
+        gl.drawArrays(gl.TRIANGLES, 0, 3); li = 1 - li;
         gl.bindFramebuffer(gl.FRAMEBUFFER, raysFb); gl.viewport(0, 0, Math.max(1, W >> 1), Math.max(1, H >> 1));
-        gl.useProgram(pr.p); gl.uniform1i(pr.u.scene, 0); gl.uniform2f(pr.u.res, W, H); gl.uniform1f(pr.u.maxLod, levels - 1);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.useProgram(pr.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneTex); gl.uniform1i(pr.u.scene, 0);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lightTex[li]); gl.uniform1i(pr.u.light, 1);
+        gl.uniform2f(pr.u.res, W, H);
+        gl.drawArrays(gl.TRIANGLES, 0, 3); gl.activeTexture(gl.TEXTURE0);
       } else { gl.bindFramebuffer(gl.FRAMEBUFFER, raysFb); gl.clear(gl.COLOR_BUFFER_BIT); }
       // final
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(pf.p);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneTex); gl.uniform1i(pf.u.scene, 0);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, raysTex); gl.uniform1i(pf.u.rays, 1);
-      gl.uniform2f(pf.u.res, W, H); gl.uniform1f(pf.u.bloomK, look.bloomK); gl.uniform1f(pf.u.raysK, P.rays ? look.raysK : 0);
+      gl.uniform2f(pf.u.res, W, H); gl.uniform1f(pf.u.bloomK, look.bloomK); gl.uniform1f(pf.u.raysK, P.rays && floatOK ? look.raysK : 0);
       gl.uniform1f(pf.u.vign, look.vign); gl.uniform1f(pf.u.sat, look.sat); gl.uniform1f(pf.u.con, look.con);
       gl.uniform1f(pf.u.sharp, look.sharp); gl.uniform1f(pf.u.useFxaa, look.fxaa); gl.uniform1f(pf.u.twoD, look.twoD); gl.uniform1f(pf.u.grade, look.grade);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
