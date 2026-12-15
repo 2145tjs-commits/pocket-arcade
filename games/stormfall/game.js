@@ -54,7 +54,7 @@ const fwdX = (y) => -Math.sin(y), fwdZ = (y) => -Math.cos(y);
 const yawTo = (dx, dz) => Math.atan2(-dx, -dz);
 
 /* ================= game data ================= */
-const G = 4, ISLAND = 246, WORLD = 272, GRAV = 24, MAP_SEED = 77031;
+const G = 4, ISLAND = 320, WORLD = 350, GRAV = 24, MAP_SEED = 77031;
 const MATS = { wood: { hp: 150, build: 1.0, name: 'Wood', color: '#c08a52' }, brick: { hp: 340, build: 2.2, name: 'Brick', color: '#b9573f' }, metal: { hp: 560, build: 3.4, name: 'Metal', color: '#9aa6b2' } };
 const MAT_KEYS = ['wood', 'brick', 'metal'];
 const RAR = [
@@ -97,7 +97,7 @@ const OUTFITS = [
 const BOT_NAMES = ['PixelPanda', 'TacoTornado', 'BuildBuddy', 'NoodleNinja', 'CaptainCrate', 'SoggyWaffle', 'ZapZebra', 'RampRacer', 'MossyMango', 'CloudKicker', 'LlamaDrama', 'TurboTurnip', 'QuietQuokka', 'BlockBandit', 'SunnySide', 'FrostyFox', 'GlitchGoose', 'PebblePirate', 'MegaMuffin', 'WobbleBot', 'LuckyLemon', 'SneakySloth', 'BoltBadger', 'CrispyKoala', 'DizzyDingo', 'HoverHippo', 'JellyJet', 'KettleKing', 'MapleMoose', 'NovaNugget', 'OrbitOtter', 'PlankPilot', 'RustyRaven', 'SalsaShark', 'TinyTitan', 'UmbraUnicorn', 'VelvetViper', 'WaffleWizard', 'YonderYak', 'ZestyZorro', 'AcornAce', 'BreezyBee', 'ComboCrab', 'DuneDuck', 'EchoEel', 'FizzFalcon', 'GummyGator', 'HazelHawk', 'IcyIbis'];
 const POI_NAMES = ['Rustbolt Yard', 'Pinecrest', 'Copper Market', 'Old Mill', 'Harbor Point', 'Cedar Ridge', 'Granite Quarry', 'Sunflower Farm'];
 const PHASES = [
-  { wait: 75, shrink: 45, r: 170, dps: 1 }, { wait: 50, shrink: 40, r: 110, dps: 2 }, { wait: 40, shrink: 35, r: 65, dps: 4 },
+  { wait: 80, shrink: 50, r: 210, dps: 1 }, { wait: 55, shrink: 42, r: 125, dps: 2 }, { wait: 40, shrink: 35, r: 65, dps: 4 },
   { wait: 35, shrink: 30, r: 36, dps: 6 }, { wait: 30, shrink: 25, r: 16, dps: 8 }, { wait: 25, shrink: 25, r: 5, dps: 10 }, { wait: 20, shrink: 20, r: 0, dps: 14 },
 ];
 
@@ -259,16 +259,55 @@ const PMAT = {
 const PGEO = { wall: new THREE.BoxGeometry(G, G, 0.26), floor: new THREE.BoxGeometry(G, 0.26, G), ramp: new THREE.BoxGeometry(G * Math.SQRT2, 0.26, G) };
 
 /* ================= building pieces ================= */
-const CAP = 2400, ZERO = new THREE.Matrix4().makeScale(0, 0, 0), WHITE = new THREE.Color(1, 1, 1);
-const pools = {};
-for (const type of ['wall', 'floor', 'ramp']) for (const m of MAT_KEYS) {
-  const mesh = new THREE.InstancedMesh(PGEO[type], PMAT[m], CAP); mesh.frustumCulled = false;
-  for (let i = 0; i < CAP; i++) { mesh.setMatrixAt(i, ZERO); mesh.setColorAt(i, WHITE); }
-  mesh.castShadow = mesh.receiveShadow = true;
-  scene.add(mesh);
-  const free = []; for (let i = CAP - 1; i >= 0; i--) free.push(i);
-  pools[type + m] = { mesh, free };
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), WHITE = new THREE.Color(1, 1, 1);
+// walls with openings cut in them (windows, doors, shop fronts) get their own instanced meshes, so a whole city of them draws cheaply
+const WALL_CUTS = [16, 18, 56, 58]; // 16 window, 18 door, 56 window strip, 58 shop front with a door
+function cutWallGeo(mask) {
+  const t = G / 3, geos = [];
+  for (let row = 0; row < 3; row++) {
+    let c0 = -1;
+    for (let col = 0; col <= 3; col++) {
+      const solid = col < 3 && !(mask & (1 << (row * 3 + col)));
+      if (solid && c0 < 0) c0 = col;
+      if (!solid && c0 >= 0) {
+        const g = new THREE.BoxGeometry((col - c0) * t, t, 0.26); g.translate((c0 + col) * t / 2 - G / 2, row * t + t / 2 - G / 2, 0);
+        const uv = g.attributes.uv, pos = g.attributes.position;
+        for (let v = 0; v < uv.count; v++) uv.setXY(v, (pos.getX(v) + G / 2) / G, (pos.getY(v) + G / 2) / G);
+        geos.push(g); c0 = -1;
+      }
+    }
+  }
+  const m = mergeGeometries(geos); geos.forEach((g) => g.dispose()); return m;
 }
+function glassGeo(mask) { // panes in the window openings (not in doorways)
+  const t = G / 3, geos = [];
+  for (let col = 0; col < 3; col++) if ((mask & (1 << (3 + col))) && !(mask & (1 << col))) geos.push(new THREE.BoxGeometry(t, t, 0.05).translate((col + 0.5) * t - G / 2, 1.5 * t - G / 2, 0));
+  if (!geos.length) return null;
+  const m = mergeGeometries(geos); geos.forEach((g) => g.dispose()); return m;
+}
+const glassMat = new THREE.MeshStandardMaterial({ color: 0x9cc3da, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.42, depthWrite: false, emissive: 0x2a4152, emissiveIntensity: 0.35 });
+const pools = {}, poolNeed = {};
+function makePool(key, geo, mat, cap) {
+  const mesh = new THREE.InstancedMesh(geo, mat, cap); mesh.frustumCulled = false; mesh.count = 0;
+  for (let i = 0; i < cap; i++) { mesh.setMatrixAt(i, ZERO); mesh.setColorAt(i, WHITE); }
+  mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
+  const free = []; for (let i = cap - 1; i >= 0; i--) free.push(i);
+  pools[key] = { mesh, free, cap, hi: 0, glass: null };
+}
+function addGlass(pool, geo) { // the glass shares the wall's instance transforms, so it moves, grows and vanishes with it
+  if (!geo) return;
+  const g = new THREE.InstancedMesh(geo, glassMat, pool.cap); g.instanceMatrix = pool.mesh.instanceMatrix; g.frustumCulled = false; g.count = 0; g.renderOrder = 2;
+  scene.add(g); pool.glass = g;
+}
+function makePools() { // sized for the town pieces plus plenty of room for what players build
+  for (const type of ['wall', 'floor', 'ramp']) for (const m of MAT_KEYS) makePool(type + m, PGEO[type], PMAT[m], (poolNeed[type + m] || 0) + 2400);
+  for (const c of WALL_CUTS) { const geo = cutWallGeo(c), gg = glassGeo(c); for (const m of MAT_KEYS) { makePool('wall' + m + '@' + c, geo, PMAT[m], (poolNeed['wall' + m + '@' + c] || 0) + 400); addGlass(pools['wall' + m + '@' + c], gg); } }
+}
+function takeSlot(p, pool) {
+  p.pool = pool; p.slot = pool.free.pop();
+  if (p.slot + 1 > pool.hi) { pool.hi = p.slot + 1; pool.mesh.count = pool.hi; if (pool.glass) pool.glass.count = pool.hi; }
+}
+function resetPools() { for (const k in pools) { const P = pools[k]; P.free.length = 0; for (let i = P.cap - 1; i >= 0; i--) P.free.push(i); P.hi = 0; P.mesh.count = 0; if (P.glass) P.glass.count = 0; } }
 const pieces = new Map(), cellIdx = new Map();
 let growing = [], hpDirty = new Set(), propDirty = new Set(), netQuiet = false;
 const cellKey = (i, j) => (i + 512) * 2048 + (j + 512);
@@ -287,18 +326,20 @@ function writePiece(p) {
   _m.compose(_v, _q, _s); p.pool.mesh.setMatrixAt(p.slot, _m); p.pool.mesh.instanceMatrix.needsUpdate = true;
 }
 function tintPiece(p) {
-  const f = clamp(p.hp / p.max, 0, 1); _c.setRGB(1, 0.5 + 0.5 * f, 0.5 + 0.5 * f);
+  const f = clamp(p.hp / p.max, 0, 1); _c.setRGB(1, 0.5 + 0.5 * f, 0.5 + 0.5 * f); if (p.tint) _c.multiply(p.tint);
   p.pool.mesh.setColorAt(p.slot, _c); p.pool.mesh.instanceColor.needsUpdate = true;
 }
 function addPiece(type, mat, i, j, k, dir, o = {}) {
   const key = pkey(type, i, j, k, dir);
   if (pieces.has(key)) return null;
-  const pool = pools[type + mat]; if (!pool.free.length) return null;
-  const p = { type, mat, i, j, k, dir, key, max: MATS[mat].hp, hp: o.hp ?? MATS[mat].hp, slot: pool.free.pop(), pool, grow: o.instant ? 1 : 0, buildLeft: o.instant ? 0 : MATS[mat].build, min: null, mx: null, _s: 0 };
+  const cut = type === 'wall' && o.edit && WALL_CUTS.includes(o.edit) && pools['wall' + mat + '@' + o.edit].free.length ? o.edit : 0;
+  const pool = pools[type + mat + (cut ? '@' + cut : '')]; if (!pool.free.length) return null;
+  const p = { type, mat, i, j, k, dir, key, max: MATS[mat].hp, hp: o.hp ?? MATS[mat].hp, slot: 0, pool: null, edit: cut, tint: o.tint ? new THREE.Color(o.tint) : null, grow: o.instant ? 1 : 0, buildLeft: o.instant ? 0 : MATS[mat].build, min: null, mx: null, _s: 0 };
   if (type === 'wall') {
     if (dir === 0) { p.min = [i * G, k * G, j * G - 0.15]; p.mx = [i * G + G, k * G + G, j * G + 0.15]; } else { p.min = [i * G - 0.15, k * G, j * G]; p.mx = [i * G + 0.15, k * G + G, j * G + G]; }
   } else if (type === 'floor') { p.min = [i * G, k * G - 0.13, j * G]; p.mx = [i * G + G, k * G + 0.13, j * G + G]; }
   else { p.min = [i * G, k * G, j * G]; p.mx = [i * G + G, k * G + G, j * G + G]; }
+  takeSlot(p, pool);
   pieces.set(key, p);
   for (const [a, b] of pieceCells(p)) { const ck = cellKey(a, b); let s = cellIdx.get(ck); if (!s) { s = new Set(); cellIdx.set(ck, s); } s.add(p); }
   writePiece(p); tintPiece(p);
@@ -336,7 +377,15 @@ function pieceBoxes(p) { // the solid boxes of a piece
 }
 function drawEditedWall(p) {
   if (p.editMesh) { scene.remove(p.editMesh); p.editMesh.geometry.dispose(); p.editMesh = null; }
-  if (!p.edit) { writePiece(p); return; }
+  const base = pools['wall' + p.mat];
+  let want = !p.edit ? base : WALL_CUTS.includes(p.edit) ? pools['wall' + p.mat + '@' + p.edit] : null;
+  if (want && want !== p.pool && !want.free.length) want = null; // that mesh is full: draw this wall on its own
+  const home = want || base; // walls drawn on their own keep a hidden slot in the plain wall mesh
+  if (home !== p.pool && home.free.length) {
+    p.pool.mesh.setMatrixAt(p.slot, ZERO); p.pool.mesh.instanceMatrix.needsUpdate = true; p.pool.free.push(p.slot);
+    takeSlot(p, home);
+  }
+  if (want && p.pool === want) { writePiece(p); tintPiece(p); return; }
   p.pool.mesh.setMatrixAt(p.slot, ZERO); p.pool.mesh.instanceMatrix.needsUpdate = true;
   const geos = [];
   for (const [mn, mx] of pieceBoxes(p)) {
@@ -348,7 +397,14 @@ function drawEditedWall(p) {
   }
   if (!geos.length) return;
   const merged = mergeGeometries(geos); geos.forEach((g) => g.dispose());
-  const m = new THREE.Mesh(merged, PMAT[p.mat]); m.castShadow = m.receiveShadow = true; scene.add(m); p.editMesh = m;
+  const m = new THREE.Mesh(merged, editMat(p)); m.castShadow = m.receiveShadow = true; scene.add(m); p.editMesh = m;
+}
+const editMats = new Map();
+function editMat(p) { // a custom-cut wall keeps its paint
+  if (!p.tint) return PMAT[p.mat];
+  const k = p.mat + p.tint.getHex(); let m = editMats.get(k);
+  if (!m) { m = PMAT[p.mat].clone(); m.color.copy(p.tint); editMats.set(k, m); }
+  return m;
 }
 function editPiece(p, mask) {
   if (!pieces.has(p.key)) return;
@@ -381,13 +437,19 @@ const rampU = (p, x, z) => { const lx = (x - p.i * G) / G, lz = (z - p.j * G) / 
 
 /* ================= the island (fixed layout) ================= */
 const mr = mulberry(MAP_SEED);
+// three cities of towers, shops and apartments, and five towns of houses with gardens; the streets follow the build grid
+const BIG_POIS = ['Copper Market', 'Harbor Point', 'Rustbolt Yard'];
 const POIS = [];
-for (const name of POI_NAMES) {
-  for (let tries = 0; tries < 300; tries++) {
-    const a = mr() * Math.PI * 2, r = 30 + mr() * 160, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (POIS.every((p) => Math.hypot(p.x - x, p.z - z) > 82)) { POIS.push({ name, x, z, r: 26 }); break; }
+for (const name of [...POI_NAMES].sort((a, b) => BIG_POIS.includes(b) - BIG_POIS.includes(a))) {
+  const big = BIG_POIS.includes(name);
+  let R = big ? 64 : 46, ext = big ? 72 : 63;
+  for (let tries = 0; tries < 1200; tries++) {
+    if (tries && tries % 400 === 0) { R *= 0.85; ext *= 0.85; }
+    const a = mr() * Math.PI * 2, r = Math.sqrt(mr()) * (ISLAND - ext - 36), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (POIS.every((p) => Math.hypot(p.x - x, p.z - z) > p.r + ext + 20)) { POIS.push({ name, x, z, r: ext, R, big }); break; }
   }
 }
+POIS.sort((a, b) => POI_NAMES.indexOf(a.name) - POI_NAMES.indexOf(b.name));
 const roads = [];
 for (const p of POIS) {
   const near = POIS.filter((q) => q !== p).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)).slice(0, 2);
@@ -395,43 +457,116 @@ for (const p of POIS) {
 }
 const reserved = new Set();
 const houseSpecs = [], chestSpots = [], lootSpots = [];
-for (const P of POIS) {
-  const n = 4 + Math.floor(mr() * 3);
-  for (let h = 0, tries = 0; h < n && tries < 80; tries++) {
-    const w = 2 + Math.floor(mr() * 2), d = 2 + Math.floor(mr() * 2), st = mr() < 0.55 ? 2 : 1;
-    const a = mr() * Math.PI * 2, rr = 5 + mr() * P.r;
-    const i0 = Math.floor((P.x + Math.cos(a) * rr) / G) - (w >> 1), j0 = Math.floor((P.z + Math.sin(a) * rr) / G) - (d >> 1);
-    let ok = true;
-    for (let i = i0 - 1; i <= i0 + w; i++) for (let j = j0 - 1; j <= j0 + d; j++) if (reserved.has(i + ',' + j)) ok = false;
-    if (!ok) continue;
-    for (let i = i0 - 1; i <= i0 + w; i++) for (let j = j0 - 1; j <= j0 + d; j++) reserved.add(i + ',' + j);
-    const mat = pick(['wood', 'wood', 'brick', 'brick', 'metal'], mr), door = Math.floor(mr() * 4);
-    const doorAt = door < 2 ? i0 + Math.floor(mr() * w) : j0 + Math.floor(mr() * d);
-    const list = [];
-    const wall = (dir, i, j, k, skip) => { if (!skip && !(k > 0 && mr() < 0.18)) list.push(['wall', mat, i, j, k, dir]); };
-    for (let k = 0; k < st; k++) {
-      for (let i = i0; i < i0 + w; i++) { wall(0, i, j0, k, k === 0 && door === 0 && i === doorAt); wall(0, i, j0 + d, k, k === 0 && door === 1 && i === doorAt); }
-      for (let j = j0; j < j0 + d; j++) { wall(1, i0, j, k, k === 0 && door === 2 && j === doorAt); wall(1, i0 + w, j, k, k === 0 && door === 3 && j === doorAt); }
+const blockSpecs = [], lampSpecs = [], parkTrees = [], parkedCars = [];
+const PAINT = {
+  wood: ['#ffffff', '#ffffff', '#f6e4c2', '#d6e4f2', '#f2d2c8', '#dcecd0', '#cfc8be', '#fff2b8'],
+  brick: ['#ffffff', '#ffffff', '#f4dccb', '#dcd2cb', '#eac2ae', '#c9b8b0'],
+  metal: ['#ffffff', '#dce8f4', '#ece6d8', '#cfdccf', '#e2dcef'],
+};
+const ROOFS = ['#9a3a2c', '#5b5f66', '#6e4a30', '#3d5a72', '#7c6a46', '#4a5a3a'];
+// one building: walls with windows and a door, a floor on every storey, a stairwell of ramps to the roof, and a pitched roof on houses
+// style: house | shop | apartment | office. front: 0 = -z, 1 = +z, 2 = -x, 3 = +x
+function building(i0, j0, w, d, st, mat, style, front, rng) {
+  const list = [], paint = pick(PAINT[mat], rng), holes = new Set(), stairs = new Set(); let core = null;
+  const add = (type, i, j, k, dir, edit = 0, tint = paint) => list.push([type, mat, i, j, k, dir, edit, tint]);
+  if (style !== 'house' && st >= 2 && (d >= 3 || w >= 3)) {
+    // a switchback stairwell: ramps alternate between two lanes, landing on a floor each storey, up to the roof
+    if (d >= 3) {
+      const a = front === 2 ? i0 + w - 2 : i0; core = { axis: 'z', a, b: j0 };
+      for (let m = 0; m < st; m++) { const ii = a + (m & 1), jj = j0 + 1; add('ramp', ii, jj, m, m & 1 ? 3 : 1); holes.add(m + 1 + ',' + ii + ',' + jj); }
+      for (let i = a; i < a + 2; i++) for (let j = j0; j < j0 + 3; j++) stairs.add(i + ',' + j);
+    } else {
+      const b = front === 0 ? j0 + d - 2 : j0; core = { axis: 'x', a: i0, b };
+      for (let m = 0; m < st; m++) { const ii = i0 + 1, jj = b + (m & 1); add('ramp', ii, jj, m, m & 1 ? 2 : 0); holes.add(m + 1 + ',' + ii + ',' + jj); }
+      for (let i = i0; i < i0 + 3; i++) for (let j = b; j < b + 2; j++) stairs.add(i + ',' + j);
     }
-    for (let k = 1; k <= st; k++) for (let i = i0; i < i0 + w; i++) for (let j = j0; j < j0 + d; j++) {
-      if (k === 1 && st === 2 && i === i0 && j === j0) continue;
-      list.push(['floor', mat, i, j, k, 0]);
+  } else if (st >= 2) { add('ramp', i0, j0, 0, 0); holes.add('1,' + i0 + ',' + j0); stairs.add(i0 + ',' + j0); stairs.add(i0 + 1 + ',' + j0); }
+  const back = front ^ 1, backDoor = rng() < 0.5;
+  for (let k = 0; k < st; k++) for (let side = 0; side < 4; side++) {
+    const n = side < 2 ? w : d, mid = n >> 1;
+    for (let s = 0; s < n; s++) {
+      const r = rng(), face = side === front;
+      let cut = 0;
+      if (style === 'house') cut = r < (k ? 0.6 : 0.55) ? 16 : 0;
+      else if (style === 'shop') cut = k === 0 ? (face ? 56 : r < 0.4 ? 16 : 0) : r < 0.7 ? 16 : 0;
+      else if (style === 'apartment') cut = k === 0 ? (r < 0.5 ? 16 : 0) : r < 0.8 ? 16 : r < 0.9 ? 56 : 0;
+      else if (mat === 'metal') cut = k === 0 ? (face || r < 0.5 ? 56 : 0) : r < 0.9 ? 56 : 0;
+      else cut = k === 0 ? (face ? 56 : r < 0.6 ? 16 : 0) : r < 0.88 ? 16 : 0;
+      if (k === 0 && s === mid && (face || (side === back && backDoor))) cut = face && style === 'shop' ? 58 : 18;
+      if (side === 0) add('wall', i0 + s, j0, k, 0, cut);
+      else if (side === 1) add('wall', i0 + s, j0 + d, k, 0, cut);
+      else if (side === 2) add('wall', i0, j0 + s, k, 1, cut);
+      else add('wall', i0 + w, j0 + s, k, 1, cut);
     }
-    if (st === 2) list.push(['ramp', mat, i0, j0, 0, 0]);
-    houseSpecs.push({ i0, j0, w, d, st, mat, list });
-    const cell = () => { let i, j; do { i = i0 + Math.floor(mr() * w); j = j0 + Math.floor(mr() * d); } while (st === 2 && i === i0 && j === j0 && w * d > 1); return [i * G + G / 2, j * G + G / 2]; };
-    let [cx, cz] = cell(); chestSpots.push({ x: cx, y: 0, z: cz, p: 0.75 });
-    if (st === 2) { [cx, cz] = cell(); chestSpots.push({ x: cx, y: G + 0.13, z: cz, p: 0.65 }); }
-    [cx, cz] = cell(); lootSpots.push({ x: cx + 0.6, y: 0, z: cz - 0.6 });
-    if (st === 2) { [cx, cz] = cell(); lootSpots.push({ x: cx, y: G + 0.13, z: cz }); }
-    h++;
   }
+  for (let k = 1; k <= st; k++) for (let i = i0; i < i0 + w; i++) for (let j = j0; j < j0 + d; j++) if (!holes.has(k + ',' + i + ',' + j)) add('floor', i, j, k, 0);
+  if (style === 'house') { // a pitched roof of ramps; three-wide houses get a flat ridge
+    const roof = pick(ROOFS, rng), alongZ = w <= d, span = alongZ ? w : d, len = alongZ ? d : w;
+    if (span <= 3) for (let a = 0; a < len; a++) {
+      if (alongZ) { add('ramp', i0, j0 + a, st, 0, 0, roof); add('ramp', i0 + span - 1, j0 + a, st, 2, 0, roof); if (span === 3) add('floor', i0 + 1, j0 + a, st + 1, 0, 0, roof); }
+      else { add('ramp', i0 + a, j0, st, 1, 0, roof); add('ramp', i0 + a, j0 + span - 1, st, 3, 0, roof); if (span === 3) add('floor', i0 + a, j0 + 1, st + 1, 0, 0, roof); }
+    }
+  }
+  for (let i = i0; i < i0 + w; i++) for (let j = j0; j < j0 + d; j++) reserved.add(i + ',' + j);
+  // chests and floor loot on every storey (and on flat roofs you can climb to), never on the stairs
+  const free = []; for (let i = i0; i < i0 + w; i++) for (let j = j0; j < j0 + d; j++) if (!stairs.has(i + ',' + j)) free.push([i, j]);
+  const roofOpen = style !== 'house' && st >= 2;
+  if (free.length) for (let k = 0; k <= st; k++) {
+    if (k === st && !roofOpen) break;
+    const y = k ? k * G + 0.13 : 0, cell = () => { const [i, j] = free[Math.floor(rng() * free.length)]; return [i * G + G / 2, j * G + G / 2]; };
+    let [cx, cz] = cell(); chestSpots.push({ x: cx, y, z: cz, p: k === 0 ? 0.7 : k === st ? 0.45 : 0.55 });
+    if (rng() < 0.8) { [cx, cz] = cell(); lootSpots.push({ x: cx + 0.6, y, z: cz - 0.6 }); }
+  }
+  houseSpecs.push({ i0, j0, w, d, st, mat, style, list, paint, core, front });
 }
+for (const P of POIS) {
+  const rng = mulberry(MAP_SEED * 31 + Math.round(P.x * 7 + P.z * 13));
+  const pitch = P.big ? 8 : 7, blk = pitch - 2, ci = Math.round(P.x / G), cj = Math.round(P.z / G), n = Math.ceil(P.R / (pitch * G)) + 1;
+  let ext = 0;
+  for (let bx = -n; bx < n; bx++) for (let bz = -n; bz < n; bz++) {
+    const b0i = ci + 1 + bx * pitch, b0j = cj + 1 + bz * pitch;
+    const mx = (b0i + blk / 2) * G, mz = (b0j + blk / 2) * G, dist = Math.hypot(mx - P.x, mz - P.z);
+    if (dist > P.R) continue;
+    const q = dist / P.R, park = q > 0.3 && rng() < (P.big ? 0.09 : 0.13);
+    const B = { x0: (b0i - 1) * G, z0: (b0j - 1) * G, S: pitch * G, bx0: b0i * G, bz0: b0j * G, bs: blk * G, big: P.big, yard: !P.big || park, park };
+    blockSpecs.push(B);
+    for (const [cx, cz] of [[B.x0, B.z0], [B.x0 + B.S, B.z0], [B.x0, B.z0 + B.S], [B.x0 + B.S, B.z0 + B.S]]) ext = Math.max(ext, Math.hypot(cx - P.x, cz - P.z));
+    // street lamps on the sidewalk corners, and on the middle of each side in the cities
+    const e0 = B.bx0 - 0.75, e1 = B.bx0 + B.bs + 0.75, f0 = B.bz0 - 0.75, f1 = B.bz0 + B.bs + 0.75;
+    lampSpecs.push({ x: e0, z: f0, a: Math.PI * 0.75 }, { x: e1, z: f1, a: -Math.PI * 0.25 });
+    if (P.big) lampSpecs.push({ x: (e0 + e1) / 2, z: f0, a: Math.PI / 2 }, { x: (e0 + e1) / 2, z: f1, a: -Math.PI / 2 }, { x: e0, z: (f0 + f1) / 2, a: Math.PI }, { x: e1, z: (f0 + f1) / 2, a: 0 });
+    // a parked car by the kerb now and then
+    if (rng() < (P.big ? 0.4 : 0.3)) { const side = Math.floor(rng() * 4), t = 0.25 + rng() * 0.5, lane = 2.4;
+      parkedCars.push(side === 0 ? { x: B.bx0 + B.bs * t, z: B.bz0 - lane, a: 0 } : side === 1 ? { x: B.bx0 + B.bs * t, z: B.bz0 + B.bs + lane, a: Math.PI } : side === 2 ? { x: B.bx0 - lane, z: B.bz0 + B.bs * t, a: Math.PI / 2 } : { x: B.bx0 + B.bs + lane, z: B.bz0 + B.bs * t, a: -Math.PI / 2 }); }
+    if (park) {
+      for (let k = 0; k < 5; k++) parkTrees.push({ x: B.bx0 + 3 + rng() * (B.bs - 6), z: B.bz0 + 3 + rng() * (B.bs - 6), s: 0.8 + rng() * 0.4, hue: rng() });
+      chestSpots.push({ x: B.bx0 + B.bs / 2, y: 0, z: B.bz0 + B.bs / 2, p: 0.8 });
+      continue;
+    }
+    const front = (i0, j0, w, d) => { const g = [j0 - b0j, b0j + blk - (j0 + d), i0 - b0i, b0i + blk - (i0 + w)]; let f = 0; for (let s = 1; s < 4; s++) if (g[s] < g[f] || (g[s] === g[f] && rng() < 0.5)) f = s; return f; };
+    const place = (w, d, st, mat, style, i0 = b0i + Math.floor(rng() * (blk - w + 1)), j0 = b0j + Math.floor(rng() * (blk - d + 1))) => building(i0, j0, w, d, st, mat, style, front(i0, j0, w, d), rng);
+    if (P.big) {
+      if (q < 0.5) place(4 + (rng() < 0.5), 4 + (rng() < 0.5), 4 + Math.floor(rng() * 3), rng() < 0.55 ? 'metal' : 'brick', 'office');
+      else if (rng() < 0.5) { // two shops side by side with an alley between
+        const a = 2 + (rng() < 0.5), d1 = 4 + Math.floor(rng() * 3), d2 = 4 + Math.floor(rng() * 3), m = () => pick(['brick', 'brick', 'wood', 'metal'], rng);
+        place(a, d1, 2 + Math.floor(rng() * 2), m(), 'shop', b0i, rng() < 0.5 ? b0j : b0j + blk - d1);
+        place(blk - a - 1, d2, 2 + Math.floor(rng() * 2), m(), 'shop', b0i + a + 1, rng() < 0.5 ? b0j : b0j + blk - d2);
+      } else { const w = 4 + Math.floor(rng() * 3), d = 3 + (rng() < 0.5); place(w, d, 2 + Math.floor(rng() * 3), pick(['brick', 'brick', 'wood'], rng), 'apartment'); }
+    } else {
+      const m = () => pick(['wood', 'wood', 'wood', 'brick', 'brick', 'metal'], rng);
+      if (rng() < 0.45) { const d1 = 2 + (rng() < 0.5), d2 = 2 + (rng() < 0.5); place(2, d1, 1 + (rng() < 0.5), m(), 'house', b0i, rng() < 0.5 ? b0j : b0j + blk - d1); place(2, d2, 1 + (rng() < 0.5), m(), 'house', b0i + 3, rng() < 0.5 ? b0j : b0j + blk - d2); }
+      else { const w = 2 + (rng() < 0.5), d = 2 + Math.floor(rng() * 2); place(w, d, 1 + (rng() < 0.6), m(), 'house', rng() < 0.5 ? b0i : b0i + blk - w, rng() < 0.5 ? b0j : b0j + blk - d); }
+    }
+  }
+  P.r = Math.max(26, ext);
+}
+for (const h of houseSpecs) for (const [type, mat, , , , , edit] of h.list) { const k = type + mat + (edit ? '@' + edit : ''); poolNeed[k] = (poolNeed[k] || 0) + 1; }
+makePools();
 /* ---------- hills: a height map, flattened around towns and the beach ---------- */
 const hr = mulberry(MAP_SEED + 7);
 const HILLS = [];
 for (let k = 0; k < 16; k++) {
-  const a = hr() * Math.PI * 2, r = 40 + hr() * 170;
+  const a = hr() * Math.PI * 2, r = 40 + hr() * 230;
   HILLS.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, r: 22 + hr() * 38, h: 4 + hr() * 11 });
 }
 { const a = hr() * Math.PI * 2; HILLS.push({ x: Math.cos(a) * 120, z: Math.sin(a) * 120, r: 60, h: 24 }); } // one big mountain
@@ -442,10 +577,10 @@ function rawHeight(x, z) {
   let h = 1.3 * Math.sin(x * 0.031 + 1.3) * Math.sin(z * 0.027 + 0.4) + 0.7 * Math.sin(x * 0.07 + z * 0.05) + 1.1;
   for (const H of HILLS) { const dx = x - H.x, dz = z - H.z, q = (dx * dx + dz * dz) / (H.r * H.r); if (q < 5) h += H.h * Math.exp(-q * 1.6); }
   let f = smooth01((ISLAND - 8 - d) / 34);
-  for (const P of POIS) f = Math.min(f, smooth01((Math.hypot(x - P.x, z - P.z) - (P.r + 17)) / 24));
+  for (const P of POIS) f = Math.min(f, smooth01((Math.hypot(x - P.x, z - P.z) - (P.r + 6)) / 24));
   return Math.max(0, h) * f;
 }
-const HM_N = 272, HM_S = (WORLD * 2) / HM_N, HM = new Float32Array((HM_N + 1) * (HM_N + 1));
+const HM_N = 350, HM_S = (WORLD * 2) / HM_N, HM = new Float32Array((HM_N + 1) * (HM_N + 1));
 let HMAX = 0;
 for (let j = 0; j <= HM_N; j++) for (let i = 0; i <= HM_N; i++) { const h = rawHeight(-WORLD + i * HM_S, -WORLD + j * HM_S); HM[j * (HM_N + 1) + i] = h; if (h > HMAX) HMAX = h; }
 HMAX += 0.5;
@@ -470,41 +605,43 @@ function rayTerrain(O, D, tmax) {
   }
   return -1;
 }
-const treeSpecs = [], rockSpecs = [], carSpecs = [];
+const treeSpecs = [...parkTrees], rockSpecs = [], carSpecs = [];
+const CAR_COLORS = ['#d6453d', '#3d7bd6', '#e8c33a', '#e8e8e8', '#4a9a4a', '#2b2d33', '#8a8f96'];
 const clearOf = (x, z, pad) => !reserved.has(Math.floor(x / G) + ',' + Math.floor(z / G)) && POIS.every((p) => Math.hypot(p.x - x, p.z - z) > p.r + pad) && Math.hypot(x, z) < ISLAND - 14;
-const forests = []; for (let k = 0; k < 16; k++) { const a = mr() * Math.PI * 2, r = mr() * 200; forests.push([Math.cos(a) * r, Math.sin(a) * r]); }
-for (let k = 0; k < 900 && treeSpecs.length < 320; k++) {
+const forests = []; for (let k = 0; k < 20; k++) { const a = mr() * Math.PI * 2, r = mr() * 265; forests.push([Math.cos(a) * r, Math.sin(a) * r]); }
+for (let k = 0; k < 1400 && treeSpecs.length < 460; k++) {
   let x, z;
   if (k % 3) { const f = forests[k % forests.length]; x = f[0] + (mr() + mr() + mr() - 1.5) * 40; z = f[1] + (mr() + mr() + mr() - 1.5) * 40; }
   else { const a = mr() * Math.PI * 2, r = Math.sqrt(mr()) * ISLAND; x = Math.cos(a) * r; z = Math.sin(a) * r; }
   if (clearOf(x, z, 4) && treeSpecs.every((t) => Math.hypot(t.x - x, t.z - z) > 3.2)) treeSpecs.push({ x, z, s: 0.8 + mr() * 0.6, hue: mr() });
 }
-for (let k = 0; k < 400 && rockSpecs.length < 70; k++) {
+for (let k = 0; k < 560 && rockSpecs.length < 100; k++) {
   const a = mr() * Math.PI * 2, r = Math.sqrt(mr()) * (ISLAND - 10), x = Math.cos(a) * r, z = Math.sin(a) * r;
   if (clearOf(x, z, 2) && treeSpecs.every((t) => Math.hypot(t.x - x, t.z - z) > 4)) rockSpecs.push({ x, z, s: 0.8 + mr() * 1.1, rot: mr() * 6 });
 }
-for (const P of POIS) for (let k = 0; k < 3; k++) {
+for (const c of parkedCars) carSpecs.push({ ...c, color: pick(CAR_COLORS, mr) });
+for (const P of POIS) for (let k = 0; k < 2; k++) {
   for (let t = 0; t < 30; t++) {
     const a = mr() * Math.PI * 2, r = P.r + 4 + mr() * 10, x = P.x + Math.cos(a) * r, z = P.z + Math.sin(a) * r;
-    if (clearOf(x, z, -P.r - 2) && carSpecs.every((c) => Math.hypot(c.x - x, c.z - z) > 8)) { carSpecs.push({ x, z, a: mr() * 6, color: pick(['#d6453d', '#3d7bd6', '#e8c33a', '#e8e8e8', '#4a9a4a'], mr) }); break; }
+    if (clearOf(x, z, -P.r - 2) && carSpecs.every((c) => Math.hypot(c.x - x, c.z - z) > 8)) { carSpecs.push({ x, z, a: mr() * 6, color: pick(CAR_COLORS, mr) }); break; }
   }
 }
 for (let k = 0; k < 18; k++) { const t = treeSpecs[Math.floor(mr() * treeSpecs.length)]; chestSpots.push({ x: t.x + 2.2, y: terrainAt(t.x + 2.2, t.z + 0.4), z: t.z + 0.4, p: 0.8 }); }
 for (const P of POIS) for (let k = 0; k < 4; k++) { const a = mr() * 6.28, r = mr() * P.r; lootSpots.push({ x: P.x + Math.cos(a) * r, y: 0, z: P.z + Math.sin(a) * r }); }
 
 /* ---------- map art (ground texture and the minimap share it) ---------- */
-const mapCanvas = document.createElement('canvas'); mapCanvas.width = mapCanvas.height = 1024;
-const w2m = (v) => ((v + WORLD) / (2 * WORLD)) * 1024, mScale = 1024 / (2 * WORLD);
+const MP = 1536, mapCanvas = document.createElement('canvas'); mapCanvas.width = mapCanvas.height = MP;
+const w2m = (v) => ((v + WORLD) / (2 * WORLD)) * MP, mScale = MP / (2 * WORLD);
 {
   const g = mapCanvas.getContext('2d');
-  g.fillStyle = '#2a9fd6'; g.fillRect(0, 0, 1024, 1024);
-  g.fillStyle = '#e9d39a'; g.beginPath(); g.arc(512, 512, (ISLAND + 4) * mScale, 0, 7); g.fill();
-  g.fillStyle = '#74b74a'; g.beginPath(); g.arc(512, 512, (ISLAND - 9) * mScale, 0, 7); g.fill();
+  g.fillStyle = '#2a9fd6'; g.fillRect(0, 0, MP, MP);
+  g.fillStyle = '#e9d39a'; g.beginPath(); g.arc(MP / 2, MP / 2, (ISLAND + 4) * mScale, 0, 7); g.fill();
+  g.fillStyle = '#74b74a'; g.beginPath(); g.arc(MP / 2, MP / 2, (ISLAND - 9) * mScale, 0, 7); g.fill();
   const nr = mulberry(5);
-  for (let k = 0; k < 2600; k++) {
+  for (let k = 0; k < 5200; k++) {
     const a = nr() * 6.283, r = Math.sqrt(nr()) * (ISLAND - 12) * mScale;
     g.fillStyle = `hsla(${90 + nr() * 30},${40 + nr() * 20}%,${36 + nr() * 14}%,.35)`;
-    g.beginPath(); g.arc(512 + Math.cos(a) * r, 512 + Math.sin(a) * r, 2 + nr() * 7, 0, 7); g.fill();
+    g.beginPath(); g.arc(MP / 2 + Math.cos(a) * r, MP / 2 + Math.sin(a) * r, (2 + nr() * 7) * MP / 1024, 0, 7); g.fill();
   }
   for (let j = 1; j < HM_N; j += 1) for (let i = 1; i < HM_N; i += 1) {
     const W = HM_N + 1, h = HM[j * W + i]; if (h < 0.6) continue;
@@ -515,7 +652,9 @@ const w2m = (v) => ((v + WORLD) / (2 * WORLD)) * 1024, mScale = 1024 / (2 * WORL
   }
   g.lineCap = 'round';
   for (const [a, b] of roads) { for (const [w, c] of [[9, '#a3875a'], [6, '#c9ad78']]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(w2m(a.x), w2m(a.z)); g.lineTo(w2m(b.x), w2m(b.z)); g.stroke(); } }
-  for (const P of POIS) { g.fillStyle = '#bfae86'; g.beginPath(); g.arc(w2m(P.x), w2m(P.z), (P.r + 6) * mScale, 0, 7); g.fill(); }
+  const rect = (x, z, w, d, c) => { g.fillStyle = c; g.fillRect(w2m(x), w2m(z), w * mScale, d * mScale); };
+  for (const B of blockSpecs) rect(B.x0 - 0.3, B.z0 - 0.3, B.S + 0.6, B.S + 0.6, '#5d6064');
+  for (const B of blockSpecs) { rect(B.bx0 - 1.25, B.bz0 - 1.25, B.bs + 2.5, B.bs + 2.5, '#bdb9b1'); if (B.yard) rect(B.bx0 + 0.75, B.bz0 + 0.75, B.bs - 1.5, B.bs - 1.5, B.park ? '#5fa83e' : '#6fae48'); }
   for (const h of houseSpecs) { g.fillStyle = '#8f8d87'; g.fillRect(w2m(h.i0 * G) - 1, w2m(h.j0 * G) - 1, h.w * G * mScale + 2, h.d * G * mScale + 2); g.fillStyle = h.mat === 'wood' ? '#9c6b3e' : h.mat === 'brick' ? '#9b4a37' : '#7d8894'; g.fillRect(w2m(h.i0 * G), w2m(h.j0 * G), h.w * G * mScale, h.d * G * mScale); }
   for (const t of treeSpecs) { g.fillStyle = 'rgba(30,80,30,.55)'; g.beginPath(); g.arc(w2m(t.x), w2m(t.z), 2.4 * t.s * mScale, 0, 7); g.fill(); }
   for (const r of rockSpecs) { g.fillStyle = 'rgba(120,120,120,.8)'; g.beginPath(); g.arc(w2m(r.x), w2m(r.z), 1.6 * r.s * mScale, 0, 7); g.fill(); }
@@ -557,6 +696,58 @@ const groundTex = new THREE.CanvasTexture(mapCanvas); groundTex.colorSpace = THR
   }
 }
 
+/* ---------- city streets: asphalt with lane lines and zebra crossings, concrete sidewalks with kerbs ---------- */
+{
+  const HALF = G - 1.25; // roadway inside each block's square of street, measured from its edge
+  const roadTex = (S, lines) => {
+    const t = canvasTex(1024, (g, P) => {
+      const k = P / S;
+      g.fillStyle = '#505257'; g.fillRect(0, 0, P, P);
+      for (let n = 0; n < 16; n++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '25,25,30' : '120,120,124'},${0.05 + Math.random() * 0.07})`; g.beginPath(); g.ellipse(Math.random() * P, Math.random() * P, 30 + Math.random() * 90, 14 + Math.random() * 40, Math.random() * 3, 0, 7); g.fill(); }
+      for (let n = 0; n < 16000; n++) { const v = 55 + Math.random() * 55; g.fillStyle = `rgba(${v},${v},${v + 5},.55)`; g.fillRect(Math.random() * P, Math.random() * P, 1 + Math.random() * 2, 1 + Math.random() * 2); }
+      for (let e = 0; e < 4; e++) {
+        g.save(); g.translate(P / 2, P / 2); g.rotate(e * Math.PI / 2); g.translate(-P / 2, -P / 2);
+        const gut = g.createLinearGradient(0, (HALF - 0.5) * k, 0, HALF * k); gut.addColorStop(0, 'rgba(20,20,24,0)'); gut.addColorStop(1, 'rgba(20,20,24,.35)');
+        g.fillStyle = gut; g.fillRect(0, (HALF - 0.5) * k, P, 0.5 * k);
+        if (lines) {
+          g.fillStyle = '#e6cf72'; for (let x = HALF + 3.5; x < S - HALF - 4.5; x += 4) g.fillRect(x * k, 0, 2 * k, 0.08 * k);
+          g.fillStyle = '#e8e8e4'; for (const x0 of [HALF + 0.5, S - HALF - 0.5 - 2.6]) for (let y = 0.3; y < HALF - 0.3; y += 0.9) g.fillRect(x0 * k, y * k, 2.6 * k, 0.45 * k);
+          g.fillRect((HALF + 0.3) * k, 0, 0.12 * k, (HALF - 0.1) * k); g.fillRect((S - HALF - 0.42) * k, 0, 0.12 * k, (HALF - 0.1) * k);
+        }
+        g.restore();
+      }
+    });
+    t.anisotropy = 8; return t;
+  };
+  const paveTex = canvasTex(256, (g, P) => {
+    g.fillStyle = '#bdb8ae'; g.fillRect(0, 0, P, P);
+    for (let n = 0; n < 5000; n++) { const v = 150 + Math.random() * 60; g.fillStyle = `rgba(${v},${v - 3},${v - 9},.5)`; g.fillRect(Math.random() * P, Math.random() * P, 1 + Math.random() * 2, 1 + Math.random() * 2); }
+    g.fillStyle = 'rgba(70,66,60,.55)'; g.fillRect(0, 0, P, 2); g.fillRect(0, 0, 2, P); g.fillRect(0, P / 2, P, 1); g.fillRect(P / 2, 0, 1, P);
+  });
+  paveTex.wrapS = paveTex.wrapT = THREE.RepeatWrapping;
+  const off = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 };
+  for (const big of [true, false]) {
+    const bl = blockSpecs.filter((B) => B.big === big); if (!bl.length) continue;
+    const geos = bl.map((B) => new THREE.PlaneGeometry(B.S, B.S).rotateX(-Math.PI / 2).translate(B.x0 + B.S / 2, 0.02, B.z0 + B.S / 2));
+    const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ map: roadTex(bl[0].S, big), roughness: 0.92, ...off }));
+    geos.forEach((g) => g.dispose()); m.receiveShadow = true; scene.add(m);
+  }
+  // sidewalks: whole plazas in the cities; a ring of pavement round the gardens in towns; a slab under every house
+  const slabs = [], slab = (x0, z0, x1, z1, top) => { const g = new THREE.BoxGeometry(x1 - x0, top + 0.3, z1 - z0); g.translate((x0 + x1) / 2, (top - 0.3) / 2, (z0 + z1) / 2); slabs.push(g); };
+  for (const B of blockSpecs) {
+    const a0 = B.bx0 - 1.25, a1 = B.bx0 + B.bs + 1.25, b0 = B.bz0 - 1.25, b1 = B.bz0 + B.bs + 1.25;
+    if (!B.yard) slab(a0, b0, a1, b1, 0.07);
+    else { slab(a0, b0, a1, b0 + 2, 0.07); slab(a0, b1 - 2, a1, b1, 0.07); slab(a0, b0 + 2, a0 + 2, b1 - 2, 0.07); slab(a1 - 2, b0 + 2, a1, b1 - 2, 0.07); }
+  }
+  for (const h of houseSpecs) if (h.style === 'house') slab(h.i0 * G - 0.2, h.j0 * G - 0.2, (h.i0 + h.w) * G + 0.2, (h.j0 + h.d) * G + 0.2, 0.05);
+  if (slabs.length) {
+    const geo = mergeGeometries(slabs); slabs.forEach((g) => g.dispose());
+    const p = geo.attributes.position, nm = geo.attributes.normal, uv = geo.attributes.uv;
+    for (let v = 0; v < p.count; v++) { const x = p.getX(v), y = p.getY(v), z = p.getZ(v); if (Math.abs(nm.getY(v)) > 0.5) uv.setXY(v, x / 4, z / 4); else uv.setXY(v, (Math.abs(nm.getX(v)) > 0.5 ? z : x) / 4, y / 4); }
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: paveTex, roughness: 0.95 })); m.receiveShadow = true; scene.add(m);
+  }
+}
+
 /* ---------- grass: real blades around you that sway in the wind (Pretty setting) ---------- */
 const GRASS_N = 26000, GRASS_R = 24;
 const grassGeo = new THREE.BufferGeometry();
@@ -574,13 +765,13 @@ grassMat.onBeforeCompile = (sh) => {
 const grassIM = new THREE.InstancedMesh(grassGeo, grassMat, GRASS_N); grassIM.frustumCulled = false; grassIM.receiveShadow = true; scene.add(grassIM);
 let grassAt = { x: 1e9, z: 1e9 }, mapPix = null;
 function scatterGrass(cx, cz) {
-  if (!mapPix) mapPix = mapCanvas.getContext('2d').getImageData(0, 0, 1024, 1024).data;
+  if (!mapPix) mapPix = mapCanvas.getContext('2d').getImageData(0, 0, MP, MP).data;
   grassAt = { x: cx, z: cz }; let n = 0;
   for (let tries = 0; n < GRASS_N && tries < GRASS_N * 2; tries++) {
     const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * GRASS_R, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
     if (Math.hypot(x, z) > ISLAND - 4) continue;
-    const mx = Math.floor(w2m(x)), mz = Math.floor(w2m(z)); if (mx < 0 || mz < 0 || mx > 1023 || mz > 1023) continue;
-    const o = (mz * 1024 + mx) * 4, R = mapPix[o], Gc = mapPix[o + 1], B = mapPix[o + 2];
+    const mx = Math.floor(w2m(x)), mz = Math.floor(w2m(z)); if (mx < 0 || mz < 0 || mx >= MP || mz >= MP) continue;
+    const o = (mz * MP + mx) * 4, R = mapPix[o], Gc = mapPix[o + 1], B = mapPix[o + 2];
     if (!(Gc > R + 12 && Gc > B + 12)) continue; // only where the map is grassy (no roads, sand, buildings or water)
     _m.compose(_v.set(x, terrainAt(x, z), z), _q.setFromEuler(_e.set(0, Math.random() * 6.28, (Math.random() - 0.5) * 0.3)), _s.set(1, 0.6 + Math.random() * 0.8, 1));
     grassIM.setMatrixAt(n++, _m);
@@ -636,10 +827,23 @@ carSpecs.forEach((c) => {
   const ext = 2.1;
   props.push({ kind: 'car', x: c.x, z: c.z, y: by, a: c.a, r: 2.0, mesh: g, max: 300, gives: 'metal', gain: 10, top: by + 1.85, min: [c.x - ext, by, c.z - ext], mx: [c.x + ext, by + 1.9, c.z + ext] });
 });
+// street lamps: knock them down for metal
+const lampPoleIM = new THREE.InstancedMesh((() => {
+  const parts = [new THREE.CylinderGeometry(0.07, 0.11, 5.4, 8).translate(0, 2.7, 0), new THREE.CylinderGeometry(0.2, 0.24, 0.5, 8).translate(0, 0.25, 0), new THREE.BoxGeometry(1.35, 0.09, 0.09).translate(0.62, 5.32, 0)];
+  const m = mergeGeometries(parts); parts.forEach((g) => g.dispose()); return m;
+})(), new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.45, metalness: 0.6 }), Math.max(1, lampSpecs.length));
+const lampHeadIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.6, 0.16, 0.3).translate(1.25, 5.22, 0), new THREE.MeshStandardMaterial({ color: 0x2c3036, emissive: 0xffe4b0, emissiveIntensity: 0.55, roughness: 0.4 }), Math.max(1, lampSpecs.length));
+for (const im of [lampPoleIM, lampHeadIM]) { im.frustumCulled = false; im.castShadow = true; scene.add(im); }
+lampSpecs.forEach((l, idx) => props.push({ kind: 'lamp', x: l.x, z: l.z, y: 0, a: l.a, r: 0.22, idx, max: 120, gives: 'metal', gain: 6, top: 99, min: [l.x - 0.22, 0, l.z - 0.22], mx: [l.x + 0.22, 5.5, l.z + 0.22] }));
 const propGrid = new Map(), PG = 8;
 queueMicrotask(() => { for (const pr of props) { pr.alive = true; pr.hp = pr.max; writeProp(pr); } rebuildPropGrid(); });
 function writeProp(pr) {
   if (pr.kind === 'car') { pr.mesh.visible = pr.alive; return; }
+  if (pr.kind === 'lamp') {
+    if (pr.alive) { _v.set(pr.x, pr.y, pr.z); _e.set(0, pr.a, 0); _q.setFromEuler(_e); _s.set(1, 1, 1); _m.compose(_v, _q, _s); } else _m.copy(ZERO);
+    for (const im of [lampPoleIM, lampHeadIM]) { im.setMatrixAt(pr.idx, _m); im.instanceMatrix.needsUpdate = true; }
+    return;
+  }
   if (pr.kind === 'tree') {
     if (pr.alive) { _v.set(pr.x, pr.y, pr.z); _q.identity(); _s.set(pr.s, pr.s, pr.s); _m.compose(_v, _q, _s); } else _m.copy(ZERO);
     for (const im of [trunkIM, canAIM, canBIM]) { im.setMatrixAt(pr.idx, _m); im.instanceMatrix.needsUpdate = true; }
@@ -653,7 +857,7 @@ function damageProp(pr, dmg) {
   pr.hp -= dmg; if (pr.hp > 0) propDirty.add(pr);
   if (pr.hp <= 0) {
     pr.alive = false; writeProp(pr);
-    burst(pr.x, 1.5, pr.z, pr.kind === 'tree' ? '#3f7d32' : pr.kind === 'rock' ? '#8d9095' : '#9aa6b2', 12, 5, 0.9, true);
+    burst(pr.x, 1.5, pr.z, pr.kind === 'tree' ? '#3f7d32' : pr.kind === 'rock' ? '#8d9095' : pr.kind === 'lamp' ? '#5a6068' : '#9aa6b2', 12, 5, 0.9, true);
     if (!netQuiet) emit(['xr', props.indexOf(pr)]);
   }
 }
@@ -734,13 +938,25 @@ function rayRamp(p, O, D, tmax) {
   const px = O[0] + D[0] * t, pz = O[2] + D[2] * t;
   return px >= iG - 0.01 && px <= iG + G + 0.01 && pz >= jG - 0.01 && pz <= jG + G + 0.01 ? t : -1;
 }
-const _cmn = [0, 0, 0], _cmx = [0, 0, 0];
+const _cmn = [0, 0, 0], _cmx = [0, 0, 0]; let rayStamp = 0;
 function rayCast(o, d, maxD, opts = {}) {
   let best = maxD, hit = null;
   const O = [o.x, o.y, o.z], D = [d.x, d.y, d.z];
-  for (const p of pieces.values()) {
-    if (p.type === 'ramp') { const t = rayRamp(p, O, D, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'piece', ref: p }; } continue; }
-    for (const [mn, mx] of pieceBoxes(p)) { const t = rayBox(O, D, mn, mx, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'piece', ref: p }; } }
+  { // walk the build grid along the ray, so only pieces near it are tested (cities hold thousands of pieces)
+    const rs = ++rayStamp, ax = Math.abs(D[0]), az = Math.abs(D[2]), sx = D[0] > 0 ? 1 : -1, sz = D[2] > 0 ? 1 : -1;
+    let ci = Math.floor(O[0] / G), cj = Math.floor(O[2] / G);
+    const tdx = ax > 1e-9 ? G / ax : Infinity, tdz = az > 1e-9 ? G / az : Infinity;
+    let tx = ax > 1e-9 ? (sx > 0 ? (ci + 1) * G - O[0] : O[0] - ci * G) / ax : Infinity, tz = az > 1e-9 ? (sz > 0 ? (cj + 1) * G - O[2] : O[2] - cj * G) / az : Infinity;
+    for (let n = 0; n < 1200; n++) {
+      const set = cellIdx.get(cellKey(ci, cj));
+      if (set) for (const p of set) {
+        if (p._r === rs) continue; p._r = rs;
+        if (p.type === 'ramp') { const t = rayRamp(p, O, D, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'piece', ref: p }; } continue; }
+        for (const [mn, mx] of pieceBoxes(p)) { const t = rayBox(O, D, mn, mx, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'piece', ref: p }; } }
+      }
+      const tn = Math.min(tx, tz); if (tn > best) break;
+      if (tx < tz) { ci += sx; tx += tdx; } else { cj += sz; tz += tdz; }
+    }
   }
   for (const pr of props) if (pr.alive) { const t = rayBox(O, D, pr.min, pr.mx, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'prop', ref: pr }; } }
   if (!opts.noChars) for (const c of chars) {
@@ -1058,8 +1274,8 @@ function openChest(ch, by) {
 function resetWorld(seed) {
   netQuiet = true;
   for (const p of [...pieces.values()]) removePiece(p, true);
-  growing = []; hpDirty.clear();
-  for (const h of houseSpecs) for (const [type, mat, i, j, k, dir] of h.list) addPiece(type, mat, i, j, k, dir, { instant: true });
+  growing = []; hpDirty.clear(); resetPools();
+  for (const h of houseSpecs) for (const [type, mat, i, j, k, dir, edit, tint] of h.list) addPiece(type, mat, i, j, k, dir, { instant: true, edit, tint });
   for (const pr of props) { pr.alive = true; pr.hp = pr.max; writeProp(pr); }
   rebuildPropGrid();
   for (const ch of chests) scene.remove(ch.mesh);
@@ -1339,7 +1555,7 @@ function explode(x, y, z, dmg, owner, id) {
 }
 
 /* ================= storm and ship ================= */
-const storm = { cx: 0, cz: 0, r: 330, tx: 0, tz: 0, tr: 170, fx: 0, fz: 0, fr: 330, phase: 0, mode: 'wait', t: 75, dps: 1 };
+const storm = { cx: 0, cz: 0, r: 420, tx: 0, tz: 0, tr: 210, fx: 0, fz: 0, fr: 420, phase: 0, mode: 'wait', t: 75, dps: 1 };
 function initStorm() { Object.assign(storm, { cx: 0, cz: 0, r: WORLD * 1.2, phase: 0, mode: 'wait', t: PHASES[0].wait, dps: 1 }); pickNext(); }
 function pickNext() {
   const tr = PHASES[storm.phase].r, maxOff = Math.max(0, storm.r - tr) * 0.9, a = Math.random() * Math.PI * 2, off = Math.sqrt(Math.random()) * maxOff;
@@ -1390,8 +1606,8 @@ function initShip(p) {
   ship.dx = (p.ex - p.sx) / ship.len; ship.dz = (p.ez - p.sz) / ship.len;
 }
 function randomShipPath() {
-  const th = Math.random() * Math.PI * 2, o = rand(-70, 70);
-  return { sx: Math.cos(th) * 300 - Math.sin(th) * o, sz: Math.sin(th) * 300 + Math.cos(th) * o, ex: -Math.cos(th) * 300 - Math.sin(th) * o, ez: -Math.sin(th) * 300 + Math.cos(th) * o };
+  const th = Math.random() * Math.PI * 2, o = rand(-90, 90);
+  const L = ISLAND + 60; return { sx: Math.cos(th) * L - Math.sin(th) * o, sz: Math.sin(th) * L + Math.cos(th) * o, ex: -Math.cos(th) * L - Math.sin(th) * o, ez: -Math.sin(th) * L + Math.cos(th) * o };
 }
 function updateShip(dt) {
   if (!ship.active) return;
@@ -2177,7 +2393,7 @@ function drawHUD() {
 }
 /* ---------- durability meter for whatever build or natural object you aim at ---------- */
 const meter = { ref: null, kind: null, t: 0, shown: 0, trail: 1, trailRef: null, delay: 0, lastHp: 0, shake: 0, critT: 0, smooth: 1 };
-const PROP_NAMES = { tree: 'Tree', rock: 'Rock', car: 'Car' };
+const PROP_NAMES = { tree: 'Tree', rock: 'Rock', car: 'Car', lamp: 'Street lamp' };
 function drawDurability(g, W, H) {
   const ar = aimRay(), r = rayCast(ar.o, ar.d, 60, { noChars: true });
   const dt = 1 / 60;
@@ -2194,7 +2410,7 @@ function drawDurability(g, W, H) {
     name = MATS[ref.mat].name + ' ' + { wall: 'wall', floor: 'floor', ramp: 'ramp' }[ref.type]; hp = ref.hp; max = ref.max; matCol = MATS[ref.mat].color;
     sub = ref.buildLeft > 0 && hp < max ? 'building…' : ref.mat === 'metal' ? 'toughest' : ref.mat === 'brick' ? 'sturdy' : 'quick to build';
   } else {
-    x = ref.x; z = ref.z; y = ref.kind === 'tree' ? Math.min(ref.y + 3.2 * ref.s, player.y + 2.4) : ref.top + 0.6;
+    x = ref.x; z = ref.z; y = ref.kind === 'tree' ? Math.min(ref.y + 3.2 * ref.s, player.y + 2.4) : ref.kind === 'lamp' ? Math.min(4.6, player.y + 2.4) : ref.top + 0.6;
     name = PROP_NAMES[ref.kind]; hp = ref.hp; max = ref.max; matCol = MATS[ref.gives].color; sub = `+${ref.gain} ${MATS[ref.gives].name.toLowerCase()} per hit`;
   }
   const f = clamp(hp / max, 0, 1);
@@ -2275,7 +2491,7 @@ function startMatch(seed, roster, shipP) {
     if (ctl === 'bot') {
       c.jumpAt = rand(0.12, 0.85);
       const P = Math.random() < 0.65 ? pick(POIS) : null;
-      c.ai.land = P ? { x: P.x + rand(-20, 20), z: P.z + rand(-20, 20) } : { x: rand(-170, 170), z: rand(-170, 170) };
+      c.ai.land = P ? { x: P.x + rand(-20, 20), z: P.z + rand(-20, 20) } : { x: rand(-210, 210), z: rand(-210, 210) };
       bots.push(c);
     }
     chars.push(c);
@@ -2657,7 +2873,7 @@ requestAnimationFrame(frame);
 window.__debug = {
   step: (n, dt = 1 / 60) => { for (let k = 0; k < n; k++) update(dt); },
   get player() { return player; }, get chars() { return chars; }, get bots() { return bots; }, storm, ship, pieces, get loot() { return loot; }, get chests() { return chests; },
-  POIS, buildTarget, placeBuild, rayCast, props, rollWeapon, findLedge, ceilingAt, damagePiece, camera, startSolo, setCam: (y, p) => { camYaw = y; camPitch = p; }, setBuild: (m) => { buildMode = m; },
+  POIS, houseSpecs, buildTarget, placeBuild, rayCast, props, rollWeapon, findLedge, ceilingAt, damagePiece, camera, startSolo, setCam: (y, p) => { camYaw = y; camPitch = p; }, setBuild: (m) => { buildMode = m; },
   get phase() { return phase; }, NET, leaveShip, groundAt, eliminate, aliveCount, hostOnMsg, guestOnMsg, startMatch, buildRoster, randomShipPath,
   editPiece, startEdit, confirmEdit, get editing() { return editing; }, collideWalls, pieceBoxes,
   press: (code) => { keys[code] = true; }, release: (code) => { keys[code] = false; }, mouse: (down) => { mouseDown = down; if (down) clickEdge = true; },

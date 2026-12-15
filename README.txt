@@ -25,6 +25,12 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.6 (2026-12-15)
+- Stormfall: much bigger cities. The island is about 30% wider and every named place is now a grid of streets. Copper Market, Harbor Point and Rustbolt Yard are cities with glass office towers four to six storeys tall, rows of shops and apartment blocks. The five towns are streets of houses with gardens and pitched roofs. Over 100 buildings in all, up from about 40
+- Stormfall: better buildings. Walls have windows with glass, front and back doors, and shop fronts. Each building gets its own paint colour, and houses get coloured roofs. Every building with two or more storeys has a stairwell of ramps up to its roof, with chests and loot on each floor. Everything is still made of pieces you can shoot, cut and destroy
+- Stormfall: asphalt streets with lane lines and zebra crossings, sidewalks, street lamps you can knock down for metal, parked cars and small parks
+- Stormfall: shots and bot sight lines only check building pieces along their path, so the larger cities don't slow the game down
+
 v12.5 (2026-12-14)
 - Faster 3D games: Neon Bay 3D, Nitro Pitch, Stormfall and Redline Rally now have adaptive resolution (shared/perf.js). When the frame rate drops below about 50 fps they draw at a lower resolution, down to 55% (50% on phones), and climb back when there's headroom. Their post-processing follows the same resolution. Pixel density is capped at 2x. Add ?perf=off to a game's address to turn it off
 - Neon Bay 3D: townsfolk off screen aren't drawn, and only people within 28 m cast real-time shadows (the rest keep their soft shadow)
