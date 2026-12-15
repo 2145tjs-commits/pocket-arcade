@@ -25,6 +25,11 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.14 (2026-12-15)
+- Backrooms camcorder, now on by default (V or Settings turns it off). It's styled like found-footage camcorders: a wide fisheye lens, colour that bleeds sideways off a sharp picture, an edge-sharpening halo, lifted blacks and rolled-off whites with a green-yellow cast, interlaced lines, a tracking band that rolls down the picture now and then, and glitchy noise along the bottom edge. The viewfinder shows a blinking REC with a tape counter, a battery that follows your flashlight's charge (it blinks when low), SP, an AM/PM time and date stamp, and the level. The sound goes through the camcorder's microphone too: thinner, a little crunchy, with tape wow and flutter and a bed of hiss
+- Backrooms sound effects: almond water crinkles and sloshes, batteries clink, notes rustle like real paper, drinking has the cap, gulps and a breath. The chase stinger is a low brass swell with a rising scrape and your pulse jumping. The jumpscare is an impact, a voice-like screech, a dissonant string cluster and tape static. Failing fluorescent tubes crackle and buzz nearby. Toggling the camcorder beeps
+- Backrooms Level 94: the spider is massive, about 16 m tall. It strides straight over the houses, sees you over the rooftops (only distance and crouching hide you), shakes the ground with every step, and catches you when you're under it
+
 v12.13 (2026-12-15)
 - Stormfall: Aim assist has a new Auto setting, now the default. It turns aim assist on (Strong) for trackpads and touch screens and leaves it off for mice. The game tells them apart by how you scroll: a trackpad scrolls smoothly in small steps (and sideways), a mouse wheel moves in fixed notches. The Settings panel shows what it found. Off, Light and Strong still force a level
 

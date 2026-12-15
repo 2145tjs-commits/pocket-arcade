@@ -68,6 +68,7 @@ const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const SAVE_KEY = 'lost-levels-1';
 const save = { level: -1, notes: [], water: 0, batteries: 0, elapsed: 0, best: 0, sens: 1, fov: 67, quality: 1, camcorder: false, bob: true, volume: 0.8, brightness:1, calm:matchMedia("(prefers-reduced-motion:reduce)").matches, minimal:false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
+if (!save.camV) { save.camcorder = true; save.camV = 1; } // the camcorder look is now on by default (V or Settings turns it off)
 // Only solo play may advance the local run. Old saves without a checkpoint still load by level.
 let networkSession = false;
 function persist(capture = state === 'play') {
@@ -158,17 +159,51 @@ const FilmShader = {
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float time, grain, vig, ab, vhs, stat, fade, warp; uniform vec3 fadeColor; varying vec2 vUv;
     float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + time*7.13) * 43758.5453); }
+    float h1(float n){ return fract(sin(n * 91.345) * 47453.5453); }
+    const mat3 toYIQ = mat3(0.299, 0.596, 0.211, 0.587, -0.274, -0.523, 0.114, -0.322, 0.312);
+    const mat3 toRGB = mat3(1.0, 1.0, 1.0, 0.956, -0.272, -1.106, 0.621, -0.647, 1.703);
     void main(){
       vec2 lens=vUv-.5;
-      vec2 uv=.5+lens*(1.+(.056+.065*vhs)*(dot(lens,lens)-.5));
+      // camcorder: a wide, cheap lens bulges the middle out
+      vec2 uv=.5+lens*(1.+(.056+.12*vhs)*(dot(lens,lens)-.5));
       uv += warp * 0.006 * vec2(sin(uv.y*18.0 + time*2.3), cos(uv.x*15.0 + time*1.7));
-      if (vhs > 0.0) { float line = floor(uv.y * 240.0); uv.x += (rnd(vec2(line, floor(time * 24.0))) - 0.5) * 0.0025 * vhs + sin(uv.y * 30.0 + time * 2.0) * 0.0007 * vhs; }
+      float tape = 0.0;
+      if (vhs > 0.0) {
+        float line = floor(uv.y * 240.0), fr = floor(time * 24.0);
+        // per-line jitter and a slow sideways wobble
+        uv.x += (rnd(vec2(line, fr)) - 0.5) * 0.0022 * vhs + sin(uv.y * 30.0 + time * 2.0) * 0.0007 * vhs;
+        // a tracking band rolls down the picture now and then
+        float by = fract(time * 0.055), on = step(0.55, h1(floor(time * 0.055))), dy = uv.y - (1.0 - by);
+        tape = on * exp(-dy * dy * 2500.0);
+        uv.x += tape * (rnd(vec2(line, fr + 3.0)) - 0.5) * 0.035;
+        // head-switching noise along the bottom edge
+        float hs = smoothstep(0.035, 0.0, uv.y);
+        uv.x += hs * (rnd(vec2(line, fr + 9.0)) * 0.03 + 0.012);
+        tape = max(tape, hs * 0.6);
+      }
       vec2 c = uv - 0.5; float r2 = dot(c, c);
-      vec2 d = c * (ab + vhs * 0.002) * (0.5 + r2 * 3.0);
+      vec2 d = c * (ab + vhs * 0.0045) * (0.5 + r2 * 3.0);
       vec3 col = vec3(texture2D(tDiffuse, uv + d).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - d).b);
-      col *= 1.0 - vig * smoothstep(0.12, 0.62, r2 * 1.7);
+      if (vhs > 0.0) {
+        vec2 px = 1.0 / vec2(textureSize(tDiffuse, 0));
+        // tape colour: sharp brightness, smeared colour (the chroma bleeds sideways), with an edge-enhancement halo
+        vec3 yiq = toYIQ * col, sm = vec3(0.0), bl = vec3(0.0);
+        for (int i = -4; i <= 4; i++) { vec3 t = texture2D(tDiffuse, uv + vec2(float(i) * 2.2 * px.x - 2.0 * px.x, 0.0)).rgb; sm += toYIQ * t; if (i > -2 && i < 2) bl += t; }
+        sm /= 9.0; bl /= 3.0;
+        float y = yiq.x + (yiq.x - dot(bl, vec3(0.299, 0.587, 0.114))) * 0.9;
+        col = toRGB * vec3(y, sm.y * 0.85, sm.z * 0.85);
+        // camcorder exposure: lifted blacks, rolled-off whites, a slight green-yellow cast
+        col = col * 0.92 + 0.035;
+        col = col / (1.0 + max(col - 0.85, 0.0) * 1.6);
+        col *= vec3(1.0, 1.03, 0.9);
+        col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), 0.12);
+        // interlaced scanlines and the tracking band's snow
+        col *= 0.9 + 0.1 * sin((uv.y / px.y) * 3.14159);
+        col = mix(col, vec3(rnd(uv * vec2(300.0, 900.0) + time)), clamp(tape, 0.0, 1.0) * 0.55);
+        col += (vec3(rnd(uv * 600.0 + 1.0), rnd(uv * 600.0 + 2.0), rnd(uv * 600.0 + 3.0)) - 0.5) * 0.035; // chroma noise
+      }
+      col *= 1.0 - (vig + vhs * 0.18) * smoothstep(0.12, 0.62, r2 * 1.7);
       col += (rnd(uv * 1000.0) - 0.5) * grain * (0.12 + 0.85 * sqrt(max(0.,dot(col,vec3(.299,.587,.114)))));
-      if (vhs > 0.0) { col *= 0.93 + 0.07 * sin(uv.y * 800.0); col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), 0.18 * vhs); col.rb *= vec2(1.04, 0.96); }
       col = mix(col, vec3(rnd(uv * 400.0 + time)), stat);
       col = mix(col, fadeColor, fade);
       gl_FragColor = vec4(col, 1.0);
@@ -1953,7 +1988,8 @@ function poseMonster(m, o) {
   if (m.userData.kind === 'hood') poseHood(m.rig || (m.rig = hoodRigOf(m)), o);
   else poseTall(m.rig || (m.rig = rigOf(m)), o);
 }
-const monsterScale = (m) => L.outdoor ? 1.12 : Math.min(1, (L.wh - (L.overhead || 0) - (m.userData.pad || 0.25)) / (m.userData.height || 2.72)); // fits under the ceiling and anything hanging from it
+const GIANT = 7.8; // Level 94's spider is massive: about 16 m tall, it steps over the houses
+const monsterScale = (m) => L.outdoor ? (m.userData.spider ? GIANT : 1.12) : Math.min(1, (L.wh - (L.overhead || 0) - (m.userData.pad || 0.25)) / (m.userData.height || 2.72)); // fits under the ceiling and anything hanging from it
 const cellOf = (x, z) => [Math.floor(x / L.cs), Math.floor(z / L.cs)];
 function losFast(ax, az, bx, bz) {
   const cs = L.cs; let i = Math.floor(ax / cs), j = Math.floor(az / cs); const ti = Math.floor(bx / cs), tj = Math.floor(bz / cs);
@@ -2001,9 +2037,10 @@ function bfs(si, sj, ti, tj, R = 30) {
 }
 function spawnCreature() {
   for (let tries = 0; tries < 40; tries++) {
-    const a = Math.random() * Math.PI * 2, d = 28 + Math.random() * 16, x = player.x + Math.cos(a) * d, z = player.z + Math.sin(a) * d;
+    const giant = creature.mesh && creature.mesh.userData.spider && L.outdoor;
+    const a = Math.random() * Math.PI * 2, d = giant ? 70 + Math.random() * 20 : 28 + Math.random() * 16, x = player.x + Math.cos(a) * d, z = player.z + Math.sin(a) * d;
     const [i, j] = cellOf(x, z);
-    if (poolCell(i, j) || los(player.x, player.z, (i + 0.5) * L.cs, (j + 0.5) * L.cs)) continue;
+    if (poolCell(i, j) || (!giant && los(player.x, player.z, (i + 0.5) * L.cs, (j + 0.5) * L.cs))) continue;
     creature.x = (i + 0.5) * L.cs; creature.z = (j + 0.5) * L.cs; creature.active = true; creature.state = 'wander'; creature.path = []; creature.mesh.visible = true;
     return;
   }
@@ -2013,7 +2050,7 @@ function updateCreature(dt) {
   if (online()) { c.active = false; c.mesh.visible = false; c.seen = false; return; }
   if (!c.active) { if (L.spawn < 1e8 && levelTime > c.spawnT) spawnCreature(); return; }
   const dx = player.x - c.x, dz = player.z - c.z, dist = Math.hypot(dx, dz);
-  const hooded = c.mesh.userData.kind === 'hood', listens = c.mesh.userData.kind === 'sitter';
+  const hooded = c.mesh.userData.kind === 'hood', listens = c.mesh.userData.kind === 'sitter', giant = !!c.mesh.userData.spider && !!L.outdoor;
   // the hooded one only moves while you are not looking at it, and only if there is light enough to see it by
   const watched = hooded && c.seen && (nearestLight(c.x, c.z) < 7 || (player.light && dist < 18) || dist < 4);
   // can it see you? darkness and crouching make you harder to spot
@@ -2035,14 +2072,16 @@ function updateCreature(dt) {
     return;
   }
   // the long-legged one doesn't care about your light: it hears you (walls muffle you a little)
-  const sees = listens ? dist < (player.noise || 0) * (los(c.x, c.z, player.x, player.z) ? 1 : 0.65) : dist < range && los(c.x, c.z, player.x, player.z);
+  // the giant looks down over the rooftops: hiding behind a house doesn't help, only distance and crouching do
+  const sees = giant ? dist < (lit ? 75 : 55) * (player.crouch ? 0.6 : 1) : listens ? dist < (player.noise || 0) * (los(c.x, c.z, player.x, player.z) ? 1 : 0.65) : dist < range && los(c.x, c.z, player.x, player.z);
   if (sees) { if (c.state !== 'chase') { c.state = 'chase'; sfxChase(); } c.lastSeen = { x: player.x, z: player.z }; c.lostT = 0; }
   else if (c.state === 'chase') { c.lostT += dt; if (c.lostT > 6) { c.state = 'search'; } }
   if (c.state === 'search' && c.lastSeen && Math.hypot(c.lastSeen.x - c.x, c.lastSeen.z - c.z) < 1) { c.state = 'wander'; c.lastSeen = null; }
   // too far away: quietly reposition somewhere closer, out of sight
-  if (dist > 48 && c.state === 'wander') { spawnCreature(); return; }
+  if (dist > (giant ? 120 : 48) && c.state === 'wander') { spawnCreature(); return; }
   c.repath -= dt;
-  if (c.repath <= 0) {
+  if (giant) c.repath = 1; // it walks straight over everything, so it never needs a path
+  else if (c.repath <= 0) {
     c.repath = c.state === 'chase' ? 0.35 : 1.2;
     const [ci, cj] = cellOf(c.x, c.z);
     let target;
@@ -2050,17 +2089,22 @@ function updateCreature(dt) {
     else if (!c.path.length) { const spread = dist > 22 ? 0.9 : 2.2, a = Math.atan2(dz, dx) + (Math.random() - 0.5) * spread, r = 4 + Math.floor(Math.random() * 6); target = [ci + Math.round(Math.cos(a) * r), cj + Math.round(Math.sin(a) * r)]; }
     if (target) { const p = bfs(ci, cj, target[0], target[1]); if (p) c.path = p; else if (c.state !== 'chase') c.path = []; }
   }
-  const speed = c.state === 'chase' ? L.speed : c.state === 'search' ? L.speed * 0.8 : 1.3;
+  const speed = c.state === 'chase' ? L.speed * (giant ? 1.08 : 1) : c.state === 'search' ? L.speed * 0.8 : giant ? 2.4 : 1.3;
   const ox = c.x, oz = c.z; // to measure how fast it really moved this frame
   let tx, tz;
-  if (c.state === 'chase' && sees && dist < L.cs * 1.2) { tx = player.x; tz = player.z; }
+  if (giant) { // straight at you when it has seen you; otherwise it prowls in wide circles that close in
+    if (c.state === 'chase') { tx = player.x; tz = player.z; }
+    else if (c.state === 'search' && c.lastSeen) { tx = c.lastSeen.x; tz = c.lastSeen.z; }
+    else { const a = Math.atan2(c.z - player.z, c.x - player.x) + 0.35, r = Math.max(30, dist * 0.9); tx = player.x + Math.cos(a) * r; tz = player.z + Math.sin(a) * r; }
+  }
+  else if (c.state === 'chase' && sees && dist < L.cs * 1.2) { tx = player.x; tz = player.z; }
   else if (c.path.length) { tx = (c.path[0][0] + 0.5) * L.cs; tz = (c.path[0][1] + 0.5) * L.cs; if (Math.hypot(tx - c.x, tz - c.z) < 0.3) c.path.shift(); }
   if (watched) c.mesh.rotation.y = lerpAngle(c.mesh.rotation.y, Math.atan2(dx, dz), 1 - Math.exp(-2 * dt));
   else if (tx !== undefined) {
     const mx = tx - c.x, mz = tz - c.z, l = Math.hypot(mx, mz);
     if (l > 0.01) { c.x += (mx / l) * Math.min(l, speed * dt); c.z += (mz / l) * Math.min(l, speed * dt); c.walkT += speed * dt * 1.6; c.mesh.rotation.y = lerpAngle(c.mesh.rotation.y, Math.atan2(mx, mz), 1 - Math.exp(-8 * dt)); }
     c.footT -= dt;
-    if (c.footT <= 0) { c.footT = 0.9 / Math.max(1, speed) * 1.6; if (!hooded) sfxCreatureStep(dist, Math.atan2(c.z - player.z, c.x - player.x)); }
+    if (c.footT <= 0) { c.footT = 0.9 / Math.max(1, speed) * (giant ? 2.6 : 1.6); if (giant) sfxGiantStep(dist, Math.atan2(c.z - player.z, c.x - player.x)); else if (!hooded) sfxCreatureStep(dist, Math.atan2(c.z - player.z, c.x - player.x)); }
   }
   c.realV = lerp(c.realV || 0, Math.hypot(c.x - ox, c.z - oz) / Math.max(dt, 1e-4), 1 - Math.exp(-8 * dt)); // its legs follow this, so it never runs on the spot
   // animate: a long loping walk; folding forward and clenching its hands when it hunts
@@ -2074,9 +2118,10 @@ function updateCreature(dt) {
     poseMonster(c.mesh, { phase: c.walkT, amp: c.amp, chase: c.chaseK, t: levelTime, dt: L.outdoor ? 1 / 12 : dt, lookYaw: ly, lookPitch: lp, still: watched, vel: c.realV });
   }
   // does the player see it? (it unsettles you to look)
-  const toC = new THREE.Vector3(c.x - camera.position.x, 1.6 - camera.position.y, c.z - camera.position.z), fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
-  c.seen = dist < 40 && toC.normalize().dot(fwd) > 0.75 && los(player.x, player.z, c.x, c.z);
-  if (dist < 0.85 && Math.abs(player.y - floorAt(c.x, c.z)) < 1.6) die('caught');
+  const toC = new THREE.Vector3(c.x - camera.position.x, (giant ? 9 : 1.6) - camera.position.y, c.z - camera.position.z), fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+  c.seen = giant ? dist < 110 && toC.normalize().dot(fwd) > 0.55 : dist < 40 && toC.normalize().dot(fwd) > 0.75 && los(player.x, player.z, c.x, c.z);
+  if (giant && dist < 3.4) die('caught');
+  else if (!giant && dist < 0.85 && Math.abs(player.y - floorAt(c.x, c.z)) < 1.6) die('caught');
 }
 const lerpAngle = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
 
@@ -2327,21 +2372,59 @@ let interactTarget = null;
 function interact() {
   const it = interactTarget; if (!it || it.taken) return; interactTarget=null;
   it.taken = true; it.mesh.visible = false; picked.add(it.key);
-  if (it.type === 'water') { save.water++; toast('Picked up almond water  [Q to drink]'); sfxPickup(); }
-  else if (it.type === 'battery') { if (player.battery < 70) { player.battery = Math.min(100, player.battery + 55); toast('Flashlight recharged'); } else { save.batteries++; toast('Picked up batteries  [R to swap]'); } sfxPickup(); }
+  if (it.type === 'water') { save.water++; toast('Picked up almond water  [Q to drink]'); sfxPickup('water'); }
+  else if (it.type === 'battery') { if (player.battery < 70) { player.battery = Math.min(100, player.battery + 55); toast('Flashlight recharged'); } else { save.batteries++; toast('Picked up batteries  [R to swap]'); } sfxPickup('battery'); }
   else { if (!save.notes.includes(it.note)) save.notes.push(it.note); showNote(it.note); sfxPaper(); }
   persist(true);
 }
 
 /* ================= audio ================= */
 let acoustics=null,footSide=1;
-let AC = null, master = null, noiseBuf = null, humNodes = null, droneNodes = null, exitTone = null;
+let AC = null, master = null, noiseBuf = null, humNodes = null, droneNodes = null, exitTone = null, camNodes = null, SAMPLES = {};
+// recorded-style sounds, synthesised once into buffers: paper, a plastic bottle, liquid, metal clicks, tape hiss
+function makeSamples() {
+  const sr = AC.sampleRate, buf = (sec, fill) => { const b = AC.createBuffer(1, Math.floor(sr * sec), sr), d = b.getChannelData(0); fill(d, sr); return b; };
+  const crackle = (d, sr, rate, decay, tone) => { // sparse crisp clicks, each a tiny ringing burst
+    let lp = 0;
+    for (let i = 0; i < d.length; i++) {
+      const env = Math.min(1, i / (sr * 0.02)) * Math.max(0, 1 - i / d.length) ** 0.6;
+      if (Math.random() < rate / sr) { const a = (0.4 + Math.random() * 0.6) * env, len = Math.floor(sr * decay * (0.5 + Math.random())); for (let k = 0; k < len && i + k < d.length; k++) d[i + k] += (Math.random() * 2 - 1) * a * Math.exp(-k / (len * 0.25)); }
+      lp += (d[i] - lp) * tone; d[i] = d[i] - lp * 0.6;
+    }
+  };
+  SAMPLES.paper = buf(0.7, (d, sr) => crackle(d, sr, 900, 0.004, 0.35));
+  SAMPLES.plastic = buf(0.45, (d, sr) => crackle(d, sr, 260, 0.007, 0.15));
+  SAMPLES.slosh = buf(0.9, (d, sr) => { let a = 0, b = 0; for (let i = 0; i < d.length; i++) { const t = i / sr, w = Math.random() * 2 - 1; a += (w - a) * 0.06; b += (a - b) * 0.2; d[i] = b * 4 * (0.5 + 0.5 * Math.sin(t * 22 + Math.sin(t * 9) * 3)) * Math.sin(Math.PI * t / 0.9); } });
+  SAMPLES.gulp = buf(0.32, (d, sr) => { for (let i = 0; i < d.length; i++) { const t = i / sr, f = 240 - t * 380; d[i] = Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 14) * 0.8 + (Math.random() * 2 - 1) * Math.exp(-t * 30) * 0.15; } });
+  SAMPLES.metal = buf(0.5, (d, sr) => { for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] = (Math.sin(2 * Math.PI * 2380 * t) * 0.5 + Math.sin(2 * Math.PI * 3710 * t) * 0.3 + Math.sin(2 * Math.PI * 5230 * t) * 0.2) * Math.exp(-t * 18) + (Math.random() * 2 - 1) * Math.exp(-t * 300) * 0.6; } });
+  SAMPLES.hiss = buf(2, (d) => { for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (Math.random() < 0.0004 ? 3 : 1); });
+}
+function play(name, { vol = 0.3, rate = 1, pan = 0, at = 0, freq = 0, type = 'lowpass', q = 0.7, wet = true } = {}) {
+  if (!AC || !SAMPLES[name]) return;
+  const s = AC.createBufferSource(); s.buffer = SAMPLES[name]; s.playbackRate.value = rate;
+  const g = AC.createGain(); g.gain.value = vol; const p = AC.createStereoPanner(); p.pan.value = clamp(pan, -1, 1);
+  let n = s; if (freq) { const f = AC.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; n.connect(f); n = f; }
+  n.connect(g).connect(p).connect(master); if (wet) p.connect(acoustics.send); s.start(AC.currentTime + at);
+}
 function ensureAudio() {
   if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
   try { AC = new AudioContext(); } catch { return; }
   master = AC.createGain(); master.gain.value = save.volume; const limiter=AC.createDynamicsCompressor();
   limiter.threshold.value=-9;limiter.ratio.value=5;limiter.attack.value=.004;limiter.release.value=.18;
-  master.connect(limiter).connect(AC.destination);acoustics=roomBus(AC,master);
+  limiter.connect(AC.destination);acoustics=roomBus(AC,master);
+  // the camcorder's microphone: band-limited, a little crunchy, with tape wow and flutter and a bed of hiss
+  const dry=AC.createGain(); master.connect(dry).connect(limiter);
+  const wow=AC.createDelay(0.05); wow.delayTime.value=0.012;
+  const wl=AC.createOscillator(); wl.frequency.value=0.55; const wlg=AC.createGain(); wlg.gain.value=0.0011; wl.connect(wlg).connect(wow.delayTime); wl.start();
+  const fl=AC.createOscillator(); fl.frequency.value=7.3; const flg=AC.createGain(); flg.gain.value=0.00012; fl.connect(flg).connect(wow.delayTime); fl.start();
+  const hp=AC.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=140; const lp=AC.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=6200; lp.Q.value=0.9;
+  const mid=AC.createBiquadFilter(); mid.type='peaking'; mid.frequency.value=1700; mid.gain.value=4; mid.Q.value=0.8;
+  const sat=AC.createWaveShaper(); { const n=1024,cv=new Float32Array(n); for(let i=0;i<n;i++){const x=i/(n-1)*2-1; cv[i]=Math.tanh(x*1.8)/Math.tanh(1.8);} sat.curve=cv; }
+  const cam=AC.createGain(); cam.gain.value=0; master.connect(wow).connect(hp).connect(mid).connect(lp).connect(sat).connect(cam).connect(limiter);
+  const hissSrc=AC.createBufferSource(); hissSrc.loop=true; const hissF=AC.createBiquadFilter(); hissF.type='highpass'; hissF.frequency.value=3800; const hiss=AC.createGain(); hiss.gain.value=0;
+  camNodes={dry,cam,hiss};
+  makeSamples();
+  hissSrc.buffer=SAMPLES.hiss; hissSrc.connect(hissF).connect(hiss).connect(limiter); hissSrc.start();
   noiseBuf = AC.createBuffer(1, AC.sampleRate * 3, AC.sampleRate); const d = noiseBuf.getChannelData(0);
   let b = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b = (b + 0.02 * w) / 1.02; d[i] = w * 0.5 + b * 3; }
   // fluorescent hum: mains hum plus a buzzing ballast
@@ -2399,11 +2482,33 @@ function sfxCreatureStep(dist, ang) {
   burstNoise(0.22, 120, 0.7 * v * v, 'lowpass', 1, -rel * 0.8); tone(55, 0.25, 'sine', 0.25 * v * v, 35, -rel * 0.8);
   if (LV === 2 && Math.random() < 0.4) tone(700 + Math.random() * 200, 0.4, 'triangle', 0.05 * v, 500, -rel); // the pipes knock
 }
-function sfxChase() { if (!AC) return; tone(90, 1.6, 'sawtooth', 0.18, 45); burstNoise(1.2, 300, 0.25, 'bandpass', 0.5); [0, 0.15, 0.3].forEach((d) => setTimeout(() => tone(1200 + Math.random() * 400, 0.5, 'sawtooth', 0.03, 600), d * 1000)); }
-function sfxPickup() { tone(660, 0.08, 'sine', 0.08); setTimeout(() => tone(990, 0.1, 'sine', 0.07), 70); }
-function sfxPaper() { burstNoise(0.25, 3000, 0.12, 'highpass'); }
+// a held, swelling chord with a filter that opens: used for the chase stinger and the jumpscare
+function swell(freqs, dur, vol, { from = 300, to = 2400, type = 'sawtooth', vib = 5, attack = 0.04 } = {}) {
+  if (!AC) return;
+  const t = AC.currentTime, f = AC.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 2; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + dur * 0.4); f.frequency.exponentialRampToValueAtTime(from, t + dur);
+  const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+  f.connect(g).connect(master); g.connect(acoustics.send);
+  const lfo = AC.createOscillator(); lfo.frequency.value = vib; lfo.start(t); lfo.stop(t + dur + 0.1);
+  for (const fr of freqs) { const o = AC.createOscillator(); o.type = type; o.frequency.value = fr; const lg = AC.createGain(); lg.gain.value = fr * 0.012; lfo.connect(lg).connect(o.frequency); o.connect(f); o.start(t); o.stop(t + dur + 0.1); }
+}
+function sfxChase() { // a low brass stab, a scrape that rises, and your own pulse jumping
+  if (!AC) return;
+  swell([55, 55.7, 82.4, 110.6], 2.2, 0.16, { from: 160, to: 1400, vib: 3 });
+  const t = AC.currentTime, s = AC.createBufferSource(); s.buffer = noiseBuf; const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6; f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(3600, t + 1.4);
+  const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 1.2); g.gain.exponentialRampToValueAtTime(0.0008, t + 1.6); s.connect(f).connect(g).connect(master); s.start(t, Math.random()); s.stop(t + 1.7);
+  [0, 0.42, 0.8].forEach((d) => setTimeout(() => { tone(58, 0.14, 'sine', 0.3, 40); setTimeout(() => tone(52, 0.12, 'sine', 0.2, 38), 150); }, d * 1000));
+}
+function sfxPickup(kind) {
+  if (kind === 'battery') { play('metal', { vol: 0.16, rate: 1 }); play('metal', { vol: 0.12, rate: 1.18, at: 0.09 }); burstNoise(0.06, 3000, 0.05, 'bandpass', 3); return; }
+  play('plastic', { vol: 0.32, rate: 0.9 + Math.random() * 0.2 }); play('slosh', { vol: 0.22, at: 0.05, rate: 1.1, freq: 1400 }); burstNoise(0.03, 2200, 0.08, 'bandpass', 5);
+}
+function sfxPaper() { play('paper', { vol: 0.34, rate: 0.85 + Math.random() * 0.3 }); play('paper', { vol: 0.16, rate: 1.3, at: 0.22 }); }
 function sfxClick() { burstNoise(0.03, 3000, 0.15, 'bandpass', 4); }
-function sfxDrink() { for (let k = 0; k < 4; k++) setTimeout(() => burstNoise(0.12, 600, 0.12, 'bandpass', 2), k * 160); }
+function sfxDrink() { // the cap, the bottle, three gulps and a breath
+  burstNoise(0.04, 2600, 0.1, 'bandpass', 4); play('plastic', { vol: 0.2, rate: 1.2, at: 0.05 });
+  for (let k = 0; k < 3; k++) { play('gulp', { vol: 0.32, rate: 0.9 + Math.random() * 0.15, at: 0.35 + k * 0.38, wet: false }); play('slosh', { vol: 0.12, rate: 1.4, at: 0.33 + k * 0.38, freq: 900 }); }
+  setTimeout(() => burstNoise(0.5, 700, 0.05, 'bandpass', 0.7), 1650);
+}
 function sfxDistant() {
   if (!AC) return;
   const r = Math.random(), pan = Math.random() * 2 - 1;
@@ -2419,7 +2524,26 @@ function sfxDistant() {
   else if (r < 0.75) tone(300 + Math.random() * 200, 1.4, 'triangle', 0.025, 180, pan); // metal groan
   else burstNoise(1.5, 1200, 0.03, 'bandpass', 6, pan); // a whisper of air
 }
-function sfxJumpscare() { if (!AC) return; burstNoise(1.4, 1800, 0.9, 'bandpass', 0.6); tone(880, 1.2, 'sawtooth', 0.3, 110); tone(932, 1.2, 'sawtooth', 0.25, 120); tone(60, 1.2, 'square', 0.3, 30); }
+function sfxJumpscare() { // an impact, a screech with a voice-like formant, a dissonant string cluster and a burst of tape static
+  if (!AC) return;
+  tone(46, 1.4, 'sine', 0.55, 24); burstNoise(0.9, 140, 0.7, 'lowpass', 1);
+  const t = AC.currentTime, o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(980, t + 0.25); o.frequency.exponentialRampToValueAtTime(380, t + 1.3);
+  const v = AC.createOscillator(); v.frequency.value = 23; const vg = AC.createGain(); vg.gain.value = 40; v.connect(vg).connect(o.frequency);
+  const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0008, t + 1.4);
+  for (const [fr, qq] of [[900, 6], [2600, 8], [3900, 10]]) { const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = fr; f.Q.value = qq; o.connect(f).connect(g); }
+  g.connect(master); o.start(t); v.start(t); o.stop(t + 1.5); v.stop(t + 1.5);
+  swell([233, 247, 311, 330, 466], 1.8, 0.09, { from: 1800, to: 4200, vib: 9, attack: 0.01 });
+  burstNoise(0.7, 3000, 0.35, 'bandpass', 0.4); play('hiss', { vol: 0.25, wet: false, freq: 2000, type: 'highpass' });
+}
+function sfxGiantStep(dist, ang) { // Level 94's giant: each footfall is a deep boom you feel through the ground
+  if (!AC) return;
+  const v = clamp(1 - dist / 140, 0, 1); if (v <= 0) return;
+  const rel = Math.sin(ang + player.yaw + Math.PI / 2) * 0.7;
+  tone(36, 1.1, 'sine', 0.7 * v * v, 22, -rel); burstNoise(0.9, 90, 0.9 * v * v, 'lowpass', 1.2, -rel);
+  burstNoise(0.35, 1400, 0.06 * v, 'bandpass', 1, -rel); // the grass and dirt it kicks up
+  if (Math.random() < 0.35) setTimeout(() => burstNoise(0.18, 2600, 0.05 * v, 'bandpass', 3, -rel), 120); // something rattles
+  camShake = Math.max(camShake, v * v * 0.9);
+}
 function sfxWhisper() { burstNoise(0.9, 2400 + Math.random() * 1500, 0.04, 'bandpass', 8, Math.random() * 2 - 1); }
 let heartT = 0, distantT = 8, whisperT = 5;
 function updateAudio(dt) {
@@ -2434,7 +2558,10 @@ function updateAudio(dt) {
   droneNodes.pan.pan.setTargetAtTime(c.active ? clamp(-Math.sin(Math.atan2(c.z - player.z, c.x - player.x) + player.yaw + Math.PI / 2), -1, 1) * 0.8 : 0, t, 0.2);
   if (!exitObj) exitTone.eg.gain.setTargetAtTime(0,t,.18);
   if (exitObj) { const ed = Math.hypot(exitObj.position.x - player.x, exitObj.position.z - player.z); exitTone.eg.gain.setTargetAtTime(state === 'play' ? clamp(1 - ed / 40, 0, 1) * 0.02 : 0, t, 0.5); exitTone.ep.pan.setTargetAtTime(clamp(-Math.sin(Math.atan2(exitObj.position.z - player.z, exitObj.position.x - player.x) + player.yaw + Math.PI / 2), -1, 1), t, 0.3); }
+  if (camNodes) { const on = save.camcorder ? 1 : 0; camNodes.cam.gain.setTargetAtTime(on * 0.95, t, 0.08); camNodes.dry.gain.setTargetAtTime(1 - on, t, 0.08); camNodes.hiss.gain.setTargetAtTime(on * 0.011 * save.volume, t, 0.2); }
   if (state !== 'play') return;
+  // a failing fluorescent tube nearby sometimes crackles and buzzes
+  if (L.hum && near > 0.35 && Math.random() < dt * 0.12 * near) { const pn = (Math.random() - 0.5) * 0.6; for (let k = 0; k < 3 + Math.floor(Math.random() * 4); k++) setTimeout(() => { tone(120, 0.06, 'sawtooth', 0.025 * near, 118, pn); burstNoise(0.03, 4200, 0.04 * near, 'bandpass', 3, pn); }, k * (40 + Math.random() * 70)); }
   if(player.stamina<62 && t>(player.breatheAt||0)){
     const wind=1-player.stamina/100;
     burstNoise(.83,660,.028*wind,'bandpass',.62,.06);
@@ -2762,7 +2889,11 @@ function die(reason) {
   if (state !== 'play') return;
   state = 'dying'; transT = 0; deathReason = reason;
   if (reason === 'deep') { sfxJumpscare(); tone(30, 2, 'sawtooth', 0.4, 20); burstNoise(2, 300, 0.6, 'lowpass', 1); }
-  if (reason === 'caught') { sfxJumpscare(); const m = creatureMesh; const f = new THREE.Vector3(); camera.getWorldDirection(f); m.position.set(camera.position.x + f.x * 0.7, camera.position.y - 2.3, camera.position.z + f.z * 0.7); m.rotation.y = Math.atan2(-f.x, -f.z);
+  if (reason === 'caught' && creatureMesh && creatureMesh.userData.spider) { // the giant rears up right over you
+    sfxJumpscare(); sfxGiantStep(0, 0); camShake = 1.6; const m = creatureMesh, f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
+    m.position.set(camera.position.x + f.x * 9, floorAt(camera.position.x, camera.position.z), camera.position.z + f.z * 9); m.rotation.y = Math.atan2(-f.x, -f.z);
+    poseSpider(m, { phase: levelTime * 2, amp: 0.6, t: levelTime, lunge: 1 }); m.userData.scareY = m.position.y; m.visible = true; }
+  else if (reason === 'caught') { sfxJumpscare(); const m = creatureMesh; const f = new THREE.Vector3(); camera.getWorldDirection(f); m.position.set(camera.position.x + f.x * 0.7, camera.position.y - 2.3, camera.position.z + f.z * 0.7); m.rotation.y = Math.atan2(-f.x, -f.z);
     poseMonster(m, { chase: 1, lunge: 1, t: levelTime, lookPitch: 0.1 }); m.updateMatrixWorld(true); const hp = new THREE.Vector3(); m.rig.head.getWorldPosition(hp); m.position.add(new THREE.Vector3(camera.position.x + f.x * 0.42, camera.position.y - 0.16, camera.position.z + f.z * 0.42).sub(hp)); m.userData.scareY = m.position.y;
     m.visible = true; }
   else { burstNoise(2, 2000, 0.4, 'bandpass', 0.5); }
@@ -2839,7 +2970,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyQ') { if (save.water > 0 && player.mind < 100) { save.water--; player.mind = Math.min(100, player.mind + 35); sfxDrink(); toast('Your thoughts settle'); } else if (!save.water) toast('No water left'); else toast('Your mind is clear'); }
   else if (e.code === 'KeyR') { if(player.battery>=99) toast('Battery is full'); else if (save.batteries > 0) { save.batteries--; player.battery = 100; sfxClick(); toast('Fresh batteries'); } else toast('No spare batteries'); }
   else if (e.code === 'Tab') showJournal();
-  else if (e.code === 'KeyV') { save.camcorder = !save.camcorder; persist(); }
+  else if (e.code === 'KeyV') { save.camcorder = !save.camcorder; persist(); if (AC) { tone(2350, 0.07, 'square', 0.03); setTimeout(() => tone(save.camcorder ? 3130 : 1760, 0.09, 'square', 0.03), 90); if (save.camcorder) burstNoise(0.5, 180, 0.06, 'lowpass', 2); } }
   if(e.code==='KeyQ' || e.code==='KeyR')persist();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -2876,15 +3007,32 @@ function drawHUD() {
     } else line += `   (${out}/${tot} out)`;
     g.fillText(line, W / 2, 26); g.textAlign = 'left';
   }
-  if (save.camcorder && !window.__touch) {
-    g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 3; const m = 30, l = 40;
+  if (save.camcorder && !window.__touch) { // camcorder viewfinder: REC and the tape counter, the battery, the date stamp
+    const m = Math.max(22, Math.round(Math.min(W, H) * 0.045)), l = 44, jit = state === 'play' && Math.random() < 0.025 ? (Math.random() - 0.5) * 5 : 0;
+    const F = (px) => `700 ${px}px "VT323", "Lucida Console", "Courier New", monospace`, sz = Math.round(clamp(H / 30, 17, 26));
+    g.save(); g.translate(jit, 0); g.shadowColor = 'rgba(0,0,0,0.7)'; g.shadowOffsetX = 2; g.shadowOffsetY = 2;
+    g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 3;
     for (const [x, y, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) { g.beginPath(); g.moveTo(x, y + sy * l); g.lineTo(x, y); g.lineTo(x + sx * l, y); g.stroke(); }
-    g.fillStyle = Math.floor(now / 600) % 2 ? '#ff2a2a' : 'rgba(255,42,42,0.3)'; g.beginPath(); g.arc(m + 26, m + 30, 7, 0, 7); g.fill();
-    g.fillStyle = '#fff'; g.font = '700 20px "Courier New", monospace'; g.fillText('REC', m + 42, m + 31);
-    const d = new Date(); g.font = '600 16px "Courier New", monospace';
-    g.fillText(d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).toUpperCase(), m + 16, H - m - 46);
-    g.fillText(fmt(save.elapsed), m + 16, H - m - 24);
-    g.textAlign = 'right'; g.fillText(L.name, W - m - 16, m + 31); g.textAlign = 'left';
+    // ● REC 0:03:47
+    const ty = m + 16 + sz * 0.5; g.textBaseline = 'middle';
+    g.fillStyle = Math.floor(now / 650) % 2 ? '#ff2a2a' : 'rgba(255,42,42,0.25)'; g.beginPath(); g.arc(m + 24, ty, sz * 0.32, 0, 7); g.fill();
+    g.fillStyle = '#fff'; g.font = F(sz); g.textAlign = 'left'; g.fillText('REC', m + 24 + sz * 0.6, ty);
+    const e = Math.floor(save.elapsed), cnt = `${Math.floor(e / 3600)}:${String(Math.floor(e / 60) % 60).padStart(2, '0')}:${String(e % 60).padStart(2, '0')}`;
+    g.fillText(cnt, m + 24 + sz * 3.0, ty);
+    // the battery shows the flashlight's charge; it blinks when low
+    const bat = clamp(player.battery ?? 100, 0, 100), bw = sz * 2.1, bh = sz * 0.95, bx = W - m - 22 - bw, by = ty - bh / 2, low = bat < 20;
+    if (!low || Math.floor(now / 400) % 2) {
+      g.strokeStyle = low ? '#ff4a3a' : '#fff'; g.lineWidth = 2.5; g.strokeRect(bx, by, bw, bh); g.fillStyle = g.strokeStyle; g.fillRect(bx + bw, by + bh * 0.3, 4, bh * 0.4);
+      const bars = Math.ceil(bat / 25); for (let k = 0; k < bars; k++) g.fillRect(bx + 4 + k * (bw - 8) / 4, by + 4, (bw - 8) / 4 - 3, bh - 8);
+    }
+    g.textAlign = 'right'; g.fillStyle = '#fff'; g.fillText('SP', bx - 14, ty);
+    // date and time stamp, bottom left; the level, bottom right
+    const d = new Date(), hr = d.getHours(), mo = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'][d.getMonth()];
+    g.textAlign = 'left'; g.font = F(Math.round(sz * 0.9));
+    g.fillText(`${hr < 12 ? 'AM' : 'PM'} ${(hr % 12) || 12}:${String(d.getMinutes()).padStart(2, '0')}`, m + 20, H - m - 22 - sz * 1.1);
+    g.fillText(`${mo}. ${String(d.getDate()).padStart(2, '0')} ${d.getFullYear()}`, m + 20, H - m - 22);
+    g.textAlign = 'right'; g.fillText(String(L.name || '').toUpperCase(), W - m - 20, H - m - 22);
+    g.restore(); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   }
   // ---- redesigned HUD: slim vitals bottom-left, items bottom-right, a prompt pill, a thin stamina line
   const UI = 'Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", "Segoe UI", sans-serif';
@@ -3578,3 +3726,5 @@ function stirWater(dt) {
   }
   water.update(dt, player.x, player.z, on);
 }
+// for automated checks: jump levels and poke the creature
+window.__debug = { beginLevel, spawnCreature, creature, player, save, get LV() { return LV; }, get state() { return state; } };
