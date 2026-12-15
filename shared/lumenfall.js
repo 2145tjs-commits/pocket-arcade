@@ -1,4 +1,4 @@
-// Lumenfall FX: the Lumenfall renderer's post stack (bloom, god rays, filmic grade, vignette, FXAA, sharpen)
+// Lumenfall FX: the Lumenfall renderer's post stack (filmic grade, vignette, FXAA, sharpen; bloom on the 2D games)
 // applied on top of any game in the arcade. Load it in <head>, before the game's own scripts.
 // Toggle: the "Lumenfall" box in the Graphics panel (F8), or F9 in games without that panel.
 (() => {
@@ -179,7 +179,9 @@
       ? { bloomK: P.bloom ?? 0.35, raysK: 0, vign: 0.45, sat: 1.12, con: 1.06, sharp: 0.22, fxaa: 0, twoD: 1, grade: 0.55 }
       : P.gentle // flickering horror lighting: no bloom and a light grade, so strobing lamps aren't amplified
         ? { bloomK: 0, raysK: 0, vign: 0.45, sat: 1.04, con: 1.0, sharp: 0.15, fxaa: 1, twoD: 0, grade: 0.4 }
-        : { bloomK: (P.bloom ?? 0.09) * 5, raysK: 0.9, vign: 0.7, sat: 1.15, con: 1.08, sharp: 0.3, fxaa: 1, twoD: 0, grade: 1 };
+        // 3D games: no bloom or god rays from this layer. In a finished (already tone-mapped) frame every white wall, cloud and
+        // sun glint looks like a light, so any glow here swells and pops as the camera turns. The games keep their own bloom.
+        : { bloomK: 0, raysK: 0, vign: 0.6, sat: 1.12, con: 1.06, sharp: 0.3, fxaa: 1, twoD: 0, grade: 1 };
     let sources = [], anchor = null, active = false, rect = '';
     const findSources = () => {
       sources = (P.src || []).map((s) => document.querySelector(s)).filter(Boolean);

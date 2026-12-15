@@ -301,7 +301,7 @@ function glassGeo(mask) { // panes in the window openings (not in doorways)
   if (!geos.length) return null;
   const m = mergeGeometries(geos); geos.forEach((g) => g.dispose()); return m;
 }
-const glassMat = new THREE.MeshStandardMaterial({ color: 0x9cc3da, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.42, depthWrite: false, emissive: 0x2a4152, emissiveIntensity: 0.35 });
+const glassMat = new THREE.MeshStandardMaterial({ color: 0x9cc3da, roughness: 0.3, metalness: 0.1, transparent: true, opacity: 0.42, depthWrite: false, emissive: 0x2a4152, emissiveIntensity: 0.35 });
 const pools = {}, poolNeed = {};
 function makePool(key, geo, mat, cap) {
   const mesh = new THREE.InstancedMesh(geo, mat, cap); mesh.frustumCulled = false; mesh.count = 0;

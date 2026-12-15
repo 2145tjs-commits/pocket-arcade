@@ -25,6 +25,11 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.8 (2026-12-15)
+- No more bloom flashes: the Lumenfall shader no longer adds bloom or god rays to the 3D games. It works on the finished frame, where white walls, clouds and sun glints all look like lights, so its glow swelled and popped as the camera turned. The 3D games keep its colour grade, sharpening, FXAA and vignette; the 2D games keep their soft bloom
+- The games' own bloom is gentler: Redline Rally (half strength, only the brightest highlights), Neon Bay 3D (about half at night), Backrooms (about half, brighter threshold)
+- Stormfall: window glass is less mirror-like, so sun glints don't sparkle as you move
+
 v12.7 (2026-12-15)
 - Stormfall: the five towns are now built from the LowPoly House 20 Pack, one detailed house per garden, facing the middle of town. The houses are solid: you walk on their lots, climb onto porches and roofs, and shots stop at their walls. Hit one with the pickaxe for wood (+10 a hit); after 2,000 damage it comes down. Chests and loot wait in the front and back gardens. If the models can't load, the towns fall back to the built houses
 

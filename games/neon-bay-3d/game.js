@@ -2645,7 +2645,7 @@ function sync(dt) {
   trimMat.color.setScalar(0.85 + night * 0.9);
   lampMat.color.setRGB(1, 0.89, 0.66).multiplyScalar(night > 0.35 ? 1.6 : 0.5);
   for (const sm of signMats) sm.color.setScalar(0.85 + night * 0.5);
-  bloom.strength = 0.08 + night * 0.5; bloom.threshold = 1.0 - night * 0.25; bloom.radius = 0.35 + night * 0.15;
+  bloom.strength = 0.05 + night * 0.25; bloom.threshold = 1.0 - night * 0.15; bloom.radius = 0.35 + night * 0.1;
   const car = player.car;
   headlight.intensity = car && night > 0.3 ? 60 * night : 0;
   if (car) { headlight.position.set(car.x + Math.cos(car.a) * 2, 1.2, car.z + Math.sin(car.a) * 2); headlight.target.position.set(car.x + Math.cos(car.a) * 20, 0, car.z + Math.sin(car.a) * 20); }
