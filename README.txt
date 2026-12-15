@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.13 (2026-12-15)
+- Stormfall: Aim assist has a new Auto setting, now the default. It turns aim assist on (Strong) for trackpads and touch screens and leaves it off for mice. The game tells them apart by how you scroll: a trackpad scrolls smoothly in small steps (and sideways), a mouse wheel moves in fixed notches. The Settings panel shows what it found. Off, Light and Strong still force a level
+
 v12.12 (2026-12-15)
 - Stormfall, easier aiming on a trackpad. Settings > Aim assist (Off / Light / Strong, Light by default): the view slows down while it's over an enemy you can see, is pulled gently onto them, and snaps onto them when you start aiming. Strong is meant for trackpads and touch screens. Settings > Aim (Hold / Tap on/off): with Tap, right-click or Z once to aim and again to stop. Z also works as the aim key in Hold mode. The arrow keys turn the view slowly for small corrections
 

@@ -120,8 +120,9 @@ const PHASES = [
 ];
 
 const SAVE_KEY = 'stormfall_v1';
-const save = { wins: 0, games: 0, kills: 0, best: 0, diff: 1, count: 1, outfit: 0, sens: 1, name: 'Player', fov: 72, quality: 'pretty', showFps: false, assist: 1, aimToggle: 0 };
+const save = { wins: 0, games: 0, kills: 0, best: 0, diff: 1, count: 1, outfit: 0, sens: 1, name: 'Player', fov: 72, quality: 'pretty', showFps: false, assist: 3, aimToggle: 0, input: '' };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh save */ }
+if (save.assistV !== 2) { save.assist = 3; save.assistV = 2; } // 3 = Auto (the new default)
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* storage blocked */ } };
 
 /* ================= audio ================= */
@@ -2115,10 +2116,31 @@ const _fwd = new THREE.Vector3();
 // aim assist (Settings): while you hold a gun, the aim slows down over an enemy and is pulled gently onto them,
 // with a quick snap when you start aiming. Strong is for trackpads and touch screens.
 const ASSIST = [null, { cone: 5, adsCone: 9, pull: 2.2, slow: 0.55, snap: 0.55 }, { cone: 8, adsCone: 14, pull: 4.5, slow: 0.4, snap: 0.9 }];
+// Auto: on (Strong) for trackpads and touch screens, off for mice. Browsers don't say which you have, but scrolling does:
+// a trackpad scrolls smoothly in small, fractional steps (and sideways, and pinches); a mouse wheel moves in fixed notches.
+const touchScreen = matchMedia('(pointer: coarse)').matches;
+let wheelVotes = 0;
+addEventListener('wheel', (e) => {
+  let k = null;
+  if (e.ctrlKey || (Math.abs(e.deltaX) > 0.5 && !e.shiftKey)) k = 'trackpad';
+  else if (e.wheelDeltaY) k = e.wheelDeltaY === -3 * e.deltaY ? 'trackpad' : 'mouse';
+  else if (e.deltaMode === 1) k = 'mouse';
+  else if (e.deltaY && !Number.isInteger(e.deltaY)) k = 'trackpad';
+  if (!k) return;
+  if (k === save.input) { wheelVotes = 0; return; }
+  if (++wheelVotes < 3) return; // three scroll events in a row agree before it switches
+  wheelVotes = 0; save.input = k; persist(); showAssistNote();
+  if (phase === 'play' && (save.assist | 0) === 3) notify(k === 'trackpad' ? 'Trackpad found: aim assist on' : 'Mouse found: aim assist off', 2.2);
+}, { passive: true });
+const assistLevel = () => { const a = save.assist | 0; return a !== 3 ? a : touchScreen || save.input === 'trackpad' ? 2 : 0; };
+function showAssistNote() {
+  const el = document.getElementById('assistNote'); if (!el) return;
+  el.textContent = (save.assist | 0) !== 3 ? '' : touchScreen ? 'Auto: touch screen, so aim assist is on.' : save.input === 'trackpad' ? 'Auto: trackpad found, so aim assist is on.' : save.input === 'mouse' ? 'Auto: mouse found, so aim assist is off.' : 'Auto: scroll once with two fingers (trackpad) or the wheel (mouse) so the game can tell which you use.';
+}
 const _af = new THREE.Vector3(); let assistWasAiming = false, assistSeeT = 0, assistSee = new Map();
 function aimAssist(dt) {
   assistSlow = 1;
-  const c = player, A = ASSIST[save.assist | 0];
+  const c = player, A = ASSIST[assistLevel()];
   if (!A || !c || !c.alive || c.state !== 'ground' || !holdingWeapon(c) || buildMode || editing || mapOpen || paused) { assistWasAiming = false; return; }
   const W = WEAPONS[c.inv[c.slot].id], ads = !!c.aiming, startAim = ads && !assistWasAiming; assistWasAiming = ads;
   camera.getWorldDirection(_af);
@@ -2990,7 +3012,8 @@ function setupMenu() {
   seg('outfits', OUTFITS.map((o) => `<span class="sw" style="background:linear-gradient(135deg,${o.shirt} 50%,${o.accent} 50%)"></span>${o.name}`), () => save.outfit, (i) => (save.outfit = i));
   seg('diffs', DIFFS.map((d) => d.name), () => save.diff, (i) => (save.diff = i));
   seg('counts', COUNTS.map((n) => n + ' players'), () => save.count, (i) => (save.count = i));
-  seg('assist', ['Off', 'Light', 'Strong'], () => save.assist | 0, (i) => (save.assist = i));
+  seg('assist', ['Auto', 'Off', 'Light', 'Strong'], () => [3, 0, 1, 2].indexOf(save.assist | 0), (i) => { save.assist = [3, 0, 1, 2][i]; showAssistNote(); });
+  showAssistNote();
   seg('aimMode', ['Hold', 'Tap on / off'], () => save.aimToggle | 0, (i) => (save.aimToggle = i));
   seg('quality', ['Fast', 'Pretty (shadows)'], () => (save.quality === 'pretty' ? 1 : 0), (i) => { save.quality = i ? 'pretty' : 'fast'; ArcQuality.preset(i?2:0); });
   const slider = (id, key, fmt) => { const el = $(id), out = $(id + 'V'); el.value = save[key]; out.textContent = fmt(save[key]); el.oninput = () => { save[key] = +el.value; out.textContent = fmt(save[key]); persist(); }; };
