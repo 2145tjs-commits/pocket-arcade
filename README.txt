@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.16 (2026-12-15)
+- The website's tab icon is now a plain grey globe (icons/globe*.png and favicon.ico). The Chrome extension keeps its own icon
+
 v12.15 (2026-12-15)
 - Backrooms: three new levels. The order is now 0, 0.1, 1, 2, 3 (the Poolrooms), Fun, Run, 94
 - Level 0.1, Overgrowth: the yellow rooms gone to seed. Moss floor, grass along the walls, ivy up the wallpaper and leafy patches (from the overgrown-rooms pack), warm bulbs on cords instead of tubes, and every so often every light dies at once
