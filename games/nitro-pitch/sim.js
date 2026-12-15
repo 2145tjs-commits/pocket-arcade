@@ -89,6 +89,8 @@ function makeCar(id, team, name, human, style) {
 }
 
 // roster (online): the exact cars in id order, [{ team, name, human, style, pid }], so every player builds the same match
+// bots mostly drive the Octane, sometimes one of the other four
+export const botStyle = () => (Math.random() < 0.6 ? 0 : 1 + Math.floor(Math.random() * 4));
 export function createGame({ mode = '1v1', difficulty = 1, minutes = 5, humans = 1, styles = [0, 2], freeplay = false, unlimited = false, roster = null } = {}) {
   const per = freeplay ? 0 : mode === '3v3' ? 3 : mode === '2v2' ? 2 : 1;
   const g = {
@@ -102,7 +104,7 @@ export function createGame({ mode = '1v1', difficulty = 1, minutes = 5, humans =
     for (let team = 0; team < 2; team++) for (let k = 0; k < per; k++) {
       const human = (team === 0 && k === 0) || (humans === 2 && team === 1 && k === 0);
       const name = human ? (team === 0 ? 'Player 1' : 'Player 2') : names.pop();
-      g.cars.push(makeCar(id++, team, name, human, human ? styles[team] : Math.floor(Math.random() * 4)));
+      g.cars.push(makeCar(id++, team, name, human, human ? styles[team] : botStyle()));
     }
   }
   for (const [x, z] of BIG_PADS) g.pads.push({ x, z, big: true, t: 0 });

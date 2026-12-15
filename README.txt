@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.20 (2026-12-15)
+- Nitro Pitch: the Octane is now the default car, built from the supplied Blender model and painted in team colours. Bots mostly drive it too; the four older cars are still in the car picker
+
 v12.19 (2026-12-15)
 - Lumenfall: item drops. Broken blocks, mob kills and thrown items (Q) land on the ground as spinning items you walk over to collect. Dying drops your inventory where you fell
 - Lumenfall: Creative mode (pick it next to New world). Fly with a double-tap of Space, break blocks instantly, infinite blocks, every item in the inventory, middle click picks a block

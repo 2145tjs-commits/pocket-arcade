@@ -1,6 +1,11 @@
 Nitro Pitch — credits
 
 Car models
+  Octane: fan-made Blender model (OctaneMARCEL.blend), supplied for this game by
+  the arcade's owner. Changes: subdivision lowered and dense parts decimated for
+  real-time use, materials simplified, turned to face forward, and painted blue or
+  orange in the game. The Octane design belongs to Psyonix (Rocket League).
+
   "low-poly Cars" by MaX3Dd
   https://sketchfab.com/3d-models/low-poly-cars-a6052152abde4da1bb103f09eb1b8b7c
   Licensed under Creative Commons Attribution 4.0 (CC BY 4.0)

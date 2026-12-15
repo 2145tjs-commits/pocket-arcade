@@ -1,11 +1,12 @@
 // Nitro Pitch — car models.
-// Meshes come from "low-poly Cars" by MaX3Dd (CC BY 4.0), see CREDITS.txt.
-// They are pre-baked into assets/cars.json: nose toward +z, wheels on y = 0.
+// The Octane is a fan-made Blender model (OctaneMARCEL.blend) supplied for this game, pre-baked into assets/octane.json.
+// The other four come from "low-poly Cars" by MaX3Dd (CC BY 4.0), pre-baked into assets/cars.json. See CREDITS.txt.
+// Every model: nose toward +z, wheels on y = 0.
 import * as THREE from './vendor/three.module.js';
 
-export const CAR_STYLES = ['Coupe', 'Pickup', 'Sedan', 'Fastback'];
+export const CAR_STYLES = ['Octane', 'Coupe', 'Pickup', 'Sedan', 'Fastback'];
 
-let models = null, texture = null;
+let models = null, texture = null, octane = null;
 
 function decode(b64, Type) {
   const bin = atob(b64), bytes = new Uint8Array(bin.length);
@@ -23,21 +24,51 @@ export async function loadCars() {
     geo.setIndex(new THREE.BufferAttribute(decode(c.index, Uint16Array), 1));
     return { geo, length: c.length, height: c.height };
   });
+  const od = await (await fetch('assets/octane.json')).json();
+  octane = { length: od.length, height: od.height, parts: od.groups.map((q) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(decode(q.position, Float32Array), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(decode(q.normal, Float32Array), 3));
+    geo.setIndex(new THREE.BufferAttribute(decode(q.index, q.u32 ? Uint32Array : Uint16Array), 1));
+    return { geo, role: q.role, color: new THREE.Color().setRGB(q.color[0], q.color[1], q.color[2]), metal: q.metal, rough: q.rough, emissive: q.emissive };
+  }) };
   texture = await new THREE.TextureLoader().loadAsync('assets/tex.png');
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
 }
 
+// team paint goes on the body and rims; trim, chrome, tyres and lights keep the model's own colours
+function buildOctane(tint, g) {
+  // the team tints are pale (they glow on the low-poly cars); the Octane's glossy paint needs a deeper, saturated shade
+  const paint = new THREE.Color(tint), hsl = {}; paint.getHSL(hsl); paint.setHSL(hsl.h, 1, 0.38);
+  for (const p of octane.parts) {
+    let color = p.color, extra = {};
+    if (p.role === 'paint' || p.role === 'rim') { color = paint; extra = { clearcoat: 1, clearcoatRoughness: 0.08, emissive: paint, emissiveIntensity: 0.18 }; }
+    else if (p.role === 'paintDark') color = paint.clone().multiplyScalar(0.35);
+    else if (p.role === 'white') color = new THREE.Color(1, 1, 1).lerp(paint, 0.8);
+    else if (p.role === 'chrome') { color = p.color.clone().lerp(paint, 0.45); extra = { roughness: 0.32 }; } // team-coloured trim keeps the car readable from the chase camera
+    else if (p.emissive) extra = { emissive: color, emissiveIntensity: 2.2 };
+    const mat = p.role === 'glass'
+      ? new THREE.MeshPhysicalMaterial({ color, metalness: 0.1, roughness: 0.05, clearcoat: 1 })
+      : new THREE.MeshPhysicalMaterial(Object.assign({ color, metalness: p.metal, roughness: p.rough, side: THREE.DoubleSide }, extra));
+    const mesh = new THREE.Mesh(p.geo, mat); mesh.castShadow = true; g.add(mesh);
+  }
+  return octane;
+}
+
 export function buildCar(tint, flameColor, style = 0) {
-  const model = models[style % models.length];
   const g = new THREE.Group();
   g.rotation.order = 'YXZ';
+  style = style % CAR_STYLES.length;
+  const model = style === 0 ? buildOctane(tint, g) : models[(style - 1) % models.length];
+  if (style !== 0) {
   const body = new THREE.Mesh(model.geo, new THREE.MeshPhysicalMaterial({
     map: texture, color: tint, roughness: 0.38, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08, // glossy clear-coated paint
     // The pack's texture is dark grey, so glow it in the team colour to keep the cars readable.
     emissive: tint, emissiveMap: texture, emissiveIntensity: 0.9,
   }));
   body.castShadow = true; g.add(body);
+  }
   g.userData.wheels = [];
   g.userData.wheelR = 0.5;
 
@@ -46,7 +77,9 @@ export function buildCar(tint, flameColor, style = 0) {
     new THREE.MeshBasicMaterial({ color: flameColor, transparent: true, opacity: 0.85 }),
   );
   flame.rotation.x = -Math.PI / 2;
-  flame.position.set(0, model.height * 0.3, -model.length / 2 - 1.1);
+  const fs = model.length / 4.8; // the Octane is modelled smaller: keep its flame in proportion
+  flame.scale.setScalar(fs);
+  flame.position.set(0, model.height * 0.3, -model.length / 2 - 1.1 * fs);
   flame.visible = false;
   g.add(flame); g.userData.flame = flame;
   return g;

@@ -2,7 +2,7 @@ import {device} from '../../shared/software.js';
 import {landscape,scenic} from '../../shared/terrain.js';
 // Nitro Pitch: rendering, cameras, input (keyboard, mouse, controllers), sound, HUD and menus.
 import * as THREE from './vendor/three.module.js';
-import { F, CAR, createGame, step, arenaSD, BOT_NAMES } from './sim.js';
+import { F, CAR, createGame, step, arenaSD, BOT_NAMES, botStyle } from './sim.js';
 import { Peer, Signal, makeCode, cleanCode, roomId } from './net.js';
 import { buildCar, loadCars, CAR_STYLES } from './cars.js';
 import { RoomEnvironment } from './vendor/environments/RoomEnvironment.js';
@@ -13,8 +13,8 @@ const TINT = [0x6fb6ff, 0xffa64d], FLAME = [0x8fe3ff, 0xffd27a];
 try { if (chrome.extension.getViews({ type: 'popup' }).includes(window)) document.documentElement.classList.add('popup'); } catch { /* not an extension page */ }
 
 const SAVE_KEY = 'nitro-pitch-3';
-const settings = { styles: [0, 2], fov: 105, dist: 1, ballCam: true, shake: true, replays: true, mode: '1v1', diff: 1, minutes: 5, netName: '', netSize: 2 };
-try { Object.assign(settings, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
+const settings = { carsV: 2, styles: [0, 0], fov: 105, dist: 1, ballCam: true, shake: true, replays: true, mode: '1v1', diff: 1, minutes: 5, netName: '', netSize: 2 };
+try { const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); if (saved.carsV !== 2) delete saved.styles; delete saved.carsV; Object.assign(settings, saved); } catch { /* fresh */ }
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(settings)); } catch { /* blocked */ } };
 
 /* ================= renderer and scene ================= */
@@ -737,7 +737,7 @@ function hostLobbyChanged() {
 }
 function addNetPlayer(id, name, style) {
   const team = teamCount(0) <= teamCount(1) ? 0 : 1;
-  NET.players.push({ id, name: String(name || '').slice(0, 14) || 'Player', style: Math.max(0, Math.min(3, style | 0)), team });
+  NET.players.push({ id, name: String(name || '').slice(0, 14) || 'Player', style: Math.max(0, Math.min(CAR_STYLES.length - 1, style | 0)), team });
 }
 function switchTeam(id) {
   const p = NET.players.find((q) => q.id === id); if (!p) return;
@@ -797,7 +797,7 @@ function hostStartMatch() {
     const ps = NET.players.filter((p) => p.team === t);
     for (let k = 0; k < size; k++) {
       const p = ps[k];
-      roster.push(p ? { team: t, name: p.name, human: true, style: p.style, pid: p.id } : { team: t, name: names.pop(), human: false, style: Math.floor(Math.random() * 4), pid: null });
+      roster.push(p ? { team: t, name: p.name, human: true, style: p.style, pid: p.id } : { team: t, name: names.pop(), human: false, style: botStyle(), pid: null });
     }
   }
   for (const e of NET.peers) e.carId = roster.findIndex((r) => r.pid === e.id);
