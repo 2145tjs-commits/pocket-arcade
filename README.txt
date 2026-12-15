@@ -25,6 +25,10 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.3 (2026-12-14)
+- Lumenfall shader on every game: Lumenfall's bloom, god rays toward the sun, cool-shadow/warm-highlight grade, soft filmic highlights, sharpening, FXAA and vignette on top of each game (a lighter version on the 2D games, a colour grade on Lucky Lane). Switch it in the Graphics panel (F8), or with F9 in Redline Rally and Backrooms
+- Neon Bay 3D and Stormfall: the sea uses Lumenfall's exp-sine waves
+
 v12.2 (2026-12-14, update)
 - Phones and tablets can get into the catalogue: the Site down page has an Enter button on touch screens, and the [G] puzzles, [O] code box and [Esc] exit hints in the terminal are tappable
 
