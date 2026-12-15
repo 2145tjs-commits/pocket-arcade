@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.21 (2026-12-15)
+- Nitro Pitch: the ball is bigger. Its diameter is now 1.55 times the car's length, and the bots are retuned for it
+
 v12.20 (2026-12-15)
 - Nitro Pitch: the Octane is now the default car, built from the supplied Blender model and painted in team colours. Bots mostly drive it too; the four older cars are still in the car picker
 

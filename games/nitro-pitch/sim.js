@@ -5,10 +5,11 @@ import * as THREE from './vendor/three.module.js';
 
 // ---------- arena ----------
 // A rounded box: vertical corners rounded with radius RC, floor and ceiling edges rounded with radius RE.
-export const F = { W: 40.96, L: 51.2, H: 20.44, RC: 11.5, RE: 2.56, GW: 8.93, GH: 6.43, GD: 8.8, R: 0.9275 };
+export const F = { W: 40.96, L: 51.2, H: 20.44, RC: 11.5, RE: 2.56, GW: 8.93, GH: 6.43, GD: 8.8, R: 1.41 }; // ball radius: its diameter is 1.55x the car's length
 export const CAR = { hx: 0.59, hy: 0.25, hz: 0.83, rest: 0.53 }; // hitbox half sizes; rest = centre height above a surface
 
 const GRAV = 6.5;
+const BR = F.R - 0.9275; // bot height/reach thresholds were tuned for the old 0.9275 ball
 const MAX_SPEED = 23, SUPERSONIC = 22, THROTTLE_MAX = 14.1;
 const BOOST_ACC = 9.92, BOOST_USE = 33.3, AIR_THROTTLE = 0.667;
 const BRAKE = 35, COAST = 5.25;
@@ -484,7 +485,7 @@ export function aiInput(g, c, dt) {
       const target = predictBall(g, Math.max(0.2, b.pos.distanceTo(c.pos) / 18));
       const facing = airAim(c, target, inp, 5);
       inp.boost = c.boost > 0 && facing > 0.8;
-      if (A.seqT > 3 || (c.onGround && A.seqT > 0.5) || b.pos.y < 2) A.seq = null;
+      if (A.seqT > 3 || (c.onGround && A.seqT > 0.5) || b.pos.y < 2 + BR) A.seq = null;
       return inp;
     }
   }
@@ -530,8 +531,8 @@ export function aiInput(g, c, dt) {
   const r = steerTo(c, tx, tz, inp, D, { boostDist: 5 });
   // shots: jump for bouncing balls, flip into low ones, fly to high ones
   const ahead = r.ang !== undefined && Math.abs(Math.atan2(_t.subVectors(b.pos, c.pos).dot(_r), _t.dot(_f))) < 0.35;
-  if (dist < 3.4 && b.pos.y > 1.4 && b.pos.y < 3.0 && ahead) { A.seq = 'jumpshot'; A.seqT = 0; }
-  else if (dist < 3.0 && b.pos.y < 1.5 && ahead && c.vel.length() > 7 && Math.random() < D.dodge * dt * 30) { A.seq = 'flip'; A.seqT = 0; A.flipSide = 0; }
-  else if (D.aerial && b.pos.y > 4.5 && b.pos.y < 14 && Math.hypot(b.pos.x - c.pos.x, b.pos.z - c.pos.z) < b.pos.y * 1.3 + 2 && c.boost > 35 && ahead && b.vel.y > -6) { A.seq = 'aerial'; A.seqT = 0; }
+  if (dist < 3.4 + BR && b.pos.y > 1.4 + BR && b.pos.y < 3.0 + BR && ahead) { A.seq = 'jumpshot'; A.seqT = 0; }
+  else if (dist < 3.0 + BR && b.pos.y < 1.5 + BR && ahead && c.vel.length() > 7 && Math.random() < D.dodge * dt * 30) { A.seq = 'flip'; A.seqT = 0; A.flipSide = 0; }
+  else if (D.aerial && b.pos.y > 4.5 + BR && b.pos.y < 14 && Math.hypot(b.pos.x - c.pos.x, b.pos.z - c.pos.z) < b.pos.y * 1.3 + 2 && c.boost > 35 && ahead && b.vel.y > -6) { A.seq = 'aerial'; A.seqT = 0; }
   return inp;
 }
