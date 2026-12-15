@@ -774,6 +774,12 @@ function setDriverMesh(v, look) {
   if (v.riderMesh) { v.riderMesh.parent && v.riderMesh.parent.remove(v.riderMesh); v.riderMesh = null; }
   if (!look || !holder) return;
   let m;
+  if (look === PLAYER_LOOK && CITY) {
+    m = cityRider(v.K.two);
+    if (v.K.two) m.position.set(v.kind === "motorbike" ? -0.35 : -0.25, v.K.seat - 0.95, 0);
+    else { const sc = Math.min(1, (v.mesh.userData.roofY - 0.55) / 1.12); m.scale.setScalar(sc); m.position.set(v.mesh.userData.seatX - 0.15, 0.55 - 0.92 * sc, -v.K.wid * 0.2); }
+    holder.add(m); v.riderMesh = m; m.updateMatrixWorld(true); citySeat(m, v.K.two); return;
+  }
   if (v.K.two) {
     m = personMesh(look); m.userData.shadow.visible = false;
     m.position.set(v.kind === "motorbike" ? -0.35 : -0.25, v.K.seat - 0.95, 0);
@@ -944,12 +950,75 @@ function ppMerge(list) {
 }
 const ppAt = (o, x, y, z) => o.position.set(-z, y, x); // joint offsets use the same -z-forward layout
 // A City People townsperson, wrapped with the same extras as personMesh (dizzy stars, soft blob shadow).
-function cityPerson() {
-  const { body, ctl } = CITY.make(), g = new THREE.Group(); g.add(body);
+const PLAYER_CITY = { char: "casual_Male_G", palette: "people_pal" }; // you look like one of the townsfolk
+function cityPerson(opts) {
+  const { body, ctl } = CITY.make(opts), g = new THREE.Group(); g.add(body);
   const stars = new THREE.Group(); for (let k = 0; k < 3; k++) stars.add(new THREE.Mesh(starGeo, starMat)); stars.visible = false; g.add(stars);
   g.add(blob(1.2, 1.2)); const shadow = g.children[g.children.length - 1];
   g.userData = { body, stars, shadow, city: ctl };
+  if (opts) { // the player's extras: arm bones for the IK that holds and reloads guns, and the bat
+    const B = ctl.bones, u = g.userData;
+    u.arms = [B.bip_L_UpperArm, B.bip_R_UpperArm]; u.elbows = [B.bip_L_Forearm, B.bip_R_Forearm];
+    u.elbows[0].userData.handBone = B.bip_L_Hand; u.elbows[1].userData.handBone = B.bip_R_Hand;
+    u.gun = new THREE.Mesh(gunGeo, gunMat); u.gun.visible = false; g.add(u.gun);
+  }
   return g;
+}
+// the player sitting in a car or on a bike: legs and arms placed by IK on the bind pose
+function cityRider(bike) {
+  const m = cityPerson(PLAYER_CITY); m.userData.shadow.visible = false; m.userData.rider = { bike }; return m;
+}
+const _rv = new THREE.Vector3(), _rw = new THREE.Vector3(), _rp = new THREE.Vector3();
+function citySeat(m, bike, pedalT = 0) {
+  const u = m.userData, B = u.city.bones, W = (f, up, sd, out) => m.localToWorld(out.set(f, up, sd));
+  u.body.rotation.z = bike ? -0.32 : -0.06; m.updateMatrixWorld(true);
+  for (const [sd, L] of [[-1, "L"], [1, "R"]]) {
+    const th = B[`bip_${L}_Thigh`], ca = B[`bip_${L}_Calf`], ft = B[`bip_${L}_Foot`];
+    if (!th || !ca || !ft) continue;
+    const ph = pedalT + (sd > 0 ? Math.PI : 0), lift = bike ? Math.sin(ph) * 0.12 : 0;
+    th.getWorldPosition(_rp);
+    m.worldToLocal(_rv.copy(_rp)); W(_rv.x + 0.44, _rv.y + 0.02 + lift, _rv.z + sd * 0.04, _rw);
+    aimGroup(th, ca.getWorldPosition(_rv), _rw);
+    ca.getWorldPosition(_rp); m.worldToLocal(_rv.copy(_rp)); W(_rv.x + (bike ? 0.02 : 0.12), _rv.y - 0.42, _rv.z, _rw);
+    aimGroup(ca, ft.getWorldPosition(_rv), _rw);
+  }
+  for (const [k, sd] of [[0, -1], [1, 1]]) {
+    const tgt = bike ? W(0.58, 1.1, sd * 0.3, new THREE.Vector3()) : W(0.48, 1.12, sd * 0.19, new THREE.Vector3());
+    armReach(u.arms[k], u.elbows[k], tgt, W(-0.1, 0.8, sd * 0.7, _rv));
+  }
+}
+function playerCityAnim(p, u, dt, down, swim, air) {
+  const c = u.city, sp = Math.hypot(player.vx, player.vz);
+  u.body.rotation.z = -Math.PI / 2 * p.fallK + (swim ? -1.3 : 0) * (1 - p.fallK) + (p.hurtT > 0 ? p.hurtT * 1.4 : 0);
+  u.body.position.set(-0.9 * p.fallK, 0.12 * p.fallK - (p.landK || 0) * 0.08 + (swim ? 0.35 : 0), 0);
+  if (down) c.play(c.idle, 0, 0.12);
+  else if (swim) c.play("jog", 0.7);
+  else if (air) c.play("jog", 0.25, 0.12);
+  else if (sp > 3.4) c.play("run", sp / 4.6);
+  else if (sp > 2.1) c.play("jog", sp / 2.9);
+  else if (sp > 0.3) c.play("walk", sp / 1.45);
+  else c.play("idle_m1", 1);
+  c.update(dt, false);
+}
+const _pw = new THREE.Vector3(), _pt2 = new THREE.Vector3(), _pq = new THREE.Quaternion(), _pd = new THREE.Vector3();
+const PW = (m, f, up, sd, out) => m.localToWorld(out.set(f, up, sd));
+function cityFists(u, m) {
+  if (!(player.aimT > 0 || player.punchT > 0)) return;
+  m.updateMatrixWorld(true);
+  const k = player.punchT > 0 ? Math.sin((1 - player.punchT / 0.22) * Math.PI) : 0;
+  armReach(u.arms[0], u.elbows[0], PW(m, 0.3, 1.42, -0.1, _pt2), PW(m, -0.1, 0.9, -0.6, _pw));
+  armReach(u.arms[1], u.elbows[1], PW(m, 0.27 + k * 0.38, 1.4, 0.12 - k * 0.08, new THREE.Vector3()), PW(m, -0.1, 0.9, 0.6, _pw));
+}
+function cityBat(u, m) {
+  m.updateMatrixWorld(true);
+  const swing = player.punchT > 0, k = swing ? 1 - player.punchT / 0.3 : 0, e = smooth01(k);
+  const hand = PW(m, lerp(0.05, 0.5, e), lerp(1.42, 1.05, e), lerp(0.28, -0.22, e), new THREE.Vector3());
+  armReach(u.arms[1], u.elbows[1], hand, PW(m, -0.2, 0.9, 0.7, _pw));
+  armReach(u.arms[0], u.elbows[0], PW(m, lerp(0.12, 0.42, e), lerp(1.3, 1.08, e), lerp(0.12, -0.12, e), _pt2), PW(m, -0.1, 0.9, -0.7, _pw));
+  // the bat sits in the right hand, pointing up over the shoulder, then sweeping across the front
+  u.elbows[1].userData.handBone.getWorldPosition(_pt2); m.worldToLocal(u.gun.position.copy(_pt2));
+  _pd.set(lerp(-0.35, 0.85, e), lerp(1, 0.1, e), lerp(0.15, -0.6, e)).normalize();
+  u.gun.quaternion.setFromUnitVectors(_pw.set(0, -1, 0), _pd);
 }
 function cityPose(p, u, dt, t, down, dead, moving, running, PP) {
   const c = u.city;
@@ -1178,15 +1247,16 @@ function aimGroup(o, fromW, toW) {
   o.parent.getWorldQuaternion(_ipq); o.quaternion.copy(_ipq.invert().multiply(_iq2)); o.updateMatrixWorld(true);
 }
 const _sh = new THREE.Vector3(), _el = new THREE.Vector3(), _hd = new THREE.Vector3(), _tg = new THREE.Vector3();
+const handPos = (lo, out) => lo.userData.handBone ? lo.userData.handBone.getWorldPosition(out) : lo.localToWorld(out.set(0, -0.29, 0));
 function armReach(up, lo, target, pole) {
-  up.getWorldPosition(_sh); lo.getWorldPosition(_el); lo.localToWorld(_hd.set(0, -0.29, 0));
+  up.getWorldPosition(_sh); lo.getWorldPosition(_el); handPos(lo, _hd);
   const l1 = _sh.distanceTo(_el), l2 = _el.distanceTo(_hd);
   _id.subVectors(target, _sh); const d = clamp(_id.length(), Math.abs(l1 - l2) + 1e-3, (l1 + l2) * 0.999); _id.normalize();
   const ca = clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1), sa = Math.sqrt(1 - ca * ca);
   _ie.subVectors(pole, _sh); _ie.addScaledVector(_id, -_ie.dot(_id)); if (_ie.lengthSq() < 1e-8) _ie.set(0, -1, 0); _ie.normalize();
   _tg.copy(_sh).addScaledVector(_id, ca * l1).addScaledVector(_ie, sa * l1);
   aimGroup(up, _el, _tg);
-  lo.localToWorld(_hd.set(0, -0.29, 0)); _if.copy(_sh).addScaledVector(_id, d); aimGroup(lo, _hd, _if);
+  handPos(lo, _hd); _if.copy(_sh).addScaledVector(_id, d); aimGroup(lo, _hd, _if);
 }
 let pgun = null, pgunKey = "", gunClock = 0;
 const QBASE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2); // gun -z -> person +x
@@ -1249,7 +1319,7 @@ function posePlayerGun(u, m, dt) {
   m.localToWorld(_pole.set(-0.1, 0.5 * Lh, -0.8));
   armReach(u.arms[0], u.elbows[0], lt, _pole);
   // what the left hand carries
-  const lw = u.elbows[0].localToWorld(_gw.set(0, -0.3, 0)), putInHand = (o) => { o.visible = true; G.inner.worldToLocal(o.position.copy(lw)); };
+  const lw = handPos(u.elbows[0], _gw), putInHand = (o) => { o.visible = true; G.inner.worldToLocal(o.position.copy(lw)); };
   if (pt.mag) {
     const st = rl ? rl.mag : "in";
     if (st === "in") { pt.mag.visible = true; pt.mag.position.fromArray(ho("mag")); }
@@ -1369,7 +1439,7 @@ const SPAWN = corner(8, 5, 1, 1);
 const STATION = corner(1, 2, 1, -1);
 const HOSPITAL = corner(3, 2, 1, 1);
 const player = { x: SPAWN.x + 4, z: SPAWN.z + 6, a: Math.PI, vx: 0, vz: 0, car: null, downT: 0, walk: 0, hp: 100, punchT: 0, aimT: 0, armor: 0, y: 0, vy: 0, swim: false, hurtT: 0,
-  mesh: personMesh(PLAYER_LOOK) };
+  mesh: CITY ? cityPerson(PLAYER_CITY) : personMesh(PLAYER_LOOK) };
 scene.add(player.mesh);
 let savedExtra = {};
 let money = 0, wanted = 0, wantedCool = 0, bustT = 0, tapes = [], storyIdx = 0, bestRace = 0;
@@ -2422,7 +2492,8 @@ function sync(dt) {
       const target = v.fallen || (!v.riderMesh && Math.hypot(v.vx, v.vz) < 0.5) ? 1.25 : clamp(yaw * Math.abs(spd) * 0.04, -0.6, 0.6);
       v.lean = (v.lean || 0) + (target - (v.lean || 0)) * (1 - Math.exp(-8 * dt));
       ud.lean.rotation.x = v.lean; ud.lean.position.y = v.lean > 1 ? 0.15 : 0;
-      if (v.riderMesh) {
+      if (v.riderMesh && v.riderMesh.userData.rider) { v.pedalT = (v.pedalT || 0) + Math.abs(spd) * dt * 1.6; citySeat(v.riderMesh, true, v.kind === "bicycle" ? v.pedalT : 0); }
+      else if (v.riderMesh) {
         const ru = v.riderMesh.userData, pedal = v.kind === "bicycle";
         v.pedalT = (v.pedalT || 0) + Math.abs(spd) * dt * 1.6;
         ru.body.rotation.z = pedal ? -0.35 : -0.55;
@@ -2465,9 +2536,10 @@ function sync(dt) {
     const pra = p.ra; p.ra += wrap(p.a - p.ra) * (isP ? 1 - Math.exp(-30 * dt) : 1 - Math.exp(-9 * dt));
     const turn = wrap(p.ra - pra) / Math.max(dt, 1e-3);
     m.position.set(p.x, (isP ? player.y : 0) + sink + (swim ? -0.75 : 0), p.z); m.rotation.y = -p.ra;
-    if (u.city) { cityPose(p, u, dt, t, down, dead, moving, running, PP); continue; }
+    if (u.city && !isP) { cityPose(p, u, dt, t, down, dead, moving, running, PP); continue; }
     const useMo = MOCAP && !down && !swim && p.fallK < 0.04;
-    if (useMo) mocapPose(p, u, dt, t, isP, moving, running, air, turn, jk, PP);
+    if (u.city) playerCityAnim(p, u, dt, down, swim, air);
+    else if (useMo) mocapPose(p, u, dt, t, isP, moving, running, air, turn, jk, PP);
     else {
       const amp = moving && !down && !swim ? (running ? 1.1 : 0.75) : 0, ph = p.walk || 0, s1 = Math.sin(ph);
       u.body.rotation.z = -Math.PI / 2 * p.fallK + (swim ? -1.3 : 0) * (1 - p.fallK) + (p.hurtT > 0 ? p.hurtT * 1.4 : 0);
@@ -2499,12 +2571,14 @@ function sync(dt) {
     if (!down && !swim) {
       if (isP) {
         const W = WEAPONS[inv.cur];
-        if (inv.cur === "bat") { const k = player.punchT > 0 ? 1 - player.punchT / 0.3 : 0; u.arms[1].rotation.set(player.punchT > 0 ? -1.2 + k * 2.4 : 0.2, 0, player.punchT > 0 ? 1.4 : 0.9); u.elbows[1].rotation.z = player.punchT > 0 ? 0.15 : 0.9; if (player.punchT > 0) u.torso.rotation.y = lerp(0.4, -0.4, k); }
+        if (inv.cur === "bat" && u.city) cityBat(u, m);
+        else if (inv.cur === "fists" && u.city) cityFists(u, m);
+        else if (inv.cur === "bat") { const k = player.punchT > 0 ? 1 - player.punchT / 0.3 : 0; u.arms[1].rotation.set(player.punchT > 0 ? -1.2 + k * 2.4 : 0.2, 0, player.punchT > 0 ? 1.4 : 0.9); u.elbows[1].rotation.z = player.punchT > 0 ? 0.15 : 0.9; if (player.punchT > 0) u.torso.rotation.y = lerp(0.4, -0.4, k); }
         else if (inv.cur === "fists") {
           if (player.aimT > 0 || player.punchT > 0) { u.arms[0].rotation.set(0.15, 0, 0.9); u.elbows[0].rotation.z = 1.9; u.arms[1].rotation.set(-0.15, 0, player.punchT > 0 ? Math.PI / 2 : 0.9); u.elbows[1].rotation.z = player.punchT > 0 ? 0.05 : 1.9; if (player.punchT > 0) u.torso.rotation.y = -0.35; }
         }
         else if (pgun) posePlayerGun(u, m, dt);
-        else { u.arms[1].rotation.set(0, 0, Math.PI / 2); u.elbows[1].rotation.z = 0.05; if (W.two) { u.arms[0].rotation.set(-0.5, 0, Math.PI / 2 - 0.25); u.elbows[0].rotation.z = 0.55; } }
+        else if (!u.city) { u.arms[1].rotation.set(0, 0, Math.PI / 2); u.elbows[1].rotation.z = 0.05; if (W.two) { u.arms[0].rotation.set(-0.5, 0, Math.PI / 2 - 0.25); u.elbows[0].rotation.z = 0.55; } }
       } else if (p.aimT > 0) { u.arms[1].rotation.set(0, 0, Math.PI / 2); u.elbows[1].rotation.z = 0.05; u.arms[0].rotation.set(-0.45, 0, Math.PI / 2 - 0.3); u.elbows[0].rotation.z = 0.5; }
       if (!isP) pedGun(p, u, p.aimT > 0 && !down);
     }

@@ -25,6 +25,10 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.2 (2026-12-14)
+- Neon Bay 3D: you are now a City People character too, with the same walk, jog and run as the townsfolk. Guns, reloads, fists and the bat are held with arm IK on the new skeleton, and you sit in cars and on bikes as the same person
+- Neon Bay 3D: townsfolk now wear their palettes the right way up (skin, hair and clothes had come out in the wrong colours)
+
 v12.1 (2026-12-14)
 - Neon Bay 3D: the sidewalks are full of City People. Nine animated townsfolk (casual men and women, an elder, a kid, a doctor and two construction workers) in 22 colour palettes walk at their own pace, check their phones, chat, stretch and dance, and run when trouble starts
 

@@ -28,7 +28,8 @@ export async function loadPeople() {
   const ok = chars.filter(Boolean); if (!ok.length) return null;
   const mats = PALETTES.map((n) => {
     const t = tl.load(BASE + 'palettes/' + n + '.png');
-    t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+    // the converted characters keep FBX-style UVs, so the palettes load with the usual flip
+    t.colorSpace = THREE.SRGBColorSpace; t.flipY = true; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
     return new THREE.MeshStandardMaterial({ map: t, roughness: 0.78, metalness: 0 });
   });
   // decode the packed library once into raw arrays; per character, clips keep only the bones that character has
@@ -63,20 +64,22 @@ export async function loadPeople() {
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
   // A person: an outer group the game positions (+x forward), an inner body that tips over when knocked down.
-  function make() {
-    const ch = pickChar(), clips = clipsFor(ch), sex = ch.sex;
-    const model = cloneSkinned(ch.scene), mat = pick(mats);
+  // opts.char / opts.palette pick a specific person (the player); otherwise someone random from the crowd
+  function make(opts = {}) {
+    const ch = (opts.char && ok.find((c) => c.f === opts.char)) || pickChar(), clips = clipsFor(ch), sex = ch.sex;
+    const model = cloneSkinned(ch.scene), mat = opts.palette != null ? mats[PALETTES.indexOf(opts.palette)] || mats[0] : pick(mats);
     model.traverse((o) => { if (o.isMesh) { o.material = mat; o.castShadow = true; o.frustumCulled = false; } });
     model.rotation.y = Math.PI / 2; // the characters face +z; Neon Bay people face +x
-    model.scale.multiplyScalar(0.94 + Math.random() * 0.12);
+    if (!opts.char) model.scale.multiplyScalar(0.94 + Math.random() * 0.12);
     const body = new THREE.Group(); body.add(model);
     const mixer = new THREE.AnimationMixer(model);
     const style = ch.slow ? 'slow' : pick(['walk', 'walk', 'walk', 'slow', 'phonewalk']);
     const idle = Math.random() < 0.18 ? pick(FUN) : pick(IDLES[sex]);
     const clip = (base) => clips[base + '_' + sex] || clips[base] || clips['walk_' + sex];
     let cur = null, curName = '', acc = 0, skip = 0;
+    const bones = {}; model.traverse((o) => { if (o.isBone) bones[o.name] = o; });
     const ctl = {
-      kid: !!ch.kid, sex, style, idle, gait: GAIT[style],
+      kid: !!ch.kid, sex, style, idle, gait: GAIT[style], bones,
       play(name, timeScale = 1, fade = 0.25) {
         if (name !== curName) {
           const c = /^(walk|slow|phonewalk|jog|run)$/.test(name) ? clip(name) : clips[name] || clips[idle] || clips['idle_' + sex + '1'];
