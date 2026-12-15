@@ -31,8 +31,69 @@ export function prepClips(clips, src) {
   return out;
 }
 
+/* ---------- skins: the armour plates, the cloth, the stripes and the visor repainted, with optional patterns ---------- */
+// a: armour, b: cloth, c: stripes, v: visor, pat: 0 plain, 1 camo, 2 tiger stripes, 3 digital camo, 4 two-tone split; p1/p2: pattern colours
+export const SKINS = {
+  ranger:   { name: 'Ranger',        a: '#d9b48c', b: '#4b5a36', c: '#b02a22', v: '#5a6e7a' },
+  volt:     { name: 'Volt',          a: '#ffd21f', b: '#1d1d24', c: '#00b8ff', v: '#1a1a1a' },
+  coral:    { name: 'Coral',         a: '#ff7d6b', b: '#2a4a7a', c: '#ffffff', v: '#7fd8ff' },
+  midnight: { name: 'Midnight',      a: '#3a3550', b: '#15151f', c: '#a855f7', v: '#c08cff' },
+  frost:    { name: 'Frost',         a: '#eef4fa', b: '#8fa6bd', c: '#3ab8ff', v: '#9fe2ff' },
+  ember:    { name: 'Ember',         a: '#c0392b', b: '#2b2b2b', c: '#ff9f1a', v: '#ffb347' },
+  woodland: { name: 'Woodland Camo', a: '#6b7a44', b: '#3a3324', c: '#2a2a20', v: '#3a4a3a', pat: 1, p1: '#4a5530', p2: '#2e2a1e' },
+  desert:   { name: 'Desert Camo',   a: '#d6c08e', b: '#8a7350', c: '#6a4a2a', v: '#c8a060', pat: 1, p1: '#b89868', p2: '#8a6a44' },
+  urban:    { name: 'Urban Camo',    a: '#9aa0a8', b: '#2e3238', c: '#e8e8e8', v: '#40505c', pat: 3, p1: '#6c727a', p2: '#3e4248' },
+  tiger:    { name: 'Tiger',         a: '#f08a1c', b: '#1a1a1a', c: '#ffffff', v: '#2a2a2a', pat: 2, p1: '#1a1410', p2: '#1a1410' },
+  arctic:   { name: 'Arctic Camo',   a: '#f2f5f8', b: '#d8dee4', c: '#2a3a4a', v: '#6a8aa0', pat: 3, p1: '#c8d0d8', p2: '#8e9aa6' },
+  toxic:    { name: 'Toxic',         a: '#8cff2e', b: '#111511', c: '#111511', v: '#c8ff40' },
+  cobalt:   { name: 'Cobalt',        a: '#2f6fd8', b: '#4a4e56', c: '#ff8a1c', v: '#ffb060' },
+  gold:     { name: 'Gold Rush',     a: '#e8b83a', b: '#2a2416', c: '#ffffff', v: '#ffd970' },
+  sakura:   { name: 'Sakura',        a: '#ffb7cf', b: '#f4f0ee', c: '#e0507a', v: '#ff8fb0' },
+  jester:   { name: 'Jester',        a: '#7b2fd0', b: '#1d1d24', c: '#38e070', v: '#38e070', pat: 4, p1: '#38e070', p2: '#38e070' },
+  phantom:  { name: 'Phantom',       a: '#1c1e22', b: '#0e0f12', c: '#ff2d55', v: '#ff2d55' },
+  marine:   { name: 'Marine',        a: '#2ea8a0', b: '#1f3c52', c: '#ffd34a', v: '#ffd34a' },
+};
+export const BOT_SKINS = Object.keys(SKINS);
+const SKIN_GLSL = `
+  {
+    vec3 lc = diffuseColor.rgb, sc = pow(max(lc, vec3(0.0)), vec3(1.0 / 2.2));
+    float mx = max(sc.r, max(sc.g, sc.b)), mn = min(sc.r, min(sc.g, sc.b)), dl = mx - mn, sat = mx > 0.0 ? dl / mx : 0.0, h = 0.0;
+    if (dl > 1e-4) { if (mx == sc.r) h = mod((sc.g - sc.b) / dl, 6.0); else if (mx == sc.g) h = (sc.b - sc.r) / dl + 2.0; else h = (sc.r - sc.g) / dl + 4.0; }
+    h *= 60.0;
+    float armor = smoothstep(0.36, 0.5, mx) * step(6.0, h) * (1.0 - smoothstep(48.0, 60.0, h)) * smoothstep(0.1, 0.2, sat) * (1.0 - smoothstep(0.72, 0.86, sat));
+    float cloth = step(55.0, h) * (1.0 - step(160.0, h)) * smoothstep(0.08, 0.16, sat) * (1.0 - smoothstep(0.45, 0.6, mx)) * smoothstep(0.08, 0.14, mx);
+    float stripe = (1.0 - step(14.0, h) + step(340.0, h)) * smoothstep(0.42, 0.6, sat) * smoothstep(0.22, 0.36, mx);
+    float lm = dot(lc, vec3(0.2126, 0.7152, 0.0722));
+    vec3 A = uSkinA;
+    if (uSkinPat > 0.5) {
+      vec2 q = vMapUv * 11.0;
+      float n;
+      if (uSkinPat > 3.5) n = step(0.5, fract(vMapUv.x * 3.0)) * 0.8 + 0.1;
+      else if (uSkinPat > 2.5) { vec2 g = floor(vMapUv * 90.0); n = 0.6 * skinNoise(g * 0.11) + 0.4 * skinNoise(g * 0.37 + 7.0); }
+      else if (uSkinPat > 1.5) n = 0.5 + 0.5 * sin(vMapUv.x * 70.0 + 4.0 * skinNoise(q * 0.7) + 2.0 * skinNoise(q * 2.3));
+      else n = 0.65 * skinNoise(q) + 0.35 * skinNoise(q * 2.7 + 3.1);
+      if (uSkinPat > 1.5 && uSkinPat < 2.5) A = mix(uSkinA, uSkinP1, smoothstep(0.78, 0.84, n));
+      else A = mix(mix(uSkinA, uSkinP1, smoothstep(0.46, 0.5, n)), uSkinP2, smoothstep(0.62, 0.66, n));
+    }
+    lc = mix(lc, A * clamp(lm / 0.46, 0.25, 1.35), armor);
+    lc = mix(lc, uSkinB * clamp(lm / 0.065, 0.3, 1.6), cloth * (1.0 - armor));
+    lc = mix(lc, uSkinC * clamp(lm / 0.09, 0.4, 1.4), stripe * (1.0 - armor));
+    diffuseColor.rgb = lc;
+  }`;
+function applySkin(m, sk) {
+  const u = { uSkinA: { value: new THREE.Color(sk.a) }, uSkinB: { value: new THREE.Color(sk.b) }, uSkinC: { value: new THREE.Color(sk.c) },
+    uSkinP1: { value: new THREE.Color(sk.p1 || sk.a) }, uSkinP2: { value: new THREE.Color(sk.p2 || sk.a) }, uSkinPat: { value: sk.pat || 0 } };
+  m.color.setRGB(1, 1, 1);
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.fragmentShader = 'uniform vec3 uSkinA, uSkinB, uSkinC, uSkinP1, uSkinP2; uniform float uSkinPat;\nfloat skinHash(vec2 p){return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);}\nfloat skinNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(skinHash(i),skinHash(i+vec2(1,0)),f.x),mix(skinHash(i+vec2(0,1)),skinHash(i+vec2(1,1)),f.x),f.y);}\n'
+      + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef USE_MAP' + SKIN_GLSL + '\n#endif');
+  };
+  m.customProgramCacheKey = () => 'stormfallSkin';
+}
+
 /* ---------- building one soldier ---------- */
-export function buildSoldier(src, clips, { height = 1.85, tint = null, tintK = 0.14 } = {}) {
+export function buildSoldier(src, clips, { height = 1.85, tint = null, tintK = 0.14, skin = null } = {}) {
   const root = new THREE.Group();
   const s = cloneSkinned(src), bones = {};
   s.traverse((o) => {
@@ -40,8 +101,9 @@ export function buildSoldier(src, clips, { height = 1.85, tint = null, tintK = 0
     if (o.isMesh) {
       o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true;
       const m = o.material = o.material.clone();
-      if (/visor/i.test(m.name)) { m.metalness = 0.85; m.roughness = 0.12; }
-      else { m.roughness = 0.72; m.metalness = 0.05; if (tint) m.color.copy(new THREE.Color(1, 1, 1).lerp(new THREE.Color(tint), tintK)); }
+      const sk = skin && SKINS[skin];
+      if (/visor/i.test(m.name)) { m.metalness = 0.85; m.roughness = 0.12; if (sk) m.color.set(sk.v).lerp(new THREE.Color(1, 1, 1), 0.25); }
+      else { m.roughness = 0.72; m.metalness = 0.05; if (sk) { applySkin(m, sk); if (skin === 'gold') { m.metalness = 0.55; m.roughness = 0.35; } } else if (tint) m.color.copy(new THREE.Color(1, 1, 1).lerp(new THREE.Color(tint), tintK)); }
     }
   });
   s.updateMatrixWorld(true);

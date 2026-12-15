@@ -25,6 +25,10 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.11 (2026-12-15)
+- Stormfall skins: soldiers come in 18 skins, with the armour, cloth, stripes and visor repainted. There are plain colours (Volt, Coral, Midnight, Frost, Ember, Toxic, Cobalt, Gold Rush, Sakura, Phantom, Marine), patterns (Woodland, Desert, Urban and Arctic camo, Tiger stripes, Jester) and the original Ranger. Every bot gets a random skin, and the six outfits in the menu each have their own
+- Stormfall aiming: every gun has its own sight and zoom when you aim. Pistol: a tight cross with a dot. SMG: a green holographic circle. Shotgun: a wide ring showing the pellet spread. Assault rifle: a red dot in a reflex sight, zoomed furthest. Rocket launcher: a yellow box with drop marks. The sniper scope now has thick outer posts, range dots and a red centre dot
+
 v12.10 (2026-12-15)
 - Stormfall: skydiving and gliding have their own poses. In freefall your soldier lies belly-down with the back arched and arms and legs spread; with the glider open they hang upright, both hands gripping its bars, legs swinging a little
 

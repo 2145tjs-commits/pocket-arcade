@@ -161,7 +161,7 @@ const aurl = (p) => { try { return chrome.runtime.getURL(p); } catch { return p;
 const GAMES = [
   { id: 'lumenfall', ver: '1.1', name: 'Lumenfall', tag: 'Voxel survival', blurb: 'Punch trees, craft tools, mine for iron and survive the night against zombies in a blocky world lit with soft shadows, rippling water, caustics and god rays.', color: '#ff7a59', badges: ['3D', 'Survival', 'New'] },
   { id: 'frostline', ver: '1.2', name: 'Frostline', tag: 'First-person shooter', blurb: 'Hold Outpost 07 in a mountain snowstorm. Take down five waves of rogue drones and face the carrier in a first-person firefight.', color: '#ff673c', badges: ['3D', 'Solo', 'FPS'] },
-  { id: 'stormfall', ver: '2.4', name: 'Stormfall', tag: '3D battle royale', blurb: 'Skydive onto a hilly island, loot chests, build forts and be the last one standing. Play online with friends.', color: '#8a5cff', badges: ['3D', 'Online', 'Building'] },
+  { id: 'stormfall', ver: '2.5', name: 'Stormfall', tag: '3D battle royale', blurb: 'Skydive onto a hilly island, loot chests, build forts and be the last one standing. Play online with friends.', color: '#8a5cff', badges: ['3D', 'Online', 'Building'] },
   { id: 'neon-bay-3d', ver: '4.5', name: 'Neon Bay 3D', tag: 'Open-world city', blurb: 'Cruise a neon beach city with missions, cars, bikes, shops to rob, an armory, a garage and the bay all around.', color: '#ff4fd8', badges: ['3D', 'Story', 'Cars'] },
   { id: 'redline-rally', ver: '1.3', name: 'Redline Rally', tag: '3D circuit racing', blurb: 'Race five rivals round a twisting mountain circuit. Pick your car and paint, drift the hairpins with the handbrake and chase the lap record.', color: '#ff4a3d', badges: ['3D', 'Racing', 'Cars'] },
   { id: 'nitro-pitch', ver: '2.7', name: 'Nitro Pitch', tag: '3D car soccer', blurb: 'Drive the walls, flip, aerial and boost to smash a giant ball into the goal. 1v1, 2v2, 3v3, split screen and free play.', color: '#3fa9ff', badges: ['3D', 'Sports', 'Aerials'] },
@@ -296,7 +296,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '12.10'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '12.11'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

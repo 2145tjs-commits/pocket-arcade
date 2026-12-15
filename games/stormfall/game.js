@@ -13,7 +13,7 @@ import { ShaderPass } from './vendor/postprocessing/ShaderPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { GradeShader, AOShader } from '../lost-levels/fx.js';
 import { buildGun, buildPickaxe } from './guns.js';
-import { prepClips, buildSoldier, poseSoldier, setHeld, updateDebris, clearDebris } from './soldier.js';
+import { prepClips, buildSoldier, poseSoldier, setHeld, updateDebris, clearDebris, BOT_SKINS } from './soldier.js';
 // the soldier: a rigged character with motion-capture moves, holding detailed guns with both hands
 const SOLDIER = await (async () => {
   try {
@@ -85,6 +85,8 @@ const WEAPONS = {
   sniper: { name: 'Sniper Rifle', ammo: 'heavy', dmg: 105, rate: 0.45, mag: 1, reload: 2.4, spread: 0.06, aimSpread: 0.0015, range: 700, head: 2.5, auto: false, scope: true, sound: 'big', recoil: 0.06 },
   rocket: { name: 'Rocket Launcher', ammo: 'rockets', dmg: 95, rate: 0.75, mag: 1, reload: 2.8, spread: 0.01, range: 400, head: 1, auto: false, rocket: true, sound: 'rocket', recoil: 0.04 },
 };
+// aiming down sights: each gun zooms its own amount and shows its own sight (the sniper looks through a full scope)
+const ADS = { pistol: { zoom: 0.86, ret: 'dot' }, smg: { zoom: 0.82, ret: 'holo' }, shotgun: { zoom: 0.9, ret: 'ring' }, ar: { zoom: 0.68, ret: 'red' }, sniper: { zoom: 0.25, ret: 'scope' }, rocket: { zoom: 0.8, ret: 'rocket' } };
 const HEALS = {
   bandage: { name: 'Bandage', hp: 15, cap: 75, time: 3.2, stack: 15, give: 5, rar: 0 },
   medkit: { name: 'Med Kit', hp: 100, cap: 100, time: 7, stack: 3, give: 1, rar: 1 },
@@ -103,12 +105,12 @@ const DIFFS = [
 ];
 const COUNTS = [16, 30, 50];
 const OUTFITS = [
-  { name: 'Ranger', shirt: '#2f7d4f', pants: '#3b3326', accent: '#d9a441', hair: '#3a2414', skin: '#e0ac7e', hairStyle: 0, face: 0, shoes: '#2a2a2a', top: 3, jacket: '#4a5a3a', pads: true, gloves: true, eyes: '#3a6a3a' },
-  { name: 'Volt', shirt: '#ffd400', pants: '#1d1d24', accent: '#00c2ff', hair: '#101010', skin: '#8d5a3b', hairStyle: 2, face: 2, shoes: '#f2f2f2', top: 1, eyes: '#1a1a1a' },
-  { name: 'Coral', shirt: '#ff6f61', pants: '#2a4a7a', accent: '#ffffff', hair: '#f3d36b', skin: '#f1c7a1', hairStyle: 3, face: 0, shoes: '#ffffff', top: 0, eyes: '#2a5a8a' },
-  { name: 'Midnight', shirt: '#24203a', pants: '#141420', accent: '#a855f7', hair: '#d8d8e0', skin: '#c68b62', hairStyle: 1, face: 1, shoes: '#111111', top: 2, jacket: '#2e2a48', glasses: true, eyes: '#3a2414' },
-  { name: 'Frost', shirt: '#bfe6ff', pants: '#3d5a80', accent: '#5ec8ff', hair: '#ffffff', skin: '#f5d0b5', hairStyle: 5, face: 3, shoes: '#3d5a80', top: 1, gloves: true, eyes: '#2a5a8a' },
-  { name: 'Ember', shirt: '#c0392b', pants: '#2b2b2b', accent: '#ff9f1a', hair: '#ff6a00', skin: '#6e4630', hairStyle: 4, face: 2, shoes: '#2b2b2b', top: 2, jacket: '#3a1a14', beard: true, eyes: '#1a1a1a' },
+  { name: 'Ranger', suit: 'ranger', shirt: '#2f7d4f', pants: '#3b3326', accent: '#d9a441', hair: '#3a2414', skin: '#e0ac7e', hairStyle: 0, face: 0, shoes: '#2a2a2a', top: 3, jacket: '#4a5a3a', pads: true, gloves: true, eyes: '#3a6a3a' },
+  { name: 'Volt', suit: 'volt', shirt: '#ffd400', pants: '#1d1d24', accent: '#00c2ff', hair: '#101010', skin: '#8d5a3b', hairStyle: 2, face: 2, shoes: '#f2f2f2', top: 1, eyes: '#1a1a1a' },
+  { name: 'Coral', suit: 'coral', shirt: '#ff6f61', pants: '#2a4a7a', accent: '#ffffff', hair: '#f3d36b', skin: '#f1c7a1', hairStyle: 3, face: 0, shoes: '#ffffff', top: 0, eyes: '#2a5a8a' },
+  { name: 'Midnight', suit: 'midnight', shirt: '#24203a', pants: '#141420', accent: '#a855f7', hair: '#d8d8e0', skin: '#c68b62', hairStyle: 1, face: 1, shoes: '#111111', top: 2, jacket: '#2e2a48', glasses: true, eyes: '#3a2414' },
+  { name: 'Frost', suit: 'frost', shirt: '#bfe6ff', pants: '#3d5a80', accent: '#5ec8ff', hair: '#ffffff', skin: '#f5d0b5', hairStyle: 5, face: 3, shoes: '#3d5a80', top: 1, gloves: true, eyes: '#2a5a8a' },
+  { name: 'Ember', suit: 'ember', shirt: '#c0392b', pants: '#2b2b2b', accent: '#ff9f1a', hair: '#ff6a00', skin: '#6e4630', hairStyle: 4, face: 2, shoes: '#2b2b2b', top: 2, jacket: '#3a1a14', beard: true, eyes: '#1a1a1a' },
 ];
 const BOT_NAMES = ['PixelPanda', 'TacoTornado', 'BuildBuddy', 'NoodleNinja', 'CaptainCrate', 'SoggyWaffle', 'ZapZebra', 'RampRacer', 'MossyMango', 'CloudKicker', 'LlamaDrama', 'TurboTurnip', 'QuietQuokka', 'BlockBandit', 'SunnySide', 'FrostyFox', 'GlitchGoose', 'PebblePirate', 'MegaMuffin', 'WobbleBot', 'LuckyLemon', 'SneakySloth', 'BoltBadger', 'CrispyKoala', 'DizzyDingo', 'HoverHippo', 'JellyJet', 'KettleKing', 'MapleMoose', 'NovaNugget', 'OrbitOtter', 'PlankPilot', 'RustyRaven', 'SalsaShark', 'TinyTitan', 'UmbraUnicorn', 'VelvetViper', 'WaffleWizard', 'YonderYak', 'ZestyZorro', 'AcornAce', 'BreezyBee', 'ComboCrab', 'DuneDuck', 'EchoEel', 'FizzFalcon', 'GummyGator', 'HazelHawk', 'IcyIbis'];
 const POI_NAMES = ['Rustbolt Yard', 'Pinecrest', 'Copper Market', 'Old Mill', 'Harbor Point', 'Cedar Ridge', 'Granite Quarry', 'Sunflower Farm'];
@@ -1046,7 +1048,7 @@ const SHIRTS = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#1abc9c'
 const PANTS = ['#2c3e50', '#3b3326', '#1d1d24', '#4a5a3a', '#5a3a2a', '#2a4a7a', '#666666'];
 const ACCENTS = ['#ffcc00', '#00c2ff', '#ff3d7f', '#7bff4f', '#ffffff', '#ff8a00', '#a855f7'];
 const HAIRS = ['#101010', '#3a2414', '#7a4a1f', '#f3d36b', '#d8d8e0', '#ff6a00', '#5ec8ff'];
-const randLook = () => ({ skin: pick(SKINS), shirt: pick(SHIRTS), pants: pick(PANTS), accent: pick(ACCENTS), hair: pick(HAIRS), hairStyle: randi(0, 5), face: randi(0, 3), shoes: pick(['#222222', '#f2f2f2', '#7a4a2a', '#2d5bd1']), top: randi(0, 3), jacket: pick(['#3b3f58', '#4a5a3a', '#6b2f2a', '#2a4a6b', '#5a4632', '#222222']), pads: Math.random() < 0.3, gloves: Math.random() < 0.35, glasses: Math.random() < 0.15, beard: Math.random() < 0.2, eyes: pick(['#3a2414', '#2a5a8a', '#3a6a3a', '#1a1a1a']) });
+const randLook = () => ({ suit: pick(BOT_SKINS), skin: pick(SKINS), shirt: pick(SHIRTS), pants: pick(PANTS), accent: pick(ACCENTS), hair: pick(HAIRS), hairStyle: randi(0, 5), face: randi(0, 3), shoes: pick(['#222222', '#f2f2f2', '#7a4a2a', '#2d5bd1']), top: randi(0, 3), jacket: pick(['#3b3f58', '#4a5a3a', '#6b2f2a', '#2a4a6b', '#5a4632', '#222222']), pads: Math.random() < 0.3, gloves: Math.random() < 0.35, glasses: Math.random() < 0.15, beard: Math.random() < 0.2, eyes: pick(['#3a2414', '#2a5a8a', '#3a6a3a', '#1a1a1a']) });
 const gliderGeo = new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0, 1.3), new THREE.Vector2(-1.9, -0.7), new THREE.Vector2(0, -0.3), new THREE.Vector2(1.9, -0.7)])).rotateX(-Math.PI / 2);
 const blobGeo = new THREE.CircleGeometry(0.55, 16).rotateX(-Math.PI / 2), blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false });
 // ---- smooth characters: rounded parts merged into one mesh per body segment ----
@@ -1239,7 +1241,7 @@ function makeChar({ id, name, look, ctl }) {
   c.mesh = charMesh(look); c.mesh.visible = false; c.mesh.traverse((o) => { if (o.isMesh && o.material !== blobMat) o.castShadow = true; }); scene.add(c.mesh);
   if (SOLDIER) {
     const tint = new THREE.Color(look.shirt || '#8a8f70');
-    c.rig = buildSoldier(SOLDIER.src, SOLDIER.clips, { height: 1.85, tint });
+    c.rig = buildSoldier(SOLDIER.src, SOLDIER.clips, { height: 1.85, tint, skin: look.suit || 'ranger' });
     scene.add(c.rig.root); c.holder = c.rig.holder; scene.add(c.holder); c.rig.root.visible = false;
     const u = c.mesh.userData; if (u.glider) { u.glider.parent.remove(u.glider); u.glider.position.set(0, 2.4, 0); c.rig.root.add(u.glider); }
   }
@@ -2136,7 +2138,8 @@ function updateCamera(dt) {
   const s = shake * 0.15;
   camera.position.set(px + rand(-s, s), py + rand(-s, s), pz + rand(-s, s));
   camera.lookAt(px + _fwd.x, py + _fwd.y, pz + _fwd.z);
-  const base = save.fov || 72, fov = scoped ? 18 : c.aiming ? base * 0.76 : air ? base + 6 : base;
+  const adsW = c.aiming && holdingWeapon(c) ? ADS[c.inv[c.slot].id] : null;
+  const base = save.fov || 72, fov = scoped ? 18 : adsW ? base * adsW.zoom : c.aiming ? base * 0.76 : air ? base + 6 : base;
   sun.position.set(c.x + 120, 220, c.z + 80); sun.target.position.set(c.x, 0, c.z);
   camera.fov = lerp(camera.fov, fov, Math.min(1, dt * 14)); camera.updateProjectionMatrix();
   const camNear = c === player && Math.hypot(camera.position.x - hx, camera.position.y - hy, camera.position.z - hz) < 1.0;
@@ -2377,15 +2380,26 @@ function drawHUD() {
   const cx = W / 2, cy = H / 2;
   if (scoped) {
     const R = Math.min(W, H) * 0.42; g.fillStyle = '#000'; g.beginPath(); g.rect(0, 0, W, H); g.arc(cx, cy, R, 0, Math.PI * 2, true); g.fill();
-    g.strokeStyle = 'rgba(0,0,0,.85)'; g.lineWidth = 2; g.beginPath(); g.moveTo(cx - R, cy); g.lineTo(cx + R, cy); g.moveTo(cx, cy - R); g.lineTo(cx, cy + R); g.stroke();
+    // the lens: a dark rim, thick outer posts, a fine centre cross with range dots
+    const rim = g.createRadialGradient(cx, cy, R * 0.82, cx, cy, R); rim.addColorStop(0, 'rgba(0,0,0,0)'); rim.addColorStop(1, 'rgba(0,0,0,.75)');
+    g.fillStyle = rim; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(0,0,0,.9)'; const pw = 6, inner = R * 0.34;
+    g.fillRect(cx - R, cy - pw / 2, R - inner, pw); g.fillRect(cx + inner, cy - pw / 2, R - inner, pw); g.fillRect(cx - pw / 2, cy + inner, pw, R - inner); g.fillRect(cx - pw / 2, cy - R, pw, R - inner);
+    g.strokeStyle = 'rgba(0,0,0,.9)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(cx - inner, cy); g.lineTo(cx + inner, cy); g.moveTo(cx, cy - inner); g.lineTo(cx, cy + inner); g.stroke();
+    g.fillStyle = 'rgba(0,0,0,.9)'; for (let k = 1; k <= 4; k++) { const o = inner * k / 5; for (const [dx, dy] of [[o, 0], [-o, 0], [0, o], [0, -o]]) { g.beginPath(); g.arc(cx + dx, cy + dy, 2.2, 0, 7); g.fill(); } }
+    g.fillStyle = '#ff3b30'; g.beginPath(); g.arc(cx, cy, 1.8, 0, 7); g.fill();
   } else if (c.alive && c.state === 'ground') {
     if (buildMode) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.strokeRect(cx - 6, cy - 6, 12, 12); }
     else {
       const it = c.slot >= 0 ? c.inv[c.slot] : null;
       const sp = it && it.kind === 'weapon' ? WEAPONS[it.id].spread * (c.aiming ? 0.5 : 1) * (Math.hypot(c.vx, c.vz) > 1 ? 1.35 : 1) * (c.grounded ? 1 : 1.6) : 0.01;
-      const gap = 5 + sp * 420; g.strokeStyle = '#fff'; g.lineWidth = 2;
-      g.beginPath(); g.moveTo(cx - gap - 8, cy); g.lineTo(cx - gap, cy); g.moveTo(cx + gap, cy); g.lineTo(cx + gap + 8, cy); g.moveTo(cx, cy - gap - 8); g.lineTo(cx, cy - gap); g.moveTo(cx, cy + gap); g.lineTo(cx, cy + gap + 8); g.stroke();
-      g.fillStyle = '#fff'; g.fillRect(cx - 1, cy - 1, 2, 2);
+      const gap = 5 + sp * 420, ads = c.aiming && it && it.kind === 'weapon' ? ADS[it.id] : null;
+      if (ads) drawSight(g, cx, cy, ads.ret, gap);
+      else {
+        g.strokeStyle = '#fff'; g.lineWidth = 2;
+        g.beginPath(); g.moveTo(cx - gap - 8, cy); g.lineTo(cx - gap, cy); g.moveTo(cx + gap, cy); g.lineTo(cx + gap + 8, cy); g.moveTo(cx, cy - gap - 8); g.lineTo(cx, cy - gap); g.moveTo(cx, cy + gap); g.lineTo(cx, cy + gap + 8); g.stroke();
+        g.fillStyle = '#fff'; g.fillRect(cx - 1, cy - 1, 2, 2);
+      }
     }
   }
   if (hitMark.t > 0) { g.strokeStyle = hitMark.head ? '#ffd23f' : '#ffffff'; g.lineWidth = 2.5; const a = 7, b = 14; g.beginPath(); for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.moveTo(cx + sx * a, cy + sy * a); g.lineTo(cx + sx * b, cy + sy * b); } g.stroke(); }
@@ -2458,6 +2472,33 @@ function drawHUD() {
 }
 /* ---------- durability meter for whatever build or natural object you aim at ---------- */
 const meter = { ref: null, kind: null, t: 0, shown: 0, trail: 1, trailRef: null, delay: 0, lastHp: 0, shake: 0, critT: 0, smooth: 1 };
+// the sight each gun shows while aiming (gap: how far the shots can stray, in pixels)
+function drawSight(g, cx, cy, kind, gap) {
+  g.save(); g.lineCap = 'round';
+  const outline = (draw, col, w) => { g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = w + 2; draw(); g.stroke(); g.strokeStyle = col; g.lineWidth = w; draw(); g.stroke(); };
+  if (kind === 'dot') { // pistol: a tight cross with a dot
+    outline(() => { g.beginPath(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(cx + dx * (gap * 0.6 + 3), cy + dy * (gap * 0.6 + 3)); g.lineTo(cx + dx * (gap * 0.6 + 8), cy + dy * (gap * 0.6 + 8)); } }, '#fff', 2);
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(cx, cy, 2.2, 0, 7); g.fill();
+  } else if (kind === 'holo') { // SMG: a holographic circle with a centre dot
+    outline(() => { g.beginPath(); g.arc(cx, cy, Math.max(12, gap), 0, 7); }, 'rgba(120,255,170,.95)', 1.6);
+    g.fillStyle = 'rgba(120,255,170,1)'; g.beginPath(); g.arc(cx, cy, 2, 0, 7); g.fill();
+  } else if (kind === 'ring') { // shotgun: a wide ring showing the pellet spread, with four brackets
+    const r = Math.max(20, gap);
+    outline(() => { g.beginPath(); g.arc(cx, cy, r, 0, 7); }, 'rgba(255,255,255,.9)', 1.5);
+    outline(() => { g.beginPath(); for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4; g.moveTo(cx + Math.cos(a) * (r + 4), cy + Math.sin(a) * (r + 4)); g.lineTo(cx + Math.cos(a) * (r + 11), cy + Math.sin(a) * (r + 11)); } }, '#fff', 2);
+    g.fillStyle = '#fff'; g.fillRect(cx - 1, cy - 1, 2, 2);
+  } else if (kind === 'red') { // assault rifle: a red dot in a reflex sight's frame
+    const r = 26; g.fillStyle = 'rgba(160,200,255,.07)'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
+    outline(() => { g.beginPath(); g.arc(cx, cy, r, 0, 7); }, 'rgba(30,34,40,.8)', 3);
+    const glow = g.createRadialGradient(cx, cy, 0, cx, cy, 8); glow.addColorStop(0, 'rgba(255,60,50,.9)'); glow.addColorStop(1, 'rgba(255,60,50,0)');
+    g.fillStyle = glow; g.beginPath(); g.arc(cx, cy, 8, 0, 7); g.fill(); g.fillStyle = '#ff2a20'; g.beginPath(); g.arc(cx, cy, 2.4, 0, 7); g.fill();
+  } else if (kind === 'rocket') { // rocket launcher: a box with range marks for the drop
+    outline(() => { g.beginPath(); const s = 18; g.moveTo(cx - s, cy - s + 6); g.lineTo(cx - s, cy - s); g.lineTo(cx - s + 6, cy - s); g.moveTo(cx + s - 6, cy - s); g.lineTo(cx + s, cy - s); g.lineTo(cx + s, cy - s + 6); g.moveTo(cx - s, cy + s - 6); g.lineTo(cx - s, cy + s); g.lineTo(cx - s + 6, cy + s); g.moveTo(cx + s - 6, cy + s); g.lineTo(cx + s, cy + s); g.lineTo(cx + s, cy + s - 6); }, '#ffd23f', 2);
+    outline(() => { g.beginPath(); for (let k = 1; k <= 3; k++) { const y = cy + 18 + k * 9, w = 10 - k * 2; g.moveTo(cx - w, y); g.lineTo(cx + w, y); } }, '#ffd23f', 1.5);
+    g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(cx, cy, 2, 0, 7); g.fill();
+  }
+  g.restore();
+}
 const PROP_NAMES = { tree: 'Tree', rock: 'Rock', car: 'Car', lamp: 'Street lamp', house: 'House' };
 function drawDurability(g, W, H) {
   const ar = aimRay(), r = rayCast(ar.o, ar.d, 60, { noChars: true });
