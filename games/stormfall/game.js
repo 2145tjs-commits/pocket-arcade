@@ -37,6 +37,22 @@ const SUIT = SOLDIER ? null : await (async () => {
     return src;
   } catch (e) { console.warn('suit model failed to load; using the old characters', e); return null; }
 })();
+// the town houses: a pack of twenty low-poly houses, baked to vertex colours with collision boxes (models/houses.*)
+const HOUSES = await (async () => {
+  try {
+    const get = async (f, t) => { const r = await fetch('models/' + f); if (!r.ok) throw new Error(f + ' ' + r.status); return t === 'json' ? r.json() : r.arrayBuffer(); };
+    const [idx, buf] = await Promise.all([get('houses.json', 'json'), get('houses.bin')]);
+    return idx.map((h) => {
+      const q = new Int16Array(buf, h.off, h.verts * 3), p = new Float32Array(q.length); for (let i = 0; i < q.length; i++) p[i] = q[i] * 0.01;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(buf, h.off + h.verts * 6, h.verts * 3), 3, true));
+      g.setIndex(new THREE.BufferAttribute(h.i32 ? new Uint32Array(buf, h.ioff, h.tris * 3) : new Uint16Array(buf, h.ioff, h.tris * 3), 1));
+      g.computeBoundingSphere();
+      return { geo: g, size: h.size, boxes: h.boxes };
+    });
+  } catch (e) { console.warn('house models failed to load; the towns use built houses', e); return null; }
+})();
 
 /* ================= helpers ================= */
 const $ = (id) => document.getElementById(id);
@@ -457,7 +473,7 @@ for (const p of POIS) {
 }
 const reserved = new Set();
 const houseSpecs = [], chestSpots = [], lootSpots = [];
-const blockSpecs = [], lampSpecs = [], parkTrees = [], parkedCars = [];
+const blockSpecs = [], lampSpecs = [], parkTrees = [], parkedCars = [], townHouses = [];
 const PAINT = {
   wood: ['#ffffff', '#ffffff', '#f6e4c2', '#d6e4f2', '#f2d2c8', '#dcecd0', '#cfc8be', '#fff2b8'],
   brick: ['#ffffff', '#ffffff', '#f4dccb', '#dcd2cb', '#eac2ae', '#c9b8b0'],
@@ -552,6 +568,19 @@ for (const P of POIS) {
         place(a, d1, 2 + Math.floor(rng() * 2), m(), 'shop', b0i, rng() < 0.5 ? b0j : b0j + blk - d1);
         place(blk - a - 1, d2, 2 + Math.floor(rng() * 2), m(), 'shop', b0i + a + 1, rng() < 0.5 ? b0j : b0j + blk - d2);
       } else { const w = 4 + Math.floor(rng() * 3), d = 3 + (rng() < 0.5); place(w, d, 2 + Math.floor(rng() * 3), pick(['brick', 'brick', 'wood'], rng), 'apartment'); }
+    } else if (HOUSES) { // one house from the pack per garden, facing the middle of town
+      const m = Math.floor(rng() * HOUSES.length), H = HOUSES[m], cx = B.bx0 + B.bs / 2, cz = B.bz0 + B.bs / 2, dx = P.x - cx, dz = P.z - cz;
+      const face = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 3 : 2) : (dz > 0 ? 1 : 0), rot = [Math.PI, 0, -Math.PI / 2, Math.PI / 2][face];
+      const sc = Math.min(1, (B.bs - 1.5) / Math.max(H.size[0], H.size[2])), c = Math.cos(rot), sn = Math.sin(rot);
+      const boxes = H.boxes.map(([x0, y0, z0, x1, y1, z1]) => { const ax = (x0 * c + z0 * sn) * sc, az = (-x0 * sn + z0 * c) * sc, bx = (x1 * c + z1 * sn) * sc, bz = (-x1 * sn + z1 * c) * sc;
+        return [[cx + Math.min(ax, bx), y0 * sc, cz + Math.min(az, bz)], [cx + Math.max(ax, bx), y1 * sc, cz + Math.max(az, bz)]]; });
+      const hw = H.size[0] * sc / 2, hd = H.size[2] * sc / 2, ex = face > 1 ? hd : hw, ez = face > 1 ? hw : hd;
+      townHouses.push({ m, x: cx, z: cz, rot, sc, boxes, min: [cx - ex, 0, cz - ez], mx: [cx + ex, H.size[1] * sc, cz + ez] });
+      for (let i = Math.floor((cx - ex) / G); i <= Math.floor((cx + ex) / G); i++) for (let j = Math.floor((cz - ez) / G); j <= Math.floor((cz + ez) / G); j++) reserved.add(i + ',' + j);
+      // no way in: the chests and loot wait in the front and back gardens
+      const fx = [0, 0, -1, 1][face], fz = [-1, 1, 0, 0][face], fd = (face > 1 ? ex : ez) + 1.1;
+      chestSpots.push({ x: cx + fx * fd + fz * 2, y: 0, z: cz + fz * fd - fx * 2, p: 0.75 }, { x: cx - fx * fd, y: 0, z: cz - fz * fd, p: 0.5 });
+      lootSpots.push({ x: cx + fx * fd - fz * 2.5, y: 0, z: cz + fz * fd + fx * 2.5 });
     } else {
       const m = () => pick(['wood', 'wood', 'wood', 'brick', 'brick', 'metal'], rng);
       if (rng() < 0.45) { const d1 = 2 + (rng() < 0.5), d2 = 2 + (rng() < 0.5); place(2, d1, 1 + (rng() < 0.5), m(), 'house', b0i, rng() < 0.5 ? b0j : b0j + blk - d1); place(2, d2, 1 + (rng() < 0.5), m(), 'house', b0i + 3, rng() < 0.5 ? b0j : b0j + blk - d2); }
@@ -655,6 +684,7 @@ const w2m = (v) => ((v + WORLD) / (2 * WORLD)) * MP, mScale = MP / (2 * WORLD);
   const rect = (x, z, w, d, c) => { g.fillStyle = c; g.fillRect(w2m(x), w2m(z), w * mScale, d * mScale); };
   for (const B of blockSpecs) rect(B.x0 - 0.3, B.z0 - 0.3, B.S + 0.6, B.S + 0.6, '#5d6064');
   for (const B of blockSpecs) { rect(B.bx0 - 1.25, B.bz0 - 1.25, B.bs + 2.5, B.bs + 2.5, '#bdb9b1'); if (B.yard) rect(B.bx0 + 0.75, B.bz0 + 0.75, B.bs - 1.5, B.bs - 1.5, B.park ? '#5fa83e' : '#6fae48'); }
+  for (const t of townHouses) { g.fillStyle = '#a8a39a'; g.fillRect(w2m(t.min[0]), w2m(t.min[2]), (t.mx[0] - t.min[0]) * mScale, (t.mx[2] - t.min[2]) * mScale); for (const [mn, mx] of t.boxes) if (mx[1] > 2.5) { g.fillStyle = '#8c5a48'; g.fillRect(w2m(mn[0]), w2m(mn[2]), (mx[0] - mn[0]) * mScale + 0.5, (mx[2] - mn[2]) * mScale + 0.5); } }
   for (const h of houseSpecs) { g.fillStyle = '#8f8d87'; g.fillRect(w2m(h.i0 * G) - 1, w2m(h.j0 * G) - 1, h.w * G * mScale + 2, h.d * G * mScale + 2); g.fillStyle = h.mat === 'wood' ? '#9c6b3e' : h.mat === 'brick' ? '#9b4a37' : '#7d8894'; g.fillRect(w2m(h.i0 * G), w2m(h.j0 * G), h.w * G * mScale, h.d * G * mScale); }
   for (const t of treeSpecs) { g.fillStyle = 'rgba(30,80,30,.55)'; g.beginPath(); g.arc(w2m(t.x), w2m(t.z), 2.4 * t.s * mScale, 0, 7); g.fill(); }
   for (const r of rockSpecs) { g.fillStyle = 'rgba(120,120,120,.8)'; g.beginPath(); g.arc(w2m(r.x), w2m(r.z), 1.6 * r.s * mScale, 0, 7); g.fill(); }
@@ -835,10 +865,25 @@ const lampPoleIM = new THREE.InstancedMesh((() => {
 const lampHeadIM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.6, 0.16, 0.3).translate(1.25, 5.22, 0), new THREE.MeshStandardMaterial({ color: 0x2c3036, emissive: 0xffe4b0, emissiveIntensity: 0.55, roughness: 0.4 }), Math.max(1, lampSpecs.length));
 for (const im of [lampPoleIM, lampHeadIM]) { im.frustumCulled = false; im.castShadow = true; scene.add(im); }
 lampSpecs.forEach((l, idx) => props.push({ kind: 'lamp', x: l.x, z: l.z, y: 0, a: l.a, r: 0.22, idx, max: 120, gives: 'metal', gain: 6, top: 99, min: [l.x - 0.22, 0, l.z - 0.22], mx: [l.x + 0.22, 5.5, l.z + 0.22] }));
+// the town houses: chip away at them for wood until they come down
+const houseMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.82 });
+const houseIMs = (HOUSES || []).map((H, m) => {
+  const n = townHouses.filter((t) => t.m === m).length; if (!n) return null;
+  const im = new THREE.InstancedMesh(H.geo, houseMat, n); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; scene.add(im); im.used = 0; return im;
+});
+const houseGrid = new Map();
+for (const t of townHouses) {
+  const im = houseIMs[t.m], pr = { kind: 'house', x: t.x, z: t.z, y: 0, r: 0, m: t.m, idx: im.used++, max: 2000, gives: 'wood', gain: 10, top: 99, min: t.min, mx: t.mx, boxes: t.boxes,
+    xf: new THREE.Matrix4().compose(new THREE.Vector3(t.x, 0, t.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, t.rot, 0)), new THREE.Vector3(t.sc, t.sc, t.sc)) };
+  props.push(pr);
+  for (const [mn, mx] of t.boxes) { const e = { pr, mn, mx, _s: 0 };
+    for (let i = Math.floor(mn[0] / G); i <= Math.floor(mx[0] / G); i++) for (let j = Math.floor(mn[2] / G); j <= Math.floor(mx[2] / G); j++) { const k = cellKey(i, j); let a = houseGrid.get(k); if (!a) houseGrid.set(k, (a = [])); a.push(e); } }
+}
 const propGrid = new Map(), PG = 8;
 queueMicrotask(() => { for (const pr of props) { pr.alive = true; pr.hp = pr.max; writeProp(pr); } rebuildPropGrid(); });
 function writeProp(pr) {
   if (pr.kind === 'car') { pr.mesh.visible = pr.alive; return; }
+  if (pr.kind === 'house') { const im = houseIMs[pr.m]; im.setMatrixAt(pr.idx, pr.alive ? pr.xf : ZERO); im.instanceMatrix.needsUpdate = true; return; }
   if (pr.kind === 'lamp') {
     if (pr.alive) { _v.set(pr.x, pr.y, pr.z); _e.set(0, pr.a, 0); _q.setFromEuler(_e); _s.set(1, 1, 1); _m.compose(_v, _q, _s); } else _m.copy(ZERO);
     for (const im of [lampPoleIM, lampHeadIM]) { im.setMatrixAt(pr.idx, _m); im.instanceMatrix.needsUpdate = true; }
@@ -858,6 +903,7 @@ function damageProp(pr, dmg) {
   if (pr.hp <= 0) {
     pr.alive = false; writeProp(pr);
     burst(pr.x, 1.5, pr.z, pr.kind === 'tree' ? '#3f7d32' : pr.kind === 'rock' ? '#8d9095' : pr.kind === 'lamp' ? '#5a6068' : '#9aa6b2', 12, 5, 0.9, true);
+    if (pr.kind === 'house') for (let k = 0; k < 10; k++) burst(rand(pr.min[0], pr.mx[0]), rand(0.5, pr.mx[1] * 0.7), rand(pr.min[2], pr.mx[2]), pick(['#c9b8a0', '#8a7a6a', '#b85a4a', '#d8d0c4']), 10, 7, 1.2, true);
     if (!netQuiet) emit(['xr', props.indexOf(pr)]);
   }
 }
@@ -872,6 +918,8 @@ function groundAt(x, z, feet, info) {
     if (p.type === 'floor') { const top = p.k * G + 0.13; if (top <= feet + 0.75 && top > g) { g = top; gp = p; } }
     else if (p.type === 'ramp') { const h = p.k * G + G * clamp(rampU(p, x, z), 0, 1) + 0.13; if (h <= feet + 1.1 && h > g) { g = h; gp = p; } }
   }
+  const hs = houseGrid.get(cellKey(Math.floor(x / G), Math.floor(z / G)));
+  if (hs) for (const e of hs) { if (!e.pr.alive || x < e.mn[0] || x > e.mx[0] || z < e.mn[2] || z > e.mx[2]) continue; const top = e.mx[1]; if (top <= feet + 0.75 && top > g) { g = top; gp = null; } }
   if (info) info.p = gp;
   return g;
 }
@@ -879,6 +927,8 @@ function ceilingAt(x, z, head) {
   let c = Infinity;
   const set = cellIdx.get(cellKey(Math.floor(x / G), Math.floor(z / G)));
   if (set) for (const p of set) if (p.type === 'floor') { const b = p.k * G - 0.13; if (b >= head - 0.05 && b < c) c = b; }
+  const hs = houseGrid.get(cellKey(Math.floor(x / G), Math.floor(z / G)));
+  if (hs) for (const e of hs) { if (!e.pr.alive || x < e.mn[0] || x > e.mx[0] || z < e.mn[2] || z > e.mx[2]) continue; const b = e.mn[1]; if (b >= head - 0.05 && b < c) c = b; }
   return c;
 }
 let stamp = 1;
@@ -886,8 +936,8 @@ function collideWalls(c) {
   const ci = Math.floor(c.x / G), cj = Math.floor(c.z / G); stamp++;
   const R = 0.42;
   for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
-    const set = cellIdx.get(cellKey(ci + di, cj + dj)); if (!set) continue;
-    for (const p of set) {
+    const set = cellIdx.get(cellKey(ci + di, cj + dj));
+    if (set) for (const p of set) {
       if (p.type !== 'wall' || p._s === stamp) continue; p._s = stamp;
       for (const [mn, mx] of pieceBoxes(p)) {
         if (mx[1] <= c.y + 0.4 || mn[1] >= c.y + 1.8) continue;
@@ -898,6 +948,17 @@ function collideWalls(c) {
         else if (p.dir === 0) c.z = c.z < (mn[2] + mx[2]) / 2 ? mn[2] - R : mx[2] + R;
         else c.x = c.x < (mn[0] + mx[0]) / 2 ? mn[0] - R : mx[0] + R;
       }
+    }
+    const hs = houseGrid.get(cellKey(ci + di, cj + dj)); if (!hs) continue;
+    for (const e of hs) {
+      if (e._s === stamp || !e.pr.alive) continue; e._s = stamp;
+      const mn = e.mn, mx = e.mx;
+      if (mx[1] <= c.y + 0.4 || mn[1] >= c.y + 1.8) continue;
+      const qx = clamp(c.x, mn[0], mx[0]), qz = clamp(c.z, mn[2], mx[2]), dx = c.x - qx, dz = c.z - qz, d2 = dx * dx + dz * dz;
+      if (d2 >= R * R) continue;
+      if (d2 > 1e-8) { const d = Math.sqrt(d2); c.x += (dx / d) * (R - d); c.z += (dz / d) * (R - d); }
+      else { const l = c.x - mn[0], r = mx[0] - c.x, b = c.z - mn[2], f = mx[2] - c.z, m = Math.min(l, r, b, f);
+        if (m === l) c.x = mn[0] - R; else if (m === r) c.x = mx[0] + R; else if (m === b) c.z = mn[2] - R; else c.z = mx[2] + R; }
     }
   }
 }
@@ -910,7 +971,7 @@ function collideProps(c) {
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
     const arr = propGrid.get(gx + a + ',' + (gz + b)); if (!arr) continue;
     for (const pr of arr) {
-      if (!pr.alive || c.y > pr.top - 0.3) continue;
+      if (!pr.alive || pr.kind === 'house' || c.y > pr.top - 0.3) continue;
       const dx = c.x - pr.x, dz = c.z - pr.z, d = Math.hypot(dx, dz), R = pr.r + 0.4;
       if (d < R && d > 1e-6) { c.x = pr.x + (dx / d) * R; c.z = pr.z + (dz / d) * R; }
     }
@@ -958,7 +1019,11 @@ function rayCast(o, d, maxD, opts = {}) {
       if (tx < tz) { ci += sx; tx += tdx; } else { cj += sz; tz += tdz; }
     }
   }
-  for (const pr of props) if (pr.alive) { const t = rayBox(O, D, pr.min, pr.mx, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'prop', ref: pr }; } }
+  for (const pr of props) if (pr.alive) {
+    const t = rayBox(O, D, pr.min, pr.mx, best); if (t < 0 || t >= best) continue;
+    if (!pr.boxes) { best = t; hit = { kind: 'prop', ref: pr }; continue; }
+    for (const [mn, mx] of pr.boxes) { const u = rayBox(O, D, mn, mx, best); if (u >= 0 && u < best) { best = u; hit = { kind: 'prop', ref: pr }; } }
+  }
   if (!opts.noChars) for (const c of chars) {
     if (!c.alive || c === opts.ignore || c.state === 'ship') continue;
     _cmn[0] = c.x - 0.42; _cmn[1] = c.y; _cmn[2] = c.z - 0.42; _cmx[0] = c.x + 0.42; _cmx[1] = c.y + 1.9; _cmx[2] = c.z + 0.42;
@@ -1551,7 +1616,7 @@ function explode(x, y, z, dmg, owner, id) {
     if (d < 5) damageChar(c, dmg * (1 - (d / 5) * 0.6) * (c === owner ? 0.5 : 1), owner, false, 'Rocket Launcher');
   }
   for (const p of [...pieces.values()]) { const cx = (p.min[0] + p.mx[0]) / 2, cy = (p.min[1] + p.mx[1]) / 2, cz = (p.min[2] + p.mx[2]) / 2; if (Math.hypot(cx - x, cy - y, cz - z) < 5.2) damagePiece(p, 360); }
-  for (const pr of props) if (pr.alive && Math.hypot(pr.x - x, pr.z - z) < 5) damageProp(pr, 300);
+  for (const pr of props) if (pr.alive && (pr.kind === 'house' ? Math.hypot(x - clamp(x, pr.min[0], pr.mx[0]), z - clamp(z, pr.min[2], pr.mx[2])) < 4 : Math.hypot(pr.x - x, pr.z - z) < 5)) damageProp(pr, 300);
 }
 
 /* ================= storm and ship ================= */
@@ -2393,7 +2458,7 @@ function drawHUD() {
 }
 /* ---------- durability meter for whatever build or natural object you aim at ---------- */
 const meter = { ref: null, kind: null, t: 0, shown: 0, trail: 1, trailRef: null, delay: 0, lastHp: 0, shake: 0, critT: 0, smooth: 1 };
-const PROP_NAMES = { tree: 'Tree', rock: 'Rock', car: 'Car', lamp: 'Street lamp' };
+const PROP_NAMES = { tree: 'Tree', rock: 'Rock', car: 'Car', lamp: 'Street lamp', house: 'House' };
 function drawDurability(g, W, H) {
   const ar = aimRay(), r = rayCast(ar.o, ar.d, 60, { noChars: true });
   const dt = 1 / 60;
@@ -2410,7 +2475,7 @@ function drawDurability(g, W, H) {
     name = MATS[ref.mat].name + ' ' + { wall: 'wall', floor: 'floor', ramp: 'ramp' }[ref.type]; hp = ref.hp; max = ref.max; matCol = MATS[ref.mat].color;
     sub = ref.buildLeft > 0 && hp < max ? 'building…' : ref.mat === 'metal' ? 'toughest' : ref.mat === 'brick' ? 'sturdy' : 'quick to build';
   } else {
-    x = ref.x; z = ref.z; y = ref.kind === 'tree' ? Math.min(ref.y + 3.2 * ref.s, player.y + 2.4) : ref.kind === 'lamp' ? Math.min(4.6, player.y + 2.4) : ref.top + 0.6;
+    x = ref.x; z = ref.z; y = ref.kind === 'tree' ? Math.min(ref.y + 3.2 * ref.s, player.y + 2.4) : ref.kind === 'lamp' ? Math.min(4.6, player.y + 2.4) : ref.kind === 'house' ? Math.min(ref.mx[1], player.y + 2.4) : ref.top + 0.6;
     name = PROP_NAMES[ref.kind]; hp = ref.hp; max = ref.max; matCol = MATS[ref.gives].color; sub = `+${ref.gain} ${MATS[ref.gives].name.toLowerCase()} per hit`;
   }
   const f = clamp(hp / max, 0, 1);

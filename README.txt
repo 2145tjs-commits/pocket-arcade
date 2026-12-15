@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.7 (2026-12-15)
+- Stormfall: the five towns are now built from the LowPoly House 20 Pack, one detailed house per garden, facing the middle of town. The houses are solid: you walk on their lots, climb onto porches and roofs, and shots stop at their walls. Hit one with the pickaxe for wood (+10 a hit); after 2,000 damage it comes down. Chests and loot wait in the front and back gardens. If the models can't load, the towns fall back to the built houses
+
 v12.6 (2026-12-15)
 - Stormfall: much bigger cities. The island is about 30% wider and every named place is now a grid of streets. Copper Market, Harbor Point and Rustbolt Yard are cities with glass office towers four to six storeys tall, rows of shops and apartment blocks. The five towns are streets of houses with gardens and pitched roofs. Over 100 buildings in all, up from about 40
 - Stormfall: better buildings. Walls have windows with glass, front and back doors, and shop fronts. Each building gets its own paint colour, and houses get coloured roofs. Every building with two or more storeys has a stairwell of ramps up to its roof, with chests and loot on each floor. Everything is still made of pieces you can shoot, cut and destroy
