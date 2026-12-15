@@ -14,6 +14,22 @@
     { q: "In Fortnite&rsquo;s record-breaking &ldquo;Out of Time&rdquo; finale this December, the pirate boss <b class=\"mono\">Captain X</b> finally pulled off his mask. Which real-life rapper was underneath?", a: [{"h":"54444aa7bc07ccec734fddb6f35b9918f914123ad2a0a6e5223d2cda95568de5"},{"h":"e0ddff81b6d058c3fbdfeb3e35504c9bbfa839cc2dcf7acd498605e0e0105f7f"},{"h":"c438b64c15e2dcd58d68594688cf3cfa66ca446acbb7047670370b1e4e663f48"},{"h":"141f53a6c01861a971a666b717ac7031e6450ee26762ef47a0eaeafb7fd378d1"},{"h":"a3dbe29f1bb15c00138e10b3d440f7506002a5d753e9f3669c905a314b737142"},{"h":"2dbea44b247c83cb63dc72896a0b316673735d21fe0059c284bcd9570281632a"}] },
   ];
   let box, term, mode = 'down', rain = null, busy = false, solvedCount = 0;
+  // Phones have no G/O/Esc keys: an Enter button on the down page (touch screens only) and tappable hints in the terminal.
+  const DOWN_HTML = '<div class="down"><h1>Site down</h1><p>Check back later.</p><button type="button" class="mEnter" data-k="o">Enter</button></div>';
+  const hint = (k, label) => `<button type="button" class="hk" data-k="${k}">[${k === 'escape' ? 'Esc' : k.toUpperCase()}] ${label}</button>`;
+  { const st = document.createElement('style');
+    st.textContent = `#puzzle .mEnter{display:none;margin-top:22px;min-width:120px;min-height:44px;padding:10px 22px;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;font:600 15px system-ui,sans-serif;opacity:.7;cursor:pointer}
+      @media (pointer:coarse){#puzzle .mEnter{display:inline-block}}
+      #puzzle .hk{font:inherit;color:inherit;background:none;border:0;padding:8px 6px;margin:0 4px 0 0;min-height:36px;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+      #puzzle .hk:hover,#puzzle .hk:focus-visible{color:#9dffb8}`;
+    (document.head || document.documentElement).appendChild(st); }
+  addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('#puzzle [data-k]'); if (!b || busy) return;
+    e.preventDefault(); const k = b.dataset.k;
+    if (k === 'escape') toDown();
+    else if (k === 'g' && mode !== 'puzzles') { glitch(); showPuzzles(); }
+    else if (k === 'o' && mode !== 'code') { glitch(); showCode(); }
+  });
   let solved = false;
 
   // ---- matrix rain ----
@@ -60,7 +76,7 @@
     term.innerHTML = `<div class="bar"><span>root@pocket-arcade:~</span><span class="dots"><i></i><i></i><i></i></span></div>
       <div class="body"><p class="ln" id="l1"></p><p class="ln dim" id="l2"></p>${known}
       <form class="codeForm" autocomplete="off"><span class="pr">&gt;</span><input type="password" inputmode="numeric" maxlength="8" spellcheck="false" aria-label="Access code"><span class="caret"></span></form>
-      <p class="err"></p><p class="foot dim">[G] puzzles &nbsp; [Esc] exit</p></div>`;
+      <p class="err"></p><p class="foot dim">${hint('g', 'puzzles')} ${hint('escape', 'exit')}</p></div>`;
     const inp = term.querySelector('input'); setTimeout(() => inp.focus(), 50);
     typeOut(term.querySelector('#l1'), 'SECURE GATEWAY // AUTH REQUIRED').then(() => typeOut(term.querySelector('#l2'), 'enter access code and press ENTER'));
     term.querySelector('.codeForm').onsubmit = async (e) => {
@@ -77,7 +93,7 @@
       <ol class="pzList">${PUZZLES.map((p, i) => `<li class="pzCard${solved ? ' done' : ''}" data-i="${i}" style="animation-delay:${0.15 + i * 0.12}s"><div class="pzNum">0${i + 1}</div><div class="pzBody"><p class="pzQ">${p.q}</p>
         <form class="pzRow" autocomplete="off"><span class="pr">&gt;</span><input type="text" maxlength="24" spellcheck="false" placeholder="answer" ${solved ? 'disabled' : ''}><button>RUN</button></form>
         <p class="pzBad"></p></div><div class="pzDigit">${solved ? '&#10003;' : ''}</div></li>`).join('')}</ol>
-      <p class="foot dim">[O] code box &nbsp; [Esc] exit</p></div>`;
+      <p class="foot dim">${hint('o', 'code box')} ${hint('escape', 'exit')}</p></div>`;
     typeOut(term.querySelector('#l1'), 'VIBE CHECK... 1 QUESTION DETECTED');
     term.querySelectorAll('.pzCard').forEach((card) => {
       const i = +card.dataset.i, f = card.querySelector('form'), inp = card.querySelector('input'), bad = card.querySelector(".pzBad");
@@ -106,7 +122,7 @@
   const toDown = () => {
     if (mode === 'down' || busy) return;
     glitch(); box.classList.add('fadeout');
-    setTimeout(() => { root.classList.remove('hackmode'); box.className = ''; box.innerHTML = '<div class="down"><h1>Site down</h1><p>Check back later.</p></div>'; rain = null; term = null; mode = 'down'; }, 350);
+    setTimeout(() => { root.classList.remove('hackmode'); box.className = ''; box.innerHTML = DOWN_HTML; rain = null; term = null; mode = 'down'; }, 350);
   };
 
   const granted = async () => {
@@ -135,7 +151,7 @@
     if (k === 'g' && mode !== 'puzzles') { glitch(); showPuzzles(); }
     else if (k === 'o' && mode !== 'code') { glitch(); showCode(); }
   }, true);
-  const down = () => { box = document.createElement('div'); box.id = 'puzzle'; box.innerHTML = '<div class="down"><h1>Site down</h1><p>Check back later.</p></div>'; document.body.appendChild(box); };
+  const down = () => { box = document.createElement('div'); box.id = 'puzzle'; box.innerHTML = DOWN_HTML; document.body.appendChild(box); };
   if (document.body) down(); else document.addEventListener('DOMContentLoaded', down);
 })();
 

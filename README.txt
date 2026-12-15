@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.2 (2026-12-14, update)
+- Phones and tablets can get into the catalogue: the Site down page has an Enter button on touch screens, and the [G] puzzles, [O] code box and [Esc] exit hints in the terminal are tappable
+
 v12.2 (2026-12-14)
 - Neon Bay 3D: you are now a City People character too, with the same walk, jog and run as the townsfolk. Guns, reloads, fists and the bat are held with arm IK on the new skeleton, and you sit in cars and on bikes as the same person
 - Neon Bay 3D: townsfolk now wear their palettes the right way up (skin, hair and clothes had come out in the wrong colours)
