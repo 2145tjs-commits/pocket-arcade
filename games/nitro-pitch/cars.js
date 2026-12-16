@@ -1,12 +1,14 @@
 // Nitro Pitch — car models.
 // The Octane is a fan-made Blender model (OctaneMARCEL.blend) supplied for this game, pre-baked into assets/octane.json.
 // The other four come from "low-poly Cars" by MaX3Dd (CC BY 4.0), pre-baked into assets/cars.json. See CREDITS.txt.
+// The Fennec, Dominus and ball are GLB models supplied by the arcade's owner (see CREDITS.txt), loaded with three's GLTFLoader.
 // Every model: nose toward +z, wheels on y = 0.
 import * as THREE from './vendor/three.module.js';
+import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 
-export const CAR_STYLES = ['Octane', 'Coupe', 'Pickup', 'Sedan', 'Fastback'];
+export const CAR_STYLES = ['Octane', 'Coupe', 'Pickup', 'Sedan', 'Fastback', 'Fennec', 'Dominus'];
 
-let models = null, texture = null, octane = null;
+let models = null, texture = null, octane = null, glbCars = {}, ballModel = null;
 
 function decode(b64, Type) {
   const bin = atob(b64), bytes = new Uint8Array(bin.length);
@@ -32,6 +34,19 @@ export async function loadCars() {
     geo.setIndex(new THREE.BufferAttribute(decode(q.index, q.u32 ? Uint32Array : Uint16Array), 1));
     return { geo, role: q.role, color: new THREE.Color().setRGB(q.color[0], q.color[1], q.color[2]), metal: q.metal, rough: q.rough, emissive: q.emissive };
   }) };
+  // GLB cars: turned nose-to-+z and sat on y = 0, with their raw size kept for the flame and the hitbox
+  const gl = new GLTFLoader();
+  const [fen, dom, ball] = await Promise.all(['fennec', 'dominus', 'ball'].map((n) => gl.loadAsync(`assets/${n}.glb`)));
+  const prep = (scene, yaw) => {
+    const g = new THREE.Group(); scene.rotation.y = yaw; g.add(scene); g.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(g), c = b.getCenter(new THREE.Vector3());
+    scene.position.set(-c.x, -b.min.y, -c.z); g.updateMatrixWorld(true);
+    const sz = b.getSize(new THREE.Vector3());
+    return { root: g, length: sz.z, height: sz.y };
+  };
+  glbCars[5] = prep(fen.scene, Math.PI / 2); // modelled nose toward -x
+  glbCars[6] = prep(dom.scene, 0);
+  ballModel = ball.scene;
   texture = await new THREE.TextureLoader().loadAsync('assets/tex.png');
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
@@ -56,12 +71,34 @@ function buildOctane(tint, g) {
   return octane;
 }
 
+// GLB cars: their own materials, with the body paint swapped for the team colour
+const PAINT = { 5: /^chassi/i, 6: /^paint$/i };
+function buildGlb(tint, g, style) {
+  const src = glbCars[style], root = src.root.clone(true);
+  const paint = new THREE.Color(tint), hsl = {}; paint.getHSL(hsl); paint.setHSL(hsl.h, 1, 0.42);
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.material = o.material.clone();
+    if (PAINT[style].test(o.material.name || '')) { o.material.color.copy(paint); o.material.emissive = paint.clone(); o.material.emissiveIntensity = 0.12; o.material.metalness = Math.min(o.material.metalness, 0.5); o.material.roughness = Math.min(o.material.roughness, 0.45); }
+  });
+  g.add(root);
+  return src;
+}
+export function buildBall(radius) {
+  const g = ballModel.clone(true), b = new THREE.Box3().setFromObject(g), c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
+  const k = (2 * radius) / Math.max(sz.x, sz.y, sz.z);
+  const wrap = new THREE.Group(); g.position.copy(c).multiplyScalar(-1); wrap.add(g); wrap.scale.setScalar(k);
+  wrap.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.material = o.material.clone(); } });
+  return wrap;
+}
+
 export function buildCar(tint, flameColor, style = 0) {
   const g = new THREE.Group();
   g.rotation.order = 'YXZ';
   style = style % CAR_STYLES.length;
-  const model = style === 0 ? buildOctane(tint, g) : models[(style - 1) % models.length];
-  if (style !== 0) {
+  const model = style === 0 ? buildOctane(tint, g) : glbCars[style] ? buildGlb(tint, g, style) : models[(style - 1) % models.length];
+  if (style !== 0 && !glbCars[style]) {
   const body = new THREE.Mesh(model.geo, new THREE.MeshPhysicalMaterial({
     map: texture, color: tint, roughness: 0.38, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08, // glossy clear-coated paint
     // The pack's texture is dark grey, so glow it in the team colour to keep the cars readable.

@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.43 - Nitro Pitch 2.13: real grass and stadium shadows, plus the Fennec, Dominus and the ball from your models. The pitch is textured turf (thousands of mown blades with a matching normal map, lusher and drier clumps, darker near the walls) with layered 3D grass near the camera. The stadium roof and arches throw a big low-sun shadow across one side of the pitch that also darkens cars, the ball and the walls driving through it; car and ball shadows still fall straight down. Fennec and Dominus are new car choices (bots use them too), each with a hitbox measured from its own model, and the ball uses the new model.
+
 v12.42 - Frostline is now Whiteout (same game, same saves). Coolant Vault now plays in first person like the Alpine Outpost, and both missions are labelled FPS. Every game's thumbnail is now a real screenshot of that game.
 
 v12.41 - Nitro Pitch 2.12: the stadium is a bit darker. Lower exposure and lighting, and a deeper blue sky, so the pitch and team colours look richer and less washed out.

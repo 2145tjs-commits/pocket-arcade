@@ -7,6 +7,11 @@ import * as THREE from './vendor/three.module.js';
 // A rounded box: vertical corners rounded with radius RC, floor and ceiling edges rounded with radius RE.
 export const F = { W: 40.96, L: 51.2, H: 20.44, RC: 11.5, RE: 2.56, GW: 8.93, GH: 6.43, GD: 8.8, R: 1.62 }; // ball radius: its diameter is about 1.49x the car's length
 export const CAR = { hx: 0.71, hy: 0.30, hz: 1.0, rest: 0.64 }; // hitbox half sizes; rest = centre height above a surface
+// Each car's hitbox is taken from its own model: length and width from the model's footprint at its in-game size,
+// and the body box from 30% to 95% of the model's height (the wheels hang below it). Sizes are the GLB bounding boxes.
+const fromModel = (len, wid, ht, target) => { const s = target / len, h = ht * s; return { hx: wid * s / 2, hy: 0.325 * h, hz: target / 2, rest: 0.625 * h }; };
+export const CAR_LENGTHS = [2.18, 2.18, 2.18, 2.18, 2.18, 2.2, 2.35]; // in-game length of each car style's model
+export const HITBOXES = [CAR, CAR, CAR, CAR, CAR, fromModel(3.013, 1.420, 1.142, CAR_LENGTHS[5]), fromModel(4.357, 2.574, 1.370, CAR_LENGTHS[6])];
 
 const GRAV = 6.5;
 const BR = F.R - 0.9275; // bot height/reach thresholds were tuned for the old 0.9275 ball
@@ -81,7 +86,7 @@ const UP = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, 1);
 
 function makeCar(id, team, name, human, style) {
   return {
-    id, team, name, human, style, pos: V(), vel: V(), q: new THREE.Quaternion(), ang: V(),
+    id, team, name, human, style, hb: HITBOXES[style] || CAR, pos: V(), vel: V(), q: new THREE.Quaternion(), ang: V(),
     onGround: true, rightT: 0, rightN: UP.clone(), upsideT: 0, normal: UP.clone(), boost: 33.3, jumped: false, dodged: false, jumpHoldT: 0, flipWindow: 0, canFlip: false,
     flipT: 0, noGroundT: 0, demoT: 0, lastHit: -9, prevJump: false, upsideT: 0, supersonic: false, boosting: false,
     stats: { score: 0, goals: 0, assists: 0, saves: 0, shots: 0, demos: 0 },
@@ -91,7 +96,7 @@ function makeCar(id, team, name, human, style) {
 
 // roster (online): the exact cars in id order, [{ team, name, human, style, pid }], so every player builds the same match
 // bots mostly drive the Octane, sometimes one of the other four
-export const botStyle = () => (Math.random() < 0.6 ? 0 : 1 + Math.floor(Math.random() * 4));
+export const botStyle = () => { const r = Math.random(); return r < 0.35 ? 0 : r < 0.57 ? 5 : r < 0.79 ? 6 : 1 + Math.floor(Math.random() * 4); };
 export function createGame({ mode = '1v1', difficulty = 1, minutes = 5, humans = 1, styles = [0, 2], freeplay = false, unlimited = false, roster = null } = {}) {
   const per = freeplay ? 0 : mode === '3v3' ? 3 : mode === '2v2' ? 2 : 1;
   const g = {
@@ -115,7 +120,7 @@ export function createGame({ mode = '1v1', difficulty = 1, minutes = 5, humans =
 }
 
 function placeCar(c, x, z, faceX, faceZ) {
-  c.pos.set(x, CAR.rest, z); c.vel.set(0, 0, 0); c.ang.set(0, 0, 0);
+  c.pos.set(x, c.hb.rest, z); c.vel.set(0, 0, 0); c.ang.set(0, 0, 0);
   c.q.setFromAxisAngle(UP, Math.atan2(faceX - x, faceZ - z));
   c.rightT = 0; c.upsideT = 0; c.onGround = true; c.normal.copy(UP); c.jumped = c.dodged = false; c.flipT = 0; c.jumpHoldT = 0; c.canFlip = false; c.landT = 0; c.spinYaw = 0;
 }
@@ -259,10 +264,10 @@ function updateCar(g, c, inp, dt) {
   const d = arenaSD(c.pos, _n);
   axes(c);
   const wheelsDown = _u.dot(_n) > 0.55;
-  if (wheelsDown && _n.y > -0.3 && c.noGroundT <= 0 && d < CAR.rest + (c.onGround ? 0.35 : 0.08) && (c.onGround || c.vel.dot(_n) < 3)) {
+  if (wheelsDown && _n.y > -0.3 && c.noGroundT <= 0 && d < c.hb.rest + (c.onGround ? 0.35 : 0.08) && (c.onGround || c.vel.dot(_n) < 3)) {
     if (!c.onGround) { c.jumped = c.dodged = false; c.flipT = 0; c.canFlip = false; c.spinYaw = Math.max(-4, Math.min(4, c.ang.dot(_n))); c.ang.set(0, 0, 0); c.landT = 0.45; g.events.push({ type: 'land', car: c }); }
     c.onGround = true; c.normal.copy(_n);
-    c.pos.addScaledVector(_n, CAR.rest - d);
+    c.pos.addScaledVector(_n, c.hb.rest - d);
     _q2.setFromUnitVectors(_u, _n); _q.identity().slerp(_q2, 1 - Math.exp(-(c.landT > 0.2 ? 12 : 28) * dt)); c.q.premultiply(_q).normalize();
     const vn = c.vel.dot(_n); if (vn < 0) c.vel.addScaledVector(_n, -vn);
     // the ceiling only holds you while you drive
@@ -270,21 +275,21 @@ function updateCar(g, c, inp, dt) {
     c.upsideT = 0;
   } else {
     if (c.onGround) { c.onGround = false; if (!c.jumped) { c.canFlip = true; c.flipWindow = FLIP_WINDOW; } }
-    const lie = CAR.hy + 0.08;
+    const lie = c.hb.hy + 0.08;
     if (d < lie) {
       c.pos.addScaledVector(_n, lie - d);
       const vn = c.vel.dot(_n); if (vn < 0) c.vel.addScaledVector(_n, -1.25 * vn);
       c.ang.multiplyScalar(0.9);
     }
     // lying on the side or roof: scrape to a stop, then jump (or wait a moment) to flip back onto the wheels
-    if (!wheelsDown && _n.y > -0.3 && d < CAR.hx + 0.15 && c.rightT <= 0) {
+    if (!wheelsDown && _n.y > -0.3 && d < c.hb.hx + 0.15 && c.rightT <= 0) {
       const vn = c.vel.dot(_n); _t.copy(c.vel).addScaledVector(_n, -vn); c.vel.addScaledVector(_t, -Math.min(1, 2.5 * dt));
       c.upsideT += dt;
       if (jumpEdge || c.upsideT > (c.human ? 0.6 : 0.5)) {
         c.vel.addScaledVector(_n, 3.6); c.rightT = 0.7; c.rightN.copy(_n); c.noGroundT = 0.08; c.upsideT = 0; c.canFlip = false; c.ang.set(0, 0, 0);
         g.events.push({ type: 'jump', car: c });
       }
-    } else if (wheelsDown || d > CAR.hx + 0.4) c.upsideT = 0;
+    } else if (wheelsDown || d > c.hb.hx + 0.4) c.upsideT = 0;
   }
   // self-righting spin after the pop
   if (c.rightT > 0) {
@@ -361,7 +366,7 @@ function ballVsCar(g, c) {
   const b = g.ball;
   _qi.copy(c.q).invert();
   _loc.subVectors(b.pos, c.pos).applyQuaternion(_qi);
-  _cl.set(Math.max(-CAR.hx, Math.min(CAR.hx, _loc.x)), Math.max(-CAR.hy, Math.min(CAR.hy, _loc.y)), Math.max(-CAR.hz, Math.min(CAR.hz, _loc.z)));
+  const hb = c.hb; _cl.set(Math.max(-hb.hx, Math.min(hb.hx, _loc.x)), Math.max(-hb.hy, Math.min(hb.hy, _loc.y)), Math.max(-hb.hz, Math.min(hb.hz, _loc.z)));
   _t.subVectors(_loc, _cl); let dist = _t.length();
   if (dist >= F.R) return;
   if (dist < 1e-5) { _t.set(0, 1, 0); dist = 0; } else _t.divideScalar(dist);

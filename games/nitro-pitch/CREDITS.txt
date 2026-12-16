@@ -13,6 +13,29 @@ Car models
   Changes: the four cars were split into separate meshes, re-centred, rescaled,
   turned to face forward, and tinted blue or orange in the game.
 
+Fennec, Dominus and ball models: GLB files supplied for this game by the arcade's owner.
+  "Rocket League (Fennec) Low Poly" by Matheuskina
+  https://sketchfab.com/3d-models/rocket-league-fennec-low-poly-fb3aafaf381f4ebe9501db4fc92d1f7c
+  Licensed under Creative Commons Attribution 4.0 (CC BY 4.0)
+  Changes: textures resized to 512 px and converted to WebP, turned to face forward,
+  body painted blue or orange in the game.
+
+  "Rocket League Dominus Low-Poly Fanart" by Ripjet
+  https://sketchfab.com/3d-models/rocket-league-dominus-low-poly-fanart-68e21328c5704eadbfee46c906667d4e
+  Licensed under Creative Commons Attribution-NonCommercial 4.0 (CC BY-NC 4.0)
+  https://creativecommons.org/licenses/by-nc/4.0/
+  Changes: body paint set to blue or orange in the game.
+
+  "Ball - Rocket League" by Jako
+  https://sketchfab.com/3d-models/ball-rocket-league-2c8911aa1dcd4c53bad842f2d354dfe2
+  Licensed under Creative Commons Attribution 4.0 (CC BY 4.0)
+  Changes: texture resized to 1024 px and converted to WebP, scaled to the game's ball.
+
+  The Fennec, Dominus and ball designs belong to Psyonix (Rocket League).
+  Each car's hitbox is measured from its own model.
+
+GLTFLoader and its helpers: three.js add-ons, MIT License (see vendor/THREE-LICENSE.txt)
+
 3D engine
   three.js, MIT License (see vendor/THREE-LICENSE.txt)
 
