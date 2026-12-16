@@ -26,6 +26,7 @@ because Chrome keeps every extension's storage apart.
 What's new
 
 v12.40 - Online play on locked-down networks: if a game can't connect directly or through the TURN relay within about 4 seconds, both players switch to a WebSocket relay over normal secure web traffic (port 443), which school and filtered networks allow. Works in Lumenfall, Stormfall, Lost Levels, Nitro Pitch, Nitro Pitch Mini and Odd One Out. The relay is a small free Cloudflare Worker in relay/; its address goes in shared/relay.json. New connection test page at /nettest.
+
 v12.39 - Nitro Pitch 2.11: new stadium. Daytime sky under steel roof arches with floodlights; a bright mown pitch with team-coloured chevron fields in each corner, a split blue/orange centre circle with a new emblem, tinted penalty boxes and sideline boost lanes; a brushed-metal wall ramp with an LED trim that runs blue to orange, glass panels on metal posts above it; heavy metal goal frames with a glowing team-colour trim, canopy and lit back wall; an 18-row seating bowl right round the arena with about 7,000 fans in team colours, an LED band along the balcony, a roof canopy with floodlights and a big screen above each end.
 
 v12.38 - Online play: every game (Lumenfall, Stormfall, Lost Levels, Nitro Pitch, Nitro Pitch Mini, Odd One Out) now has a TURN relay (ExpressTURN free plan) to fall back on, so players on networks that block direct connections, like school Wi-Fi or strict routers, can still connect.
