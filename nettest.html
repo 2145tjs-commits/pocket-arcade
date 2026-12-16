@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pocket Arcade - connection test</title><link rel="icon" type="image/png" sizes="32x32" href="icons/globe32.png">
+<style>
+  body { margin: 0; background: #0d1117; color: #e6edf3; font: 16px/1.5 system-ui, sans-serif; padding: 28px max(5vw, 16px); }
+  h1 { font-size: 28px; margin: 0 0 6px; } p { color: #9aa7b4; margin: 0 0 18px; max-width: 640px; }
+  ol { list-style: none; padding: 0; margin: 0 0 20px; max-width: 640px; }
+  li { display: grid; grid-template-columns: 34px 1fr; gap: 4px 10px; padding: 12px 0; border-top: 1px solid #222b36; }
+  li b { font-weight: 600; } li small { grid-column: 2; color: #9aa7b4; }
+  .i { font-size: 20px; text-align: center; } .ok .i { color: #3fd68b; } .bad .i { color: #ff6b6b; } .warn .i { color: #ffc857; }
+  button { font: inherit; padding: 10px 18px; border-radius: 10px; border: 0; background: #2f81f7; color: #fff; cursor: pointer; min-height: 44px; }
+  #verdict { font-size: 18px; font-weight: 600; margin: 0 0 16px; max-width: 640px; }
+  textarea { width: 100%; max-width: 640px; height: 130px; background: #161b22; color: #c9d1d9; border: 1px solid #30363d; border-radius: 8px; font: 12px/1.4 ui-monospace, monospace; padding: 8px; box-sizing: border-box; }
+</style></head><body>
+<h1>Connection test</h1>
+<p>Checks every piece online play and chat need, on this network, in this browser. Takes about 15 seconds.</p>
+<ol id="list"></ol>
+<div id="verdict"></div>
+<button id="again" type="button">Run again</button> <button id="copy" type="button">Copy results</button>
+<p style="margin-top:14px">Results to send:</p>
+<textarea id="out" readonly></textarea>
+<script>
+{
+  const TURN = { username: '000000002112854984', credential: 'ny2gr+cls2startyeJXeey0rdDc=' };
+  const TESTS = [
+    ['sig', 'Finding games (room codes)', 'PeerJS signalling server, wss://0.peerjs.com'],
+    ['stun', 'Direct connections (STUN)', 'Can this network get a public address for peer-to-peer?'],
+    ['turnu', 'Relay over UDP', 'free.expressturn.com:3478 UDP'],
+    ['turnt', 'Relay over TCP', 'free.expressturn.com:3478 TCP'],
+    ['loop', 'Relay end-to-end', 'Two connections talk through the relay and pass a message'],
+    ['chat', 'Chat servers', 'Nostr relays + ntfy.sh'],
+  ];
+  const res = {};
+  const list = document.getElementById('list');
+  const draw = () => {
+    list.innerHTML = TESTS.map(([k, t, d]) => {
+      const r = res[k] || { s: 'run', m: 'checking…' };
+      const icon = { ok: '✓', bad: '✗', warn: '!', run: '…' }[r.s];
+      return `<li class="${r.s}"><span class="i">${icon}</span><b>${t}</b><small>${d} — ${String(r.m).replace(/[<>&]/g, '')}</small></li>`;
+    }).join('');
+    document.getElementById('out').value = 'Pocket Arcade connection test ' + new Date().toISOString() + '\n' + navigator.userAgent + '\n' +
+      TESTS.map(([k, t]) => `${(res[k] || {}).s || 'run'}  ${t}: ${(res[k] || {}).m || ''}`).join('\n');
+  };
+  const set = (k, s, m) => { res[k] = { s, m }; draw(); };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function gather(cfg, ms) {
+    return new Promise(async (done) => {
+      const pc = new RTCPeerConnection(cfg), types = new Set(), errs = [];
+      pc.createDataChannel('t');
+      pc.onicecandidate = (e) => { if (e.candidate && e.candidate.candidate) types.add(e.candidate.candidate.split(' ')[7]); };
+      pc.onicecandidateerror = (e) => errs.push(`${e.errorCode} ${e.errorText || ''}`.trim());
+      const fin = () => { pc.close(); done({ types: [...types], errs: [...new Set(errs)] }); };
+      const t = setTimeout(fin, ms);
+      pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); fin(); } };
+      try { await pc.setLocalDescription(await pc.createOffer()); } catch (e) { clearTimeout(t); errs.push(String(e)); fin(); }
+    });
+  }
+  async function sig() {
+    set('sig', 'run', 'checking…');
+    const id = 'pa-test-' + Math.random().toString(36).slice(2, 10);
+    const r = await new Promise((done) => {
+      let ws; try { ws = new WebSocket(`wss://0.peerjs.com/peerjs?key=peerjs&id=${id}&token=${Math.random().toString(36).slice(2)}&version=1.5.5`); } catch (e) { return done('could not open: ' + e); }
+      const t = setTimeout(() => { try { ws.close(); } catch {} done('no answer in 8 s'); }, 8000);
+      ws.onmessage = (e) => { try { if (JSON.parse(e.data).type === 'OPEN') { clearTimeout(t); ws.close(); done(true); } } catch {} };
+      ws.onerror = () => { clearTimeout(t); done('blocked or unreachable'); };
+    });
+    r === true ? set('sig', 'ok', 'reachable') : set('sig', 'bad', r);
+  }
+  async function stun() {
+    set('stun', 'run', 'checking…');
+    const g = await gather({ iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] }, 6000);
+    if (g.types.includes('srflx')) set('stun', 'ok', 'got a public address');
+    else set('stun', 'warn', `no public address (got: ${g.types.join(', ') || 'nothing'}${g.errs.length ? '; ' + g.errs.join('; ') : ''}) — friends on other networks will need the relay`);
+  }
+  async function turn(k, transport) {
+    set(k, 'run', 'checking…');
+    const g = await gather({ iceTransportPolicy: 'relay', iceServers: [{ urls: [`turn:free.expressturn.com:3478?transport=${transport}`], ...TURN }] }, 9000);
+    if (g.types.includes('relay')) set(k, 'ok', 'relay works');
+    else set(k, 'bad', g.errs.length ? g.errs.join('; ') : 'no relay address');
+  }
+  async function loop() {
+    set('loop', 'run', 'checking…');
+    const cfg = { iceTransportPolicy: 'relay', iceServers: [{ urls: ['turn:free.expressturn.com:3478?transport=udp', 'turn:free.expressturn.com:3478?transport=tcp'], ...TURN }] };
+    const a = new RTCPeerConnection(cfg), b = new RTCPeerConnection(cfg);
+    a.onicecandidate = (e) => e.candidate && b.addIceCandidate(e.candidate).catch(() => {});
+    b.onicecandidate = (e) => e.candidate && a.addIceCandidate(e.candidate).catch(() => {});
+    const got = new Promise((done) => { b.ondatachannel = (e) => { e.channel.onmessage = (m) => done(m.data); }; });
+    const ch = a.createDataChannel('t'); ch.onopen = () => ch.send('ping');
+    try {
+      await a.setLocalDescription(await a.createOffer()); await b.setRemoteDescription(a.localDescription);
+      await b.setLocalDescription(await b.createAnswer()); await a.setRemoteDescription(b.localDescription);
+    } catch (e) { set('loop', 'bad', String(e)); return; }
+    const r = await Promise.race([got, wait(12000).then(() => null)]);
+    r === 'ping' ? set('loop', 'ok', 'message went through the relay') : set('loop', 'bad', `no message in 12 s (state: ${a.connectionState})`);
+    a.close(); b.close();
+  }
+  async function chat() {
+    set('chat', 'run', 'checking…');
+    const urls = ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://relay.snort.social', 'wss://nos.lol', 'wss://ntfy.sh/pocket-arcade-tgs-chat-v2/ws'];
+    const up = await Promise.all(urls.map((u) => new Promise((done) => {
+      let ws; try { ws = new WebSocket(u); } catch { return done(0); }
+      const t = setTimeout(() => { try { ws.close(); } catch {} done(0); }, 7000);
+      ws.onopen = () => { clearTimeout(t); ws.close(); done(1); }; ws.onerror = () => { clearTimeout(t); done(0); };
+    })));
+    const n = up.reduce((a, b) => a + b, 0);
+    set('chat', n >= 2 ? 'ok' : n ? 'warn' : 'bad', `${n} of ${urls.length} reachable`);
+  }
+  async function run() {
+    for (const [k] of TESTS) delete res[k]; draw(); document.getElementById('verdict').textContent = '';
+    await Promise.all([sig(), stun(), turn('turnu', 'udp'), turn('turnt', 'tcp'), chat()]);
+    await loop();
+    const s = (k) => (res[k] || {}).s;
+    let v;
+    if (s('sig') === 'bad') v = 'Online is blocked here: this network blocks the server that finds games.';
+    else if (s('loop') === 'ok') v = s('stun') === 'ok' ? 'Everything works on this network. Online should connect.' : 'Direct connections are blocked here, but the relay works, so online should still connect (a bit more lag).';
+    else if (s('stun') === 'ok') v = 'The relay is blocked here, but direct connections work. Online works with most friends, not ones on blocked networks.';
+    else v = 'This network blocks both direct connections and the relay, so online can only work with someone on the same Wi-Fi.';
+    document.getElementById('verdict').textContent = v;
+    document.getElementById('out').value += '\nVerdict: ' + v;
+  }
+  document.getElementById('again').onclick = run;
+  document.getElementById('copy').onclick = () => { const t = document.getElementById('out'); t.select(); navigator.clipboard?.writeText(t.value).catch(() => document.execCommand('copy')); };
+  run();
+}
+</script>
+</body></html>
