@@ -42,7 +42,7 @@ const Game = {
     const seed = /^-?\d+$/.test(seedText) ? parseInt(seedText) : hashString(seedText);
     this.seedText = seedText;
     this.world = new World(seed, save ? save.edits : opt.edits || null);
-    this.player = new Player(); this.mobs = []; this.drops = []; this.remotes = new Map(); this.sorted = null;
+    this.player = new Player(); this.mobs = []; this.drops = []; this.remotes = new Map(); this.sorted = null; this.decay = []; this.decayKeys = new Set();
     this.mode = (save && save.mode) || opt.mode || 'survival'; this.player.creative = this.mode === 'creative';
     this.time = save ? save.time : opt.time ?? 0.03; this.day = save ? save.day : opt.day || 0;
     this.rain = save ? save.rain : opt.rain || 0; this.rainTarget = save ? save.rainTarget : opt.rainTarget || 0; this.wetness = this.rain;
@@ -173,6 +173,9 @@ const Game = {
     });
     c.addEventListener('contextmenu', e => e.preventDefault());
     document.addEventListener('mousemove', e => {
+      // a missed mouseup (trackpads, app switches) must not leave a button held: trust what the mouse reports right now
+      if (!(e.buttons & 1)) this.mouse.left = false;
+      if (!(e.buttons & 2) && !this.dragLook) this.mouse.right = false;
       if (this.state !== 'play') return;
       const s = 0.0024 * this.settings.sens;
       if (this.pointerLocked) this.look(e.movementX * s, e.movementY * s);
@@ -180,10 +183,12 @@ const Game = {
     });
     c.addEventListener('wheel', e => { if (this.state !== 'play') return; this.player.selected = (this.player.selected + (e.deltaY > 0 ? 1 : 8)) % 9; this.onSelect(); e.preventDefault(); }, { passive: false });
     document.addEventListener('pointerlockchange', () => {
-      this.pointerLocked = document.pointerLockElement === c;
+      this.pointerLocked = document.pointerLockElement === c; if (!this.pointerLocked) this.mouse.left = this.mouse.right = false;
       if (!this.pointerLocked && this.state === 'play' && !this.dragLook) this.pause();
     });
     document.addEventListener('pointerlockerror', () => { this.enableDragLook(); });
+    const release = () => { this.mouse.left = this.mouse.right = false; this.keys = {}; };
+    window.addEventListener('blur', release); document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
   },
   enableDragLook() {
     if (this.dragLook) return; this.dragLook = true;
@@ -318,7 +323,7 @@ const Game = {
         if (key !== this.breakKey) { this.breakKey = key; this.breakP = 0; this.digSoundT = 0; }
         const def = BLOCKS[t.id];
         if (p.creative) {
-          this.breakCd = (this.breakCd || 0) - dt; if (this.mouse.leftEdge || this.breakCd <= 0) { this.breakCd = 0.22; this.swing = 1; this.breakBlock(t, def, null); }
+          this.breakCd = (this.breakCd || 0) - dt; if (this.mouse.leftEdge || this.breakCd <= 0) { this.breakCd = 0.3; this.swing = 1; this.breakBlock(t, def, null); }
         } else if (def.hardness !== Infinity) {
           const tool = heldItem && heldItem.tool && heldItem.tool === def.tool ? heldItem : null;
           const time = Math.max(0.05, def.hardness * (tool ? 0.6 / tool.speed : 1));
@@ -354,6 +359,7 @@ const Game = {
     this.setBlockNet(t.x, t.y, t.z, fill);
     if (aDef && (aDef.kind === 'plant' || aDef.kind === 'torch')) { this.setBlockNet(t.x, t.y + 1, t.z, B.AIR); if (aDef.drop !== null && drops) this.spawnDrop(aDef.drop, 1, undefined, [t.x + 0.5, t.y + 1.2, t.z + 0.5]); }
     AUDIO.breakBlock(def);
+    if (this.isLog(def.id)) this.queueDecay(t.x, t.y, t.z, 5);
     const heldItem = p.held ? ITEMS[p.held.id] : null;
     const canHarvest = def.tier === 0 || (heldItem && heldItem.tool === 'pick' && heldItem.tier >= def.tier);
     if (!drops) { /* creative: no drops */ }
@@ -447,6 +453,57 @@ const Game = {
     }
     const m = wr.finish(); if (!m) return null;
     return { mesh: { verts: m.verts, indices: new Uint16Array(wr.ind), count: wr.ind.length }, ranges };
+  },
+  // ---------- leaf decay: leaves that can no longer reach a log fall away, like Minecraft ----------
+  isLeaf(id) { return id === B.LEAVES || id === B.BIRCH_LEAVES; },
+  isLog(id) { return id === B.LOG || id === B.BIRCH_LOG; },
+  placedByPlayer(x, y, z) { const cx = Math.floor(x / CS), cz = Math.floor(z / CS), ed = this.world.edits.get(ckey(cx, cz)); return !!ed && ed.has(idx3(x - cx * CS, y, z - cz * CS)); },
+  leafSupported(x, y, z) { // a log within 5 steps through leaves
+    const w = this.world, seen = new Set([x + ',' + y + ',' + z]); let front = [[x, y, z]];
+    for (let d = 0; d < 5; d++) {
+      const next = [];
+      for (const [a, b, c] of front) for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        const nx = a + dx, ny = b + dy, nz = c + dz, k = nx + ',' + ny + ',' + nz; if (seen.has(k)) continue; seen.add(k);
+        const ch = w.getChunk(Math.floor(nx / CS), Math.floor(nz / CS)); if (!ch || ch.state < 1) return true; // can't see that far: assume it holds
+        const id = w.getBlock(nx, ny, nz); if (this.isLog(id)) return true; if (this.isLeaf(id)) next.push([nx, ny, nz]);
+      }
+      front = next; if (!front.length) break;
+    }
+    return false;
+  },
+  pushDecay(x, y, z, t) { const k = x + ',' + y + ',' + z; this.decayKeys = this.decayKeys || new Set(); if (this.decayKeys.has(k)) return; this.decayKeys.add(k); this.decay.push([x, y, z, t]); },
+  queueDecay(x, y, z, r) {
+    const w = this.world; this.decay = this.decay || [];
+    for (let dy = -r; dy <= r; dy++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++)
+      if (this.isLeaf(w.getBlock(x + dx, y + dy, z + dz))) this.pushDecay(x + dx, y + dy, z + dz, 0.4 + Math.random() * 3.5);
+  },
+  updateDecay(dt) {
+    if (this.net && this.net.role === 'guest') return; // the host's world decides
+    const w = this.world, p = this.player; this.decay = this.decay || [];
+    // now and then look at a few random spots near you, so old floating canopies clean themselves up too
+    this.decayScanT = (this.decayScanT || 0) - dt;
+    if (this.decayScanT <= 0) {
+      this.decayScanT = 0.25;
+      for (let k = 0; k < 60; k++) {
+        const x = Math.floor(p.pos[0] + (Math.random() - 0.5) * 48), z = Math.floor(p.pos[2] + (Math.random() - 0.5) * 48), y = Math.floor(p.pos[1] + (Math.random() - 0.3) * 30);
+        if (y > 0 && y < WH && this.isLeaf(w.getBlock(x, y, z)) && !this.placedByPlayer(x, y, z) && !this.leafSupported(x, y, z)) this.pushDecay(x, y, z, Math.random() * 1.5);
+      }
+    }
+    if (!this.decay.length) return;
+    let budget = 6; // each change relights its chunk, so spread the canopy over a few frames
+    for (const d of this.decay) d[3] -= dt;
+    this.decay = this.decay.filter(([x, y, z, t]) => {
+      if (t > 0) return true; if (budget-- <= 0) return true;
+      this.decayKeys.delete(x + ',' + y + ',' + z);
+      const id = w.getBlock(x, y, z);
+      if (!this.isLeaf(id) || this.placedByPlayer(x, y, z) || this.leafSupported(x, y, z)) return false;
+      this.setBlockNet(x, y, z, B.AIR);
+      if (!p.creative && Math.random() < 0.03) this.spawnDrop(I.APPLE, 1, undefined, [x + 0.5, y + 0.5, z + 0.5], [0, 0, 0], 0.3);
+      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) // the rest of the canopy follows
+        if (this.isLeaf(w.getBlock(x + dx, y + dy, z + dz))) this.pushDecay(x + dx, y + dy, z + dz, 0.2 + Math.random() * 1.8);
+      return false;
+    });
+    if (this.decay.length > 4000) { this.decay.length = 4000; this.decayKeys = new Set(this.decay.map((d) => d[0] + ',' + d[1] + ',' + d[2])); }
   },
   setBlockNet(x, y, z, id) {
     this.world.setBlock(x, y, z, id);
@@ -647,6 +704,7 @@ const Game = {
         for (const m of this.mobs) { const ch = w.getChunk(Math.floor(m.pos[0] / CS), Math.floor(m.pos[2] / CS)); if (ch && ch.state >= 2) m.update(w, dt, players, isDay); }
         this.spawnMobs(dt, isDay);
         this.updateDrops(dt);
+        this.updateDecay(dt);
       }
       if (this.net) this.netTick(dt);
     }
