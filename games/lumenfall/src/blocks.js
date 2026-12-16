@@ -8,6 +8,11 @@ const B = {
   TALL_GRASS: 18, FLOWER: 19, FURNACE: 20, SANDSTONE: 21, BIRCH_LOG: 22, BIRCH_LEAVES: 23, CLAY: 24, BRICKS: 25,
   DIAMOND_ORE: 26, STONE_BRICKS: 27, MOSSY_COBBLE: 28, IRON_BLOCK: 29, DIAMOND_BLOCK: 30, COAL_BLOCK: 31, BOOKSHELF: 32,
   WOOL: 33, RED_WOOL: 34, BLACK_WOOL: 35, TNT: 36, GLOWSTONE: 37, BIRCH_PLANKS: 38, PUMPKIN: 39, JACK_O_LANTERN: 40, CACTUS: 41,
+  DEEPSLATE: 42, COPPER_ORE: 43, GOLD_ORE: 44, REDSTONE_ORE: 45, LAPIS_ORE: 46, EMERALD_ORE: 47,
+  DEEPSLATE_COAL: 48, DEEPSLATE_IRON: 49, DEEPSLATE_COPPER: 50, DEEPSLATE_GOLD: 51, DEEPSLATE_REDSTONE: 52, DEEPSLATE_LAPIS: 53, DEEPSLATE_DIAMOND: 54,
+  GOLD_BLOCK: 55, COPPER_BLOCK: 56, REDSTONE_BLOCK: 57, LAPIS_BLOCK: 58, EMERALD_BLOCK: 59, LAVA: 60, OBSIDIAN: 61, CHEST: 62,
+  FENCE: 63, RAIL: 64, COBWEB: 65, DIRT_PATH: 66, FARMLAND: 67, WHEAT0: 68, WHEAT1: 69, WHEAT2: 70, WHEAT3: 71, SUGAR_CANE: 72,
+  HAY_BALE: 73, COBBLED_DEEPSLATE: 74, TUFF: 75, CALCITE: 76,
 };
 // Item ids for non-block items start at 256
 const I = {
@@ -16,6 +21,9 @@ const I = {
   STICK: 270, COAL: 271, IRON_INGOT: 272, APPLE: 273, RAW_PORK: 274, COOKED_PORK: 275, ROTTEN_FLESH: 276, BRICK: 277,
   DIAMOND: 280, GUNPOWDER: 281, BONE: 282, STRING: 283, ARROW: 284, BOW: 285, FLINT: 286, FLINT_AND_STEEL: 287,
   DIAMOND_PICK: 288, DIAMOND_SWORD: 289, DIAMOND_AXE: 290, DIAMOND_SHOVEL: 291, SPIDER_EYE: 292,
+  RAW_IRON: 293, RAW_GOLD: 294, RAW_COPPER: 295, GOLD_INGOT: 296, COPPER_INGOT: 297, REDSTONE: 298, LAPIS: 299, EMERALD: 300,
+  BUCKET: 301, WATER_BUCKET: 302, LAVA_BUCKET: 303, WHEAT_SEEDS: 304, WHEAT: 305, BREAD: 306, PAPER: 307,
+  WOOD_HOE: 309, STONE_HOE: 310, IRON_HOE: 311, DIAMOND_HOE: 312, GOLD_SWORD: 313, GOLD_PICK: 314, GOLDEN_APPLE: 315,
 };
 
 // tile names → layer index in the texture array (filled by textures.js)
@@ -41,7 +49,7 @@ defBlock(B.LOG, { name: 'Oak Log', tiles: ['log_top', 'log_side', 'log_top'], ha
 defBlock(B.LEAVES, { name: 'Oak Leaves', kind: 'cutout', opaque: false, tiles: 'leaves', hardness: 0.3, drop: null, mat: MAT.LEAVES, sound: 'grass' });
 defBlock(B.PLANKS, { name: 'Oak Planks', tiles: 'planks', hardness: 3, tool: 'axe', sound: 'wood' });
 defBlock(B.COAL_ORE, { name: 'Coal Ore', tiles: 'coal_ore', hardness: 15, tool: 'pick', tier: 1, drop: I.COAL });
-defBlock(B.IRON_ORE, { name: 'Iron Ore', tiles: 'iron_ore', hardness: 15, tool: 'pick', tier: 2 });
+defBlock(B.IRON_ORE, { name: 'Iron Ore', tiles: 'iron_ore', hardness: 15, tool: 'pick', tier: 2, drop: I.RAW_IRON });
 defBlock(B.GLASS, { name: 'Glass', kind: 'cutout', opaque: false, tiles: 'glass', hardness: 0.45, drop: null, mat: MAT.GLASS, sound: 'glass' });
 defBlock(B.TORCH, { name: 'Torch', kind: 'torch', solid: false, opaque: false, tiles: 'torch', hardness: 0.05, light: 14, mat: MAT.TORCH, sound: 'wood' });
 defBlock(B.COBBLE, { name: 'Cobblestone', tiles: 'cobble', hardness: 10, tool: 'pick', tier: 1 });
@@ -73,6 +81,40 @@ defBlock(B.BIRCH_PLANKS, { name: 'Birch Planks', tiles: 'birch_planks', hardness
 defBlock(B.PUMPKIN, { name: 'Pumpkin', tiles: ['pumpkin_top', 'pumpkin_side', 'pumpkin_top'], hardness: 1.5, tool: 'axe', sound: 'wood' });
 defBlock(B.JACK_O_LANTERN, { name: "Jack o'Lantern", tiles: ['pumpkin_top', 'jack_side', 'pumpkin_top'], hardness: 1.5, tool: 'axe', light: 15, sound: 'wood' });
 defBlock(B.CACTUS, { name: 'Cactus', tiles: ['cactus_top', 'cactus_side', 'cactus_top'], hardness: 0.6, sound: 'cloth' });
+// ores and stone layers: ores drop raw metal or gems (counts in ORE_DROPS); the deep layer is deepslate, slower to mine
+defBlock(B.DEEPSLATE, { name: 'Deepslate', tiles: ['deepslate_top', 'deepslate', 'deepslate_top'], hardness: 15, tool: 'pick', tier: 1, drop: B.COBBLED_DEEPSLATE });
+defBlock(B.COBBLED_DEEPSLATE, { name: 'Cobbled Deepslate', tiles: 'cobbled_deepslate', hardness: 15, tool: 'pick', tier: 1 });
+defBlock(B.TUFF, { name: 'Tuff', tiles: 'tuff', hardness: 7.5, tool: 'pick', tier: 1 });
+defBlock(B.CALCITE, { name: 'Calcite', tiles: 'calcite', hardness: 3.75, tool: 'pick', tier: 1 });
+defBlock(B.COPPER_ORE, { name: 'Copper Ore', tiles: 'copper_ore', hardness: 15, tool: 'pick', tier: 2, drop: I.RAW_COPPER });
+defBlock(B.GOLD_ORE, { name: 'Gold Ore', tiles: 'gold_ore', hardness: 15, tool: 'pick', tier: 3, drop: I.RAW_GOLD });
+defBlock(B.REDSTONE_ORE, { name: 'Redstone Ore', tiles: 'redstone_ore', hardness: 15, tool: 'pick', tier: 3, drop: I.REDSTONE });
+defBlock(B.LAPIS_ORE, { name: 'Lapis Lazuli Ore', tiles: 'lapis_ore', hardness: 15, tool: 'pick', tier: 2, drop: I.LAPIS });
+defBlock(B.EMERALD_ORE, { name: 'Emerald Ore', tiles: 'emerald_ore', hardness: 15, tool: 'pick', tier: 3, drop: I.EMERALD });
+defBlock(B.DEEPSLATE_COAL, { name: 'Deepslate Coal Ore', tiles: 'deepslate_coal', hardness: 22, tool: 'pick', tier: 1, drop: I.COAL });
+defBlock(B.DEEPSLATE_IRON, { name: 'Deepslate Iron Ore', tiles: 'deepslate_iron', hardness: 22, tool: 'pick', tier: 2, drop: I.RAW_IRON });
+defBlock(B.DEEPSLATE_COPPER, { name: 'Deepslate Copper Ore', tiles: 'deepslate_copper', hardness: 22, tool: 'pick', tier: 2, drop: I.RAW_COPPER });
+defBlock(B.DEEPSLATE_GOLD, { name: 'Deepslate Gold Ore', tiles: 'deepslate_gold', hardness: 22, tool: 'pick', tier: 3, drop: I.RAW_GOLD });
+defBlock(B.DEEPSLATE_REDSTONE, { name: 'Deepslate Redstone Ore', tiles: 'deepslate_redstone', hardness: 22, tool: 'pick', tier: 3, drop: I.REDSTONE });
+defBlock(B.DEEPSLATE_LAPIS, { name: 'Deepslate Lapis Lazuli Ore', tiles: 'deepslate_lapis', hardness: 22, tool: 'pick', tier: 2, drop: I.LAPIS });
+defBlock(B.DEEPSLATE_DIAMOND, { name: 'Deepslate Diamond Ore', tiles: 'deepslate_diamond', hardness: 22, tool: 'pick', tier: 3, drop: I.DIAMOND });
+defBlock(B.GOLD_BLOCK, { name: 'Block of Gold', tiles: 'gold_block', hardness: 15, tool: 'pick', tier: 3 });
+defBlock(B.COPPER_BLOCK, { name: 'Block of Copper', tiles: 'copper_block', hardness: 15, tool: 'pick', tier: 2 });
+defBlock(B.REDSTONE_BLOCK, { name: 'Block of Redstone', tiles: 'redstone_block', hardness: 25, tool: 'pick', tier: 1 });
+defBlock(B.LAPIS_BLOCK, { name: 'Block of Lapis Lazuli', tiles: 'lapis_block', hardness: 15, tool: 'pick', tier: 2 });
+defBlock(B.EMERALD_BLOCK, { name: 'Block of Emerald', tiles: 'emerald_block', hardness: 25, tool: 'pick', tier: 3 });
+// lava: a glowing, non-solid liquid that burns; water poured onto it turns it to obsidian
+defBlock(B.LAVA, { name: 'Lava', solid: false, tiles: 'lava', hardness: Infinity, drop: null, light: 15, mat: MAT.TORCH, liquid: true });
+defBlock(B.OBSIDIAN, { name: 'Obsidian', tiles: 'obsidian', hardness: 125, tool: 'pick', tier: 4 });
+defBlock(B.CHEST, { name: 'Chest', tiles: ['chest_top', 'chest_side', 'chest_top'], hardness: 3.75, tool: 'axe', sound: 'wood' });
+defBlock(B.FENCE, { name: 'Oak Fence', kind: 'post', opaque: false, tiles: 'planks', hardness: 3, tool: 'axe', sound: 'wood' });
+defBlock(B.RAIL, { name: 'Rail', kind: 'flat', solid: false, opaque: false, tiles: 'rail', hardness: 1, tool: 'pick', mat: MAT.GLASS });
+defBlock(B.COBWEB, { name: 'Cobweb', kind: 'plant', solid: false, opaque: false, tiles: 'cobweb', hardness: 6, tool: 'sword', drop: I.STRING, mat: MAT.GLASS });
+defBlock(B.DIRT_PATH, { name: 'Dirt Path', tiles: ['dirt_path', 'dirt_path_side', 'dirt'], hardness: 0.9, tool: 'shovel', drop: B.DIRT, sound: 'gravel' });
+defBlock(B.FARMLAND, { name: 'Farmland', tiles: ['farmland', 'dirt', 'dirt'], hardness: 0.9, tool: 'shovel', drop: B.DIRT, sound: 'gravel' });
+for (let k = 0; k < 4; k++) defBlock(B.WHEAT0 + k, { name: 'Wheat Crops', kind: 'plant', solid: false, opaque: false, tiles: 'wheat_' + k, hardness: 0, drop: null, mat: MAT.PLANT, sound: 'grass', crop: k });
+defBlock(B.SUGAR_CANE, { name: 'Sugar Cane', kind: 'plant', solid: false, opaque: false, tiles: 'sugar_cane', hardness: 0, mat: MAT.PLANT, sound: 'grass' });
+defBlock(B.HAY_BALE, { name: 'Hay Bale', tiles: ['hay_top', 'hay_side', 'hay_top'], hardness: 0.75, sound: 'grass' });
 
 // ---------- items ----------
 const ITEMS = {};
@@ -99,6 +141,10 @@ defTool(I.DIAMOND_PICK, 'Diamond Pickaxe', 'pick', 'diamond', 5);
 defTool(I.DIAMOND_SWORD, 'Diamond Sword', 'sword', 'diamond', 7);
 defTool(I.DIAMOND_AXE, 'Diamond Axe', 'axe', 'diamond', 6);
 defTool(I.DIAMOND_SHOVEL, 'Diamond Shovel', 'shovel', 'diamond', 4.5);
+defTool(I.WOOD_HOE, 'Wooden Hoe', 'hoe', 'wood', 1); defTool(I.STONE_HOE, 'Stone Hoe', 'hoe', 'stone', 1);
+defTool(I.IRON_HOE, 'Iron Hoe', 'hoe', 'iron', 1); defTool(I.DIAMOND_HOE, 'Diamond Hoe', 'hoe', 'diamond', 1);
+TOOL_TIERS.gold = { tier: 1, speed: 12, dur: 32 };
+defTool(I.GOLD_SWORD, 'Golden Sword', 'sword', 'gold', 4); defTool(I.GOLD_PICK, 'Golden Pickaxe', 'pick', 'gold', 2);
 defItem(I.STICK, { name: 'Stick', icon: 'stick' });
 defItem(I.COAL, { name: 'Coal', icon: 'coal' });
 defItem(I.IRON_INGOT, { name: 'Iron Ingot', icon: 'iron_ingot' });
@@ -116,6 +162,15 @@ defItem(I.SPIDER_EYE, { name: 'Spider Eye', icon: 'spider_eye', food: 2, sat: 3.
 defItem(I.ARROW, { name: 'Arrow', icon: 'arrow' });
 defItem(I.BOW, { name: 'Bow', icon: 'bow', stack: 1, dur: 384, ranged: true, damage: 1 });
 defItem(I.FLINT_AND_STEEL, { name: 'Flint and Steel', icon: 'flint_and_steel', stack: 1, dur: 64 });
+defItem(I.RAW_IRON, { name: 'Raw Iron', icon: 'raw_iron' }); defItem(I.RAW_GOLD, { name: 'Raw Gold', icon: 'raw_gold' }); defItem(I.RAW_COPPER, { name: 'Raw Copper', icon: 'raw_copper' });
+defItem(I.GOLD_INGOT, { name: 'Gold Ingot', icon: 'gold_ingot' }); defItem(I.COPPER_INGOT, { name: 'Copper Ingot', icon: 'copper_ingot' });
+defItem(I.REDSTONE, { name: 'Redstone Dust', icon: 'redstone' }); defItem(I.LAPIS, { name: 'Lapis Lazuli', icon: 'lapis' }); defItem(I.EMERALD, { name: 'Emerald', icon: 'emerald' });
+defItem(I.BUCKET, { name: 'Bucket', icon: 'bucket', stack: 16 }); defItem(I.WATER_BUCKET, { name: 'Water Bucket', icon: 'water_bucket', stack: 1 }); defItem(I.LAVA_BUCKET, { name: 'Lava Bucket', icon: 'lava_bucket', stack: 1 });
+defItem(I.WHEAT_SEEDS, { name: 'Wheat Seeds', icon: 'seeds' }); defItem(I.WHEAT, { name: 'Wheat', icon: 'wheat' });
+defItem(I.BREAD, { name: 'Bread', icon: 'bread', food: 5, sat: 6 }); defItem(I.PAPER, { name: 'Paper', icon: 'paper' });
+defItem(I.GOLDEN_APPLE, { name: 'Golden Apple', icon: 'golden_apple', food: 4, sat: 9.6, heal: 4 });
+// how many of an ore's drop you get (vanilla ranges, no Fortune)
+const ORE_DROPS = { [B.COPPER_ORE]: [2, 5], [B.DEEPSLATE_COPPER]: [2, 5], [B.REDSTONE_ORE]: [4, 5], [B.DEEPSLATE_REDSTONE]: [4, 5], [B.LAPIS_ORE]: [4, 9], [B.DEEPSLATE_LAPIS]: [4, 9] };
 
 // ---------- recipes ----------
 // station: null (hand), 'table' or 'furnace' — the station must be within 4 blocks
@@ -163,7 +218,31 @@ const RECIPES = [
   { out: B.JACK_O_LANTERN, n: 1, in: [[B.PUMPKIN, 1], [B.TORCH, 1]] },
   { out: B.SANDSTONE, n: 1, in: [[B.SAND, 4]], station: 'table' },
   { out: B.BRICKS, n: 1, in: [[I.BRICK, 4]], station: 'table' },
-  { out: I.IRON_INGOT, n: 1, in: [[B.IRON_ORE, 1], [I.COAL, 1]], station: 'furnace', label: 'Smelt Iron' },
+  { out: I.IRON_INGOT, n: 1, in: [[I.RAW_IRON, 1], [I.COAL, 1]], station: 'furnace', label: 'Smelt Iron' },
+  { out: I.IRON_INGOT, n: 1, in: [[B.IRON_ORE, 1], [I.COAL, 1]], station: 'furnace', label: 'Smelt Iron Ore' },
+  { out: I.GOLD_INGOT, n: 1, in: [[I.RAW_GOLD, 1], [I.COAL, 1]], station: 'furnace', label: 'Smelt Gold' },
+  { out: I.COPPER_INGOT, n: 1, in: [[I.RAW_COPPER, 1], [I.COAL, 1]], station: 'furnace', label: 'Smelt Copper' },
+  { out: I.BREAD, n: 1, in: [[I.WHEAT, 3]], station: 'table' },
+  { out: B.HAY_BALE, n: 1, in: [[I.WHEAT, 9]], station: 'table' },
+  { out: I.WHEAT, n: 9, in: [[B.HAY_BALE, 1]], label: 'Wheat from hay' },
+  { out: I.PAPER, n: 3, in: [[B.SUGAR_CANE, 3]], station: 'table' },
+  { out: I.BUCKET, n: 1, in: [[I.IRON_INGOT, 3]], station: 'table' },
+  { out: B.CHEST, n: 1, in: [[B.PLANKS, 8]], station: 'table' },
+  { out: B.FENCE, n: 3, in: [[B.PLANKS, 4], [I.STICK, 2]], station: 'table' },
+  { out: B.RAIL, n: 16, in: [[I.IRON_INGOT, 6], [I.STICK, 1]], station: 'table' },
+  { out: I.WOOD_HOE, n: 1, in: [[B.PLANKS, 2], [I.STICK, 2]], station: 'table' },
+  { out: I.STONE_HOE, n: 1, in: [[B.COBBLE, 2], [I.STICK, 2]], station: 'table' },
+  { out: I.IRON_HOE, n: 1, in: [[I.IRON_INGOT, 2], [I.STICK, 2]], station: 'table' },
+  { out: I.DIAMOND_HOE, n: 1, in: [[I.DIAMOND, 2], [I.STICK, 2]], station: 'table' },
+  { out: I.GOLD_SWORD, n: 1, in: [[I.GOLD_INGOT, 2], [I.STICK, 1]], station: 'table' },
+  { out: I.GOLD_PICK, n: 1, in: [[I.GOLD_INGOT, 3], [I.STICK, 2]], station: 'table' },
+  { out: I.GOLDEN_APPLE, n: 1, in: [[I.APPLE, 1], [I.GOLD_INGOT, 8]], station: 'table' },
+  { out: B.GOLD_BLOCK, n: 1, in: [[I.GOLD_INGOT, 9]], station: 'table' },
+  { out: B.COPPER_BLOCK, n: 1, in: [[I.COPPER_INGOT, 9]], station: 'table' },
+  { out: B.REDSTONE_BLOCK, n: 1, in: [[I.REDSTONE, 9]], station: 'table' },
+  { out: B.LAPIS_BLOCK, n: 1, in: [[I.LAPIS, 9]], station: 'table' },
+  { out: B.EMERALD_BLOCK, n: 1, in: [[I.EMERALD, 9]], station: 'table' },
+  { out: B.STONE, n: 1, in: [[B.COBBLED_DEEPSLATE, 1], [I.COAL, 1]], station: 'furnace', label: 'Smelt Deepslate to Stone' },
   { out: B.GLASS, n: 2, in: [[B.SAND, 2], [I.COAL, 1]], station: 'furnace', label: 'Smelt Glass' },
   { out: I.COOKED_PORK, n: 2, in: [[I.RAW_PORK, 2], [I.COAL, 1]], station: 'furnace', label: 'Cook Porkchops' },
   { out: B.STONE, n: 2, in: [[B.COBBLE, 2], [I.COAL, 1]], station: 'furnace', label: 'Smelt Stone' },

@@ -25,6 +25,13 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.28 (2026-12-16)
+- Lumenfall ores like Minecraft 1.18+: coal, iron, copper, gold, redstone, lapis, diamond and emerald (inside mountains), each at its real depth and rarity, scaled to this world's height. Deepslate below y 14 with deepslate ores, plus tuff. Ores drop raw iron, gold and copper to smelt, and 2-5 copper, 4-5 redstone and 4-9 lapis
+- Lumenfall caves: ravines, plus lava lakes at the bottom of the world
+- Lumenfall mineshafts: plank-supported tunnels with rails, cobwebs and loot chests
+- Lumenfall villages: houses, a well, dirt roads with lamp posts, wheat farms, and villagers (farmer, librarian, cleric, toolsmith, butcher) who trade for emeralds. Bigger houses have loot chests
+- Lumenfall: chests (craft or find), buckets (scoop and pour water or lava; water on lava makes obsidian), hoes and farmland, wheat seeds from grass, bread, hay bales, sugar cane and paper, fences, rails, gold tools, golden apples, and blocks of gold, copper, redstone, lapis and emerald
+
 v12.27 (2026-12-16)
 - Lumenfall monsters: skeletons keep their distance and shoot arrows, creepers sneak up, hiss and explode (craters, flying blocks), and spiders climb walls and pounce but leave you alone in daylight unless you hit them. Zombies and skeletons burn in the sun. Drops: bones, arrows, gunpowder, string and spider eyes
 - Lumenfall day and night: 10 minutes of daylight, then 10 minutes of night. New worlds start at sunrise

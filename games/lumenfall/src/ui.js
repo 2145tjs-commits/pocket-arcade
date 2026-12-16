@@ -59,12 +59,15 @@ const UI = {
     this.g = game; buildIcons(); buildHudIcons();
     const hb = this.$('hotbar'); hb.innerHTML = Array.from({ length: 9 }, (_, i) => `<div class="slot" data-i="${i}"></div>`).join('');
     const grid = this.$('invGrid'); grid.innerHTML = Array.from({ length: 27 }, (_, i) => `<div class="slot" data-i="${i + 9}"></div>`).join('');
+    this.$('chestGrid').innerHTML = Array.from({ length: 27 }, (_, i) => `<div class="slot" data-k="${i}"></div>`).join('');
+    this.$('trade').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) this.g.doTrade(+b.dataset.t); else if (e.target.id === 'tradeClose') this.g.closeTrade(); });
     const ib = this.$('invHotbar'); ib.innerHTML = Array.from({ length: 9 }, (_, i) => `<div class="slot" data-i="${i}"></div>`).join('');
     this.cursor = null;
     const onSlot = (e) => {
       const el = e.target.closest('.slot'); if (!el || !el.closest('#inventory')) return;
       e.preventDefault();
       if (el.dataset.c !== undefined) this.creativeClick(+el.dataset.c, e.shiftKey, e.button === 2);
+      else if (el.dataset.k !== undefined) this.chestClick(+el.dataset.k, e.button === 2, e.shiftKey);
       else this.slotClick(+el.dataset.i, e.button === 2, e.shiftKey);
     };
     this.$('inventory').addEventListener('mousedown', onSlot);
@@ -93,15 +96,16 @@ const UI = {
     for (let i = 0; i < 9; i++) { els[i].innerHTML = this.slotHTML(p.inv.slots[i]); els[i].classList.toggle('sel', i === p.selected); }
   },
   renderInventory() {
-    const p = this.g.player, cr = p.creative;
-    this.$('craftCol').hidden = cr; this.$('creativeCol').hidden = !cr;
+    const p = this.g.player, ch = this.g.openChest, cr = p.creative && !ch;
+    this.$('craftCol').hidden = cr || !!ch; this.$('creativeCol').hidden = !cr; this.$('chestCol').hidden = !ch;
+    if (ch) for (const el of this.$('chestGrid').children) { const st = ch.slots[+el.dataset.k]; el.innerHTML = this.slotHTML(st); el.title = st ? ITEMS[st.id].name : ''; }
     if (cr && !this.$('creativeGrid').children.length) {
       this.$('creativeGrid').innerHTML = Object.keys(ITEMS).map(Number).filter(id => id !== B.AIR && id !== B.WATER && ITEMS[id] && ICON[id])
         .map(id => `<div class="slot" data-c="${id}" title="${ITEMS[id].name}"><img src="${ICON[id]}" alt=""></div>`).join('');
     }
     for (const el of document.querySelectorAll('#inventory .slot[data-i]')) { const s = p.inv.slots[+el.dataset.i]; el.innerHTML = this.slotHTML(s); el.title = s ? ITEMS[s.id].name : ''; }
     const cs = this.$('cursorStack'); cs.innerHTML = this.slotHTML(this.cursor); cs.hidden = !this.cursor;
-    if (cr) return;
+    if (cr || ch) return;
     const st = this.g.stations, filt = this.$('recipeFilter').checked;
     this.$('stationInfo').textContent = st.size ? 'Near: ' + [...st].map(s => s === 'table' ? 'crafting table' : 'furnace').join(', ') : 'No station nearby: hand crafting only';
     this.$('recipes').innerHTML = RECIPES.map((r, i) => {
@@ -111,8 +115,29 @@ const UI = {
       return `<button class="recipe${ok ? '' : ' off'}" data-r="${i}"><img src="${ICON[r.out]}" alt=""><span class="rn">${r.label || ITEMS[r.out].name}${r.n > 1 ? ' ×' + r.n : ''}</span><span class="ing">${ing}</span>${station}</button>`;
     }).join('') || '<p class="empty">Nothing craftable yet. Gather logs, stone and coal.</p>';
   },
+  // the same click rules, for a chest's 27 slots; shift-click moves between chest and inventory
+  chestClick(i, right, shift) {
+    const ch = this.g.openChest; if (!ch) return; const slots = ch.slots, s = slots[i], inv = this.g.player.inv;
+    if (shift && s && !this.cursor) { const left = inv.add(s.id, s.count, s.dur); if (left) s.count = left; else slots[i] = null; }
+    else if (!right) {
+      if (!this.cursor) { this.cursor = s; slots[i] = null; }
+      else if (!s) { slots[i] = this.cursor; this.cursor = null; }
+      else if (s.id === this.cursor.id && ITEMS[s.id].stack > 1) { const k = Math.min(this.cursor.count, ITEMS[s.id].stack - s.count); s.count += k; this.cursor.count -= k; if (!this.cursor.count) this.cursor = null; }
+      else { slots[i] = this.cursor; this.cursor = s; }
+    } else {
+      if (!this.cursor && s) { const h = Math.ceil(s.count / 2); this.cursor = Object.assign({}, s, { count: h }); s.count -= h; if (!s.count) slots[i] = null; }
+      else if (this.cursor && (!s || (s.id === this.cursor.id && s.count < ITEMS[s.id].stack))) { if (!s) slots[i] = Object.assign({}, this.cursor, { count: 1 }); else s.count++; if (!--this.cursor.count) this.cursor = null; }
+    }
+    this.g.chestChanged(); AUDIO.play('click'); this.renderInventory(); this.renderHotbar();
+  },
   slotClick(i, right, shift) {
     const inv = this.g.player.inv, s = inv.slots[i];
+    if (shift && s && !this.cursor && this.g.openChest) { // into the open chest
+      const slots = this.g.openChest.slots, it = ITEMS[s.id];
+      for (let j = 0; j < 27 && s.count; j++) { const t = slots[j]; if (t && t.id === s.id && t.count < it.stack) { const k = Math.min(s.count, it.stack - t.count); t.count += k; s.count -= k; } }
+      for (let j = 0; j < 27 && s.count; j++) if (!slots[j]) { slots[j] = Object.assign({}, s); s.count = 0; }
+      if (!s.count) inv.slots[i] = null; this.g.chestChanged(); AUDIO.play('click'); this.renderInventory(); this.renderHotbar(); return;
+    }
     if (shift && s && !this.cursor) {
       const range = i < 9 ? [9, 36] : [0, 9];
       const it = ITEMS[s.id];
@@ -166,7 +191,7 @@ const UI = {
   tip(msg) { const t = this.$('tip'); t.textContent = msg; t.hidden = !msg; },
   itemName(name) { const t = this.$('itemName'); t.textContent = name; t.classList.add('on'); clearTimeout(this.it); this.it = setTimeout(() => t.classList.remove('on'), 1500); },
   show(id) {
-    for (const s of ['title', 'pause', 'settings', 'death', 'loading', 'inventory', 'help', 'online']) this.$(s).hidden = s !== id;
+    for (const s of ['title', 'pause', 'settings', 'death', 'loading', 'inventory', 'help', 'online', 'trade']) this.$(s).hidden = s !== id;
     if (id === 'pause' && this.g.renderNetPanel) this.g.renderNetPanel();
     this.$('hud').hidden = !(id === null || id === 'inventory');
     const a = this.$('arcadeLink'); if (a) a.hidden = !(id === 'title' || id === 'pause' || id === 'death');

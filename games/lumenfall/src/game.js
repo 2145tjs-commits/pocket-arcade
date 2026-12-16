@@ -42,7 +42,7 @@ const Game = {
     const seed = /^-?\d+$/.test(seedText) ? parseInt(seedText) : hashString(seedText);
     this.seedText = seedText;
     this.world = new World(seed, save ? save.edits : opt.edits || null);
-    this.player = new Player(); this.mobs = []; this.drops = []; this.remotes = new Map(); this.sorted = null; this.decay = []; this.decayKeys = new Set(); this.arrows = []; this.tnts = []; this.shake = 0; this.bowDraw = 0;
+    this.player = new Player(); this.mobs = []; this.drops = []; this.remotes = new Map(); this.sorted = null; this.decay = []; this.decayKeys = new Set(); this.arrows = []; this.tnts = []; this.shake = 0; this.bowDraw = 0; this.villagesDone = new Set(); this.openChest = null; this.tradeWith = null;
     this.mode = (save && save.mode) || opt.mode || 'survival'; this.player.creative = this.mode === 'creative';
     this.time = save ? save.time : opt.time ?? 0.0; this.day = save ? save.day : opt.day || 0;
     this.rain = save ? save.rain : opt.rain || 0; this.rainTarget = save ? save.rainTarget : opt.rainTarget || 0; this.wetness = this.rain;
@@ -54,6 +54,9 @@ const Game = {
       const P = save.player; this.player.pos = P.pos; this.player.yaw = P.yaw; this.player.pitch = P.pitch;
       this.player.health = P.health; this.player.food = P.food; this.player.saturation = P.sat; this.player.selected = P.sel || 0;
       P.inv.forEach((s, i) => { this.player.inv.slots[i] = s; }); this.player.flying = !!P.fly && this.player.creative;
+      if (save.containers) this.world.containers = new Map(save.containers);
+      this.villagesDone = new Set(save.villages || []);
+      if (save.mobsSaved) for (const [x, y, z, prof, home] of save.mobsSaved) { const m = new Mob('villager', [x, y + 0.1, z]); m.prof = prof; m.home = home; this.mobs.push(m); }
       if (save.drops) this.drops = save.drops.map(d => { const o = new ItemDrop(d[0], d[1], d[2] === null ? undefined : d[2], [d[3], d[4], d[5]], [0, 0, 0], 0); o.age = d[6] || 0; return o; });
     } else { this.player.pos = [spawn[0] + 0.5, spawn[1], spawn[2] + 0.5]; this.player.yaw = Math.PI * 0.75; }
     this.demo = !!demo; this.inGame = false; this.spawnReady = !!save;
@@ -97,6 +100,8 @@ const Game = {
     const p = this.player;
     return { v: 1, mode: this.mode, seedText: this.seedText, time: this.time, day: this.day, rain: this.rain, rainTarget: this.rainTarget, weatherT: this.weatherT, tips: this.tips,
       player: { pos: p.pos, yaw: p.yaw, pitch: p.pitch, health: p.health, food: p.food, sat: p.saturation, sel: p.selected, inv: p.inv.slots, spawn: p.spawn, fly: p.flying },
+      containers: [...this.world.containers.entries()].filter(([, c]) => c.some(Boolean) || true), villages: [...(this.villagesDone || [])],
+      mobsSaved: this.mobs.filter((m) => m.type === 'villager' && !m.dead).map((m) => [m.pos[0], m.pos[1], m.pos[2], m.prof, m.home]),
       drops: this.drops.slice(-200).map(d => [d.id, d.count, d.dur === undefined ? null : d.dur, +d.pos[0].toFixed(2), +d.pos[1].toFixed(2), +d.pos[2].toFixed(2), Math.round(d.age)]),
       edits: this.world.serializeEdits() };
   },
@@ -155,7 +160,7 @@ const Game = {
         if (e.code === 'Space' && this.player.creative && !e.repeat) { const n = performance.now(); if (n - (this.lastSpace || 0) < 350) { this.player.flying = !this.player.flying; this.lastSpace = 0; if (this.player.flying) this.player.vel[1] = 2; } else this.lastSpace = n; }
         if (e.code === 'ControlLeft' || e.code === 'ControlRight') this.sprintLatch = true;
         if (e.code === 'KeyW') { const n = performance.now(); if (!e.repeat && n - (this.lastW || 0) < 260) this.sprintLatch = true; if (!e.repeat) this.lastW = n; }
-      } else if (this.state === 'inventory' && (e.code === 'KeyE' || e.code === 'Escape')) { this.closeInventory(); e.preventDefault(); }
+      } else if (this.state === 'inventory' && (e.code === 'KeyE' || e.code === 'Escape')) { if (this.tradeWith) this.closeTrade(); else this.closeInventory(); e.preventDefault(); }
       else if (this.state === 'pause' && e.code === 'Escape') { this.resume(); }
     });
     document.addEventListener('keyup', e => { this.keys[e.code] = false; if (e.code === 'KeyW') this.sprintLatch = false; });
@@ -208,7 +213,7 @@ const Game = {
     if (document.pointerLockElement) { this.ignoreUnlock = true; document.exitPointerLock(); }
     UI.show('inventory'); UI.renderInventory();
   },
-  closeInventory() { UI.closeInventory(); this.state = 'play'; UI.show(null); UI.renderHotbar(); this.lockPointer(); },
+  closeInventory() { if (this.openChest) { this.chestChanged(); this.openChest = null; } UI.closeInventory(); this.state = 'play'; UI.show(null); UI.renderHotbar(); this.lockPointer(); },
   dropHeld(all) {
     const p = this.player, s = p.held; if (!s) return;
     const n = all ? s.count : 1; s.count -= n; if (s.count <= 0) p.inv.slots[p.selected] = null;
@@ -383,7 +388,14 @@ const Game = {
     const canHarvest = def.tier === 0 || (heldItem && heldItem.tool === 'pick' && heldItem.tier >= def.tier);
     if (!drops) { /* creative: no drops */ }
     else if (def.id === B.GRAVEL && Math.random() < 0.12) this.spawnDrop(I.FLINT, 1, undefined, at);
-    else if (def.drop !== null && canHarvest) this.spawnDrop(def.drop, 1, undefined, at);
+    else if (def.crop !== undefined) { // wheat: ripe gives wheat and 0-3 seeds, otherwise a seed back
+      if (def.crop === 3) { this.spawnDrop(I.WHEAT, 1, undefined, at); this.spawnDrop(I.WHEAT_SEEDS, Math.floor(Math.random() * 4), undefined, at); } else this.spawnDrop(I.WHEAT_SEEDS, 1, undefined, at);
+    }
+    else if (def.id === B.TALL_GRASS) { if (Math.random() < 0.125) this.spawnDrop(I.WHEAT_SEEDS, 1, undefined, at); }
+    else if (def.drop !== null && canHarvest) { const r = ORE_DROPS[def.id]; this.spawnDrop(def.drop, r ? r[0] + Math.floor(Math.random() * (r[1] - r[0] + 1)) : 1, undefined, at); }
+    if (def.id === B.CHEST) this.dropChest(t.x, t.y, t.z, at);
+    if (def.id === B.SUGAR_CANE) for (let yy = t.y + 1; w.getBlock(t.x, yy, t.z) === B.SUGAR_CANE; yy++) { this.setBlockNet(t.x, yy, t.z, B.AIR); if (drops) this.spawnDrop(B.SUGAR_CANE, 1, undefined, [t.x + 0.5, yy + 0.3, t.z + 0.5]); }
+    if (def.id === B.FARMLAND || def.id === B.SAND || def.id === B.GRASS) { const up = w.getBlock(t.x, t.y + 1, t.z); if (BLOCKS[up].crop !== undefined || up === B.SUGAR_CANE) { this.setBlockNet(t.x, t.y + 1, t.z, B.AIR); if (drops) this.spawnDrop(BLOCKS[up].crop !== undefined ? I.WHEAT_SEEDS : B.SUGAR_CANE, 1, undefined, at); } }
     else if (!canHarvest && def.tier > 0) UI.toast(def.tier >= 2 ? 'Needs a stone pickaxe or better.' : 'Needs a pickaxe.');
     if (drops && def.mat === MAT.LEAVES && Math.random() < 0.06) this.spawnDrop(I.APPLE, 1, undefined, at);
     if (tool && !p.creative) this.useTool(1);
@@ -440,6 +452,7 @@ const Game = {
       }
     }
     if (got) { AUDIO.play('pop'); UI.renderHotbar(); if (this.state === 'inventory') UI.renderInventory(); }
+    for (const d of this.drops) if (d.count && w.getBlock(Math.floor(d.pos[0]), Math.floor(d.pos[1] + 0.1), Math.floor(d.pos[2])) === B.LAVA) { d.count = 0; AUDIO.play('lavaPop', d.pos); }
     this.drops = this.drops.filter(d => d.count > 0 && d.age < 300 && d.pos[1] > -30);
   },
   // one textured mini block (or flat item) per drop, spinning and bobbing
@@ -530,6 +543,84 @@ const Game = {
     });
     if (this.decay.length > 4000) { this.decay.length = 4000; this.decayKeys = new Set(this.decay.map((d) => d[0] + ',' + d[1] + ',' + d[2])); }
   },
+  // ---------- buckets: scoop up water or lava; pour it out; water poured onto lava makes obsidian ----------
+  useBucket(item) {
+    const p = this.player, w = this.world, eye = p.eyePos, f = p.forward, hit = w.raycast(eye, f, 5, true);
+    if (!hit) return;
+    const give = (id) => { if (p.creative) return; p.held.count--; if (!p.held.count) p.inv.slots[p.selected] = null; if (p.inv.add(id, 1)) this.spawnDrop(id, 1, undefined, p.eyePos, null, 1); UI.renderHotbar(); };
+    if (item.id === I.BUCKET) {
+      if (hit.id === B.WATER || hit.id === B.LAVA) { this.setBlockNet(hit.x, hit.y, hit.z, B.AIR); give(hit.id === B.WATER ? I.WATER_BUCKET : I.LAVA_BUCKET); AUDIO.play('bucket'); this.swing = 1; }
+      return;
+    }
+    const x = hit.x + (hit.id === B.WATER || hit.id === B.LAVA ? 0 : hit.face[0]), y = hit.y + (hit.id === B.WATER || hit.id === B.LAVA ? 0 : hit.face[1]), z = hit.z + (hit.id === B.WATER || hit.id === B.LAVA ? 0 : hit.face[2]);
+    const cur = w.getBlock(x, y, z); if (!(cur === B.AIR || cur === B.WATER || cur === B.LAVA || BLOCKS[cur].kind === 'plant')) return;
+    let place = item.id === I.WATER_BUCKET ? B.WATER : B.LAVA;
+    const n6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    if (place === B.WATER) { for (const [a, b, c] of n6) if (w.getBlock(x + a, y + b, z + c) === B.LAVA) { this.setBlockNet(x + a, y + b, z + c, B.OBSIDIAN); AUDIO.play('lavaPop', [x, y, z]); } }
+    else if (n6.some(([a, b, c]) => w.getBlock(x + a, y + b, z + c) === B.WATER)) { place = B.OBSIDIAN; AUDIO.play('lavaPop', [x, y, z]); }
+    if (cur === B.LAVA && place === B.WATER) place = B.OBSIDIAN;
+    this.setBlockNet(x, y, z, place); AUDIO.play('bucket'); this.swing = 1;
+    if (!p.creative) { p.inv.slots[p.selected] = { id: I.BUCKET, count: 1 }; UI.renderHotbar(); }
+  },
+  // ---------- chests ----------
+  openChestAt(x, y, z) {
+    const key = x + ',' + y + ',' + z;
+    if (this.net && this.net.role === 'guest') { this.netSend({ t: 'copen', key, x, y, z }); this.openChest = { key, slots: new Array(27).fill(null), wait: true }; }
+    else this.openChest = { key, slots: this.world.containerAt(x, y, z) };
+    AUDIO.play('chest', [x, y, z]); UI.$('chestTitle').textContent = this.world.lootTags.get(key) === 'mineshaft' ? 'Mineshaft chest' : this.world.lootTags.get(key) === 'village' ? 'Village chest' : 'Chest';
+    this.openInventory();
+  },
+  chestChanged() { const c = this.openChest; if (c && this.net) this.netSend({ t: 'cset', key: c.key, slots: c.slots }); },
+  dropChest(x, y, z, at) {
+    const key = x + ',' + y + ',' + z, c = this.world.containers.get(key) || (this.world.lootTags.has(key) ? this.world.containerAt(x, y, z) : null);
+    if (c) for (const st of c) if (st) this.spawnDrop(st.id, st.count, st.dur, at);
+    this.world.containers.delete(key); this.world.lootTags.delete(key);
+  },
+  // ---------- villagers and trading ----------
+  openTrade(v) {
+    this.tradeWith = v; this.state = 'inventory'; this.mouse.left = this.mouse.right = false;
+    if (document.pointerLockElement) { this.ignoreUnlock = true; document.exitPointerLock(); }
+    v.moving = false; v.wanderT = 4; AUDIO.play('villager', v.pos);
+    this.renderTrade(); UI.show('trade');
+  },
+  renderTrade() {
+    const v = this.tradeWith, P = PROFESSIONS[v.prof] || PROFESSIONS.farmer, inv = this.player.inv;
+    UI.$('tradeTitle').textContent = P.name;
+    UI.$('tradeList').innerHTML = P.trades.map(([[gi, gn], [oi, on]], i) => {
+      const ok = inv.count(gi) >= gn;
+      return `<button class="offer${ok ? '' : ' off'}" data-t="${i}"><img src="${ICON[gi]}" alt="">${gn} ${ITEMS[gi].name}<span class="arrow">→</span><img src="${ICON[oi]}" alt="">${on} ${ITEMS[oi].name}</button>`;
+    }).join('');
+  },
+  doTrade(i) {
+    const v = this.tradeWith; if (!v) return; const P = PROFESSIONS[v.prof] || PROFESSIONS.farmer, [[gi, gn], [oi, on]] = P.trades[i], inv = this.player.inv;
+    if (inv.count(gi) < gn) { UI.toast(`You need ${gn} ${ITEMS[gi].name}.`); return; }
+    inv.remove(gi, gn); const left = inv.add(oi, on, ITEMS[oi].dur || undefined); if (left) this.spawnDrop(oi, left, ITEMS[oi].dur || undefined, this.player.eyePos, null, 1);
+    AUDIO.play('trade'); this.renderTrade(); UI.renderHotbar();
+  },
+  closeTrade() { this.tradeWith = null; this.state = 'play'; UI.show(null); UI.renderHotbar(); this.lockPointer(); },
+  spawnVillagers() {
+    const p = this.player, w = this.world; this.villagesDone = this.villagesDone || new Set();
+    for (const V of w.villagesNear(p.pos[0], p.pos[2])) {
+      if (this.villagesDone.has(V.id) || Math.hypot(V.cx - p.pos[0], V.cz - p.pos[2]) > 70) continue;
+      const ch = w.getChunk(Math.floor(V.cx / CS), Math.floor(V.cz / CS)); if (!ch || ch.state < 2) continue;
+      this.villagesDone.add(V.id);
+      for (let k = 0; k < V.people; k++) {
+        const x = V.cx + Math.round((Math.random() - 0.5) * 16), z = V.cz + Math.round((Math.random() - 0.5) * 16), y = w.surfaceY(x, z);
+        if (y < 0) continue; const m = new Mob('villager', [x + 0.5, y + 1, z + 0.5]); m.prof = PROF_LIST[k % PROF_LIST.length]; m.home = [V.cx, V.cz]; this.mobs.push(m);
+      }
+    }
+  },
+  // ---------- crops and sugar cane grow on random ticks near you ----------
+  growPlants(dt) {
+    this.growT = (this.growT || 0) - dt; if (this.growT > 0) return; this.growT = 0.5;
+    const w = this.world, p = this.player;
+    for (let k = 0; k < 700; k++) { // about Minecraft's random-tick rate: wheat takes ~7 minutes from seed to harvest
+      const x = Math.floor(p.pos[0] + (Math.random() - 0.5) * 64), z = Math.floor(p.pos[2] + (Math.random() - 0.5) * 64), y = Math.floor(p.pos[1] + (Math.random() - 0.5) * 16);
+      const id = w.getBlock(x, y, z), d = BLOCKS[id]; if (!d) continue;
+      if (d.crop !== undefined && d.crop < 3 && Math.random() < 0.35 && (w.getLight(x, y, z) >> 4) >= 9) this.setBlockNet(x, y, z, id + 1);
+      else if (id === B.SUGAR_CANE && w.getBlock(x, y + 1, z) === B.AIR && Math.random() < 0.2) { let hgt = 1; while (w.getBlock(x, y - hgt, z) === B.SUGAR_CANE) hgt++; if (hgt < 3) this.setBlockNet(x, y + 1, z, B.SUGAR_CANE); }
+    }
+  },
   fireArrow(pos, vel, owner, dmg) {
     if (owner === 'player' && this.net && this.net.role === 'guest') { this.netSend({ t: 'shoot', pos, vel, dmg }); return; }
     this.arrows.push(new Arrow(pos, vel, owner, dmg));
@@ -619,6 +710,17 @@ const Game = {
     const p = this.player, w = this.world, t = this.target;
     // interact with stations
     if (t && !this.keys.ShiftLeft && (t.id === B.TABLE || t.id === B.FURNACE)) { if (this.mouse.rightEdge) this.openInventory(t.id === B.TABLE ? 'table' : 'furnace'); this.placeCd = 0.3; return; }
+    if (this.mouse.rightEdge && this.mobTarget && this.mobTarget.type === 'villager' && !this.mobTarget.dead) { this.openTrade(this.mobTarget); return; }
+    if (t && t.id === B.CHEST && !this.keys.ShiftLeft) { if (this.mouse.rightEdge) this.openChestAt(t.x, t.y, t.z); this.placeCd = 0.3; return; }
+    if (item && (item.id === I.BUCKET || item.id === I.WATER_BUCKET || item.id === I.LAVA_BUCKET)) { if (this.mouse.rightEdge) this.useBucket(item); this.placeCd = 0.3; return; }
+    if (item && item.tool === 'hoe' && t) {
+      if (this.mouse.rightEdge && (t.id === B.GRASS || t.id === B.DIRT || t.id === B.DIRT_PATH) && w.getBlock(t.x, t.y + 1, t.z) === B.AIR) { this.setBlockNet(t.x, t.y, t.z, B.FARMLAND); AUDIO.dig(BLOCKS[B.DIRT]); this.useTool(1); this.swing = 1; }
+      this.placeCd = 0.25; return;
+    }
+    if (item && item.id === I.WHEAT_SEEDS) {
+      if (this.mouse.rightEdge && t && t.id === B.FARMLAND && w.getBlock(t.x, t.y + 1, t.z) === B.AIR) { this.setBlockNet(t.x, t.y + 1, t.z, B.WHEAT0); AUDIO.play('place'); if (!p.creative) { p.held.count--; if (!p.held.count) p.inv.slots[p.selected] = null; } UI.renderHotbar(); this.swing = 1; }
+      this.placeCd = 0.25; return;
+    }
     if (item && item.food) {
       if (this.mouse.rightEdge || this.placeCd <= 0) {
         if (p.eat(item)) { p.held.count--; if (!p.held.count) p.inv.slots[p.selected] = null; if (item.poison && Math.random() < 0.6) { p.food = Math.max(0, p.food - 2); UI.toast('That did not taste right...'); } UI.renderHotbar(); }
@@ -640,7 +742,10 @@ const Game = {
     const cur = w.getBlock(x, y, z);
     if (!(cur === B.AIR || cur === B.WATER || cur === B.TALL_GRASS)) return;
     if (y < 1 || y >= WH) return;
-    if (def.kind === 'plant' && ![B.GRASS, B.DIRT, B.SNOW].includes(w.getBlock(x, y - 1, z))) return;
+    if (def.id === B.SUGAR_CANE) { // on sand or grass beside water, or on top of more cane
+      const below = w.getBlock(x, y - 1, z), wet = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, c]) => w.getBlock(x + a, y - 1, z + c) === B.WATER);
+      if (!(below === B.SUGAR_CANE || ((below === B.SAND || below === B.GRASS || below === B.DIRT) && wet))) { UI.toast('Sugar cane needs water right next to the block it stands on.'); return; }
+    } else if (def.kind === 'plant' && ![B.GRASS, B.DIRT, B.SNOW, B.FARMLAND].includes(w.getBlock(x, y - 1, z))) return;
     if (def.kind === 'torch' && !w.isSolid(x, y - 1, z) && !t.face[1] && !w.isSolid(t.x, t.y, t.z)) return;
     if (def.solid) {
       const hits = e => x + 1 > e.pos[0] - e.hw && x < e.pos[0] + e.hw && y + 1 > e.pos[1] && y < e.pos[1] + e.h && z + 1 > e.pos[2] - e.hw && z < e.pos[2] + e.hw;
@@ -648,6 +753,7 @@ const Game = {
       for (const r of this.remotes.values()) if (r.pos && !r.dead && hits(r)) return;
     }
     this.setBlockNet(x, y, z, def.id);
+    if (def.id === B.CHEST) this.world.containers.set(x + ',' + y + ',' + z, new Array(27).fill(null));
     AUDIO.dig(def); AUDIO.play('place');
     if (!p.creative) { p.held.count--; if (!p.held.count) p.inv.slots[p.selected] = null; }
     this.placeCd = 0.22; this.swing = 1; UI.renderHotbar();
@@ -821,6 +927,8 @@ const Game = {
         this.updateDecay(dt);
         this.updateArrows(dt);
         this.updateTNT(dt);
+        this.growPlants(dt);
+        this.villageT = (this.villageT || 0) - dt; if (this.villageT <= 0) { this.villageT = 2; this.spawnVillagers(); }
       }
       if (this.net) this.netTick(dt);
     }

@@ -80,6 +80,12 @@ const AUDIO = {
       case 'explode': // a crack, a deep boom and rubble
         this.burst(0.25, 3000, 'highpass', 0.5 * g, 0.5); this.burst(1.6, 160, 'lowpass', 0.9 * g, 0.7); this.tone(80, 30, 1.2, 'sine', 0.6 * g);
         for (let i = 0; i < 6; i++) this.burst(0.2, 700 + Math.random() * 900, 'bandpass', 0.18 * g, 1, 0.15 + i * 0.09); break;
+      case 'villager': { const b = 260 + Math.random() * 60; this.tone(b, b * 1.25, 0.12, 'sawtooth', 0.05 * g); this.tone(b * 1.2, b * 0.9, 0.18, 'sawtooth', 0.05 * g, 0.12); break; } // hrmm
+      case 'villagerHurt': this.tone(320, 220, 0.2, 'sawtooth', 0.08 * g); break;
+      case 'trade': this.tone(700, 1100, 0.12, 'triangle', 0.08 * g); this.tone(1100, 1400, 0.1, 'triangle', 0.06 * g, 0.08); break;
+      case 'bucket': this.burst(0.25, 900, 'bandpass', 0.18 * g, 0.8); this.tone(400, 250, 0.15, 'sine', 0.06 * g); break;
+      case 'lavaPop': this.burst(0.12, 300, 'lowpass', 0.2 * g); this.tone(160, 90, 0.1, 'sine', 0.08 * g); break;
+      case 'chest': this.burst(0.2, 500, 'bandpass', 0.2 * g, 2); this.tone(180, 140, 0.18, 'square', 0.03 * g); break;
       case 'bow': this.tone(220, 120, 0.18, 'triangle', 0.12 * g); this.burst(0.15, 1800, 'bandpass', 0.12 * g, 1); break;
       case 'arrowHit': this.burst(0.06, 900, 'bandpass', 0.25 * g, 2); this.tone(300, 180, 0.08, 'square', 0.05 * g); break;
       case 'ignite': this.burst(0.18, 4200, 'highpass', 0.3 * g, 0.8); this.tone(1400, 600, 0.1, 'square', 0.04 * g); break;

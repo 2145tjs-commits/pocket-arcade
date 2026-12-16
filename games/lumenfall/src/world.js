@@ -4,6 +4,19 @@ const CHUNK_VOL = CS * CS * WH;
 const idx3 = (x, y, z) => (y * CS + z) * CS + x;
 const ckey = (cx, cz) => cx + ',' + cz;
 
+// ore layers, scaled from Minecraft 1.18+ (its y -64..320 squeezed into this world's 0..96, sea level 40):
+// [stone ore, deepslate ore, hash offset, vein cell size, rate, density by height]
+const otri = (y, a, p, b) => y < a || y > b ? 0 : y <= p ? (y - a) / Math.max(1, p - a) : (b - y) / Math.max(1, b - p);
+const ORE_LAYERS = [
+  [9, 48, 21, 3, 0.014, (y) => otri(y, 20, 52, 86) + (y > 60 ? 0.3 : 0)],      // coal: everywhere above deepslate, most around sea level and in mountains
+  [10, 49, 23, 2, 0.0157, (y) => otri(y, 10, 25, 40) + (y > 58 ? 0.35 : 0)],  // iron: a band under the surface, plus mountain tops
+  [43, 50, 25, 2, 0.0103, (y) => otri(y, 14, 35, 56)],                         // copper: around y 35
+  [44, 51, 27, 2, 0.0035, (y) => otri(y, 1, 15, 31)],                          // gold: deep
+  [45, 52, 29, 2, 0.0109, (y) => y <= 25 ? (25 - y) / 25 * 0.7 + 0.3 : 0],     // redstone: more the deeper you go
+  [46, 53, 31, 2, 0.0039, (y) => otri(y, 8, 20, 32)],                          // lapis: around y 20
+  [26, 54, 33, 2, 0.0031, (y) => y <= 18 ? (18 - y) / 18 * 0.7 + 0.3 : 0],     // diamond: near bedrock
+];
+
 // light opacity per block id
 const LIGHT_OP = new Uint8Array(256);
 const IS_OPAQUE = new Uint8Array(256), IS_SOLID = new Uint8Array(256), EMIT = new Uint8Array(256);
@@ -36,6 +49,8 @@ class World {
     this.nCont = new Noise(seed); this.nDetail = new Noise(seed + 1); this.nRidge = new Noise(seed + 2);
     this.nTemp = new Noise(seed + 3); this.nMoist = new Noise(seed + 4); this.nCave1 = new Noise(seed + 5);
     this.nCave2 = new Noise(seed + 6); this.nCave3 = new Noise(seed + 7); this.nFloor = new Noise(seed + 8);
+    this.nRav = new Noise(seed + 9); this.nRav2 = new Noise(seed + 10); this.nCave4 = new Noise(seed + 11);
+    this.lootTags = new Map(); this.containers = new Map(); this.structCache = new Map();
     this.lightQueue = new Int32Array(1 << 21);
     this.regionB = new Uint8Array(48 * 48 * WH); this.regionS = new Uint8Array(48 * 48 * WH); this.regionL = new Uint8Array(48 * 48 * WH);
     this.padB = new Uint8Array(18 * 18 * WH); this.padL = new Uint8Array(18 * 18 * WH);
@@ -81,12 +96,15 @@ class World {
         let id = B.AIR;
         if (y === 0 || (y <= 2 && hash3i(wx, y, wz, seed) < 0.5)) id = B.BEDROCK;
         else if (y < h - 3) {
-          id = col.biome === 'desert' && y > h - 9 ? B.SANDSTONE : B.STONE;
-          if (id === B.STONE) {
-            const cl = hash3i(wx >> 1, y >> 1, wz >> 1, seed + 21), fine = hash3i(wx, y, wz, seed + 22);
-            if (y < 84 && cl < 0.022 && fine < 0.7) id = B.COAL_ORE;
-            else if (y < 54 && cl > 0.988 && fine < 0.6) id = B.IRON_ORE;
-            else if (y < 16 && cl > 0.4 && cl < 0.4022 && fine < 0.55) id = B.DIAMOND_ORE; // rare, deep
+          const deep = y < 14 || (y < 19 && hash3i(wx, y, wz, seed + 30) < (19 - y) / 5); // deepslate below, dithered edge
+          id = col.biome === 'desert' && y > h - 9 ? B.SANDSTONE : deep ? B.DEEPSLATE : B.STONE;
+          if (id !== B.SANDSTONE) {
+            if (y < 24 && this.nCave4.n3(wx / 40, y / 20, wz / 40) > 0.55) id = B.TUFF; // tuff blobs deep down
+            for (const [ore, dOre, off, cell, rate, dens] of ORE_LAYERS) {
+              const d = dens(y); if (!d) continue;
+              if (hash3i(Math.floor(wx / cell), Math.floor(y / cell), Math.floor(wz / cell), seed + off) < rate * d && hash3i(wx, y, wz, seed + off + 1) < 0.62) { id = deep ? dOre : ore; break; }
+            }
+            if (y > 46 && h > SEA + 22 && hash3i(wx, y, wz, seed + 35) < 0.0012) id = B.EMERALD_ORE; // emeralds: single blocks inside mountains
           }
         }
         else if (y < h) id = fill;
@@ -94,13 +112,15 @@ class World {
         else if (y <= SEA) id = B.WATER;
         bl[idx3(x, y, z)] = id;
       }
-      // caves
+      // caves: spaghetti tunnels, big cheese caverns deep down, and the odd ravine; the lowest air fills with lava
       const caveTop = under ? h - 6 : h - 1;
+      const rv = Math.abs(this.nRav.n2(wx / 150, wz / 150)), rvOn = !under && this.nRav2.n2(wx / 300, wz / 300) > 0.35, rvFloor = 12 + Math.floor((this.nRav2.n2(wx / 40, wz / 40) + 1) * 5);
       for (let y = 3; y < caveTop; y++) {
         const a = this.nCave1.n3(wx / 34, y / 22, wz / 34), b = this.nCave2.n3(wx / 34, y / 22, wz / 34);
         let carve = a * a + b * b < 0.0045 * (y > h - 6 ? 0.6 : 1);
         if (!carve && y < 34) carve = this.nCave3.n3(wx / 56, y / 26, wz / 56) > 0.42 - (34 - y) * 0.004;
-        if (carve) { const i = idx3(x, y, z); if (bl[i] !== B.BEDROCK) bl[i] = B.AIR; }
+        if (!carve && rvOn && y >= rvFloor) carve = rv < 0.005 + (y - rvFloor) / Math.max(8, h - rvFloor) * 0.016;
+        if (carve) { const i = idx3(x, y, z); if (bl[i] !== B.BEDROCK) bl[i] = y <= 6 ? B.LAVA : B.AIR; }
       }
     }
     // trees (deterministic per column, so they can cross chunk borders)
@@ -141,6 +161,10 @@ class World {
         for (let k = 0; k < ht && y + k < WH; k++) bl[idx3(x, y + k, z)] = B.CACTUS;
         continue;
       }
+      if ((ground === B.GRASS || ground === B.SAND) && y === SEA + 1 && bl[idx3(x, y, z)] === B.AIR && hash3i(bx + x, 4, bz + z, seed + 7) < 0.12) { // sugar cane at the waterline
+        const wet = (xx, zz) => xx >= 0 && zz >= 0 && xx < CS && zz < CS && bl[idx3(xx, SEA, zz)] === B.WATER;
+        if (wet(x + 1, z) || wet(x - 1, z) || wet(x, z + 1) || wet(x, z - 1)) { const ht = 1 + Math.floor(hash3i(bx + x, 5, bz + z, seed + 7) * 3); for (let k = 0; k < ht; k++) bl[idx3(x, y + k, z)] = B.SUGAR_CANE; continue; }
+      }
       if (ground !== B.GRASS || bl[idx3(x, y, z)] !== B.AIR) continue;
       const r = hash3i(bx + x, 1, bz + z, seed + 5);
       if (r > 0.9985 && col.biome === 'plains') { bl[idx3(x, y, z)] = B.PUMPKIN; continue; }
@@ -148,6 +172,7 @@ class World {
       if (r < grassy) bl[idx3(x, y, z)] = B.TALL_GRASS;
       else if (r < grassy + 0.012) bl[idx3(x, y, z)] = B.FLOWER;
     }
+    if (this.genStructures) this.genStructures(ch, cols);
     // player edits
     const ed = this.edits.get(ckey(ch.cx, ch.cz));
     if (ed) for (const [i, id] of ed) bl[i] = id;
@@ -241,6 +266,21 @@ class World {
         const l = pl(x, y, z), tile = TILE[def.tiles[1]];
         const s = def.kind === 'torch' ? 0.5 : 0.48;
         opaque.cross(x + 0.5 + ox, y, z + 0.5 + oz, s, tile, def.mat, l >> 4, l & 15, def.kind === 'plant');
+        continue;
+      }
+      if (def.kind === 'flat') { // rails: a flat cut-out quad just above the floor
+        const l = pl(x, y, z), S = (l >> 4) * 17, L = (l & 15) * 17, tile = TILE[def.tiles[1]], yy = y + 0.04;
+        if (opaque.n + 4 <= opaque.cap) { opaque.vert(x, yy, z, 2, tile, def.mat, 0, S, L, 255, 2); opaque.vert(x + 1, yy, z, 2, tile, def.mat, 1, S, L, 255, 2); opaque.vert(x + 1, yy, z + 1, 2, tile, def.mat, 3, S, L, 255, 2); opaque.vert(x, yy, z + 1, 2, tile, def.mat, 2, S, L, 255, 2); opaque.quad(false); }
+        continue;
+      }
+      if (def.kind === 'post') { // fences: a post plus rails toward neighbouring fences and walls
+        const l = pl(x, y, z), S = l >> 4, L = l & 15, tile = TILE[def.tiles[1]];
+        opaque.box(x + 0.375, y, z + 0.375, x + 0.625, y + 1, z + 0.625, tile, def.mat, S, L);
+        const link = (id) => id === B.FENCE || IS_OPAQUE[id];
+        if (link(pb(x + 1, y, z))) for (const h of [0.375, 0.75]) opaque.box(x + 0.625, y + h, z + 0.4375, x + 1, y + h + 0.1875, z + 0.5625, tile, def.mat, S, L);
+        if (link(pb(x - 1, y, z))) for (const h of [0.375, 0.75]) opaque.box(x, y + h, z + 0.4375, x + 0.375, y + h + 0.1875, z + 0.5625, tile, def.mat, S, L);
+        if (link(pb(x, y, z + 1))) for (const h of [0.375, 0.75]) opaque.box(x + 0.4375, y + h, z + 0.625, x + 0.5625, y + h + 0.1875, z + 1, tile, def.mat, S, L);
+        if (link(pb(x, y, z - 1))) for (const h of [0.375, 0.75]) opaque.box(x + 0.4375, y + h, z, x + 0.5625, y + h + 0.1875, z + 0.375, tile, def.mat, S, L);
         continue;
       }
       if (def.kind === 'water') {
@@ -365,6 +405,14 @@ class MeshWriter {
     this.u[b + 4] = sky; this.u[b + 5] = blk; this.u[b + 6] = ao; this.u[b + 7] = flags; this.n++; return true;
   }
   quad(flip) { const b = this.n - 4; if (flip) this.ind.push(b + 1, b + 2, b + 3, b + 1, b + 3, b); else this.ind.push(b, b + 1, b + 2, b, b + 2, b + 3); }
+  box(x0, y0, z0, x1, y1, z1, tile, mat, sky, blk) {
+    const S = sky * 17, L = blk * 17;
+    for (const F of FACES) {
+      if (this.n + 4 > this.cap) return;
+      for (let k = 0; k < 4; k++) { const [u, v] = F.uv[k], p = F.p(u, v); this.vert(x0 + p[0] * (x1 - x0), y0 + p[1] * (y1 - y0), z0 + p[2] * (z1 - z0), F.i, tile, mat, u | (v << 1), S, L, 255, 0); }
+      this.quad(false);
+    }
+  }
   cross(cx, y, cz, s, tile, mat, sky, blk, wave) {
     const ft = wave ? 3 : 2;
     const S = sky * 17, L = blk * 17;

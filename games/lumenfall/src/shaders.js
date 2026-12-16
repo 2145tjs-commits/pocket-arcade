@@ -415,6 +415,11 @@ void main(){
     if(fi.y>=1&&fi.y<=3&&(fi.x==3||fi.x==4))c=uColor2;
     if(fi.y>=0&&fi.y<=2&&(fi.x==2||fi.x==5))c=uColor2;
   }
+  if(uFace==5&&vObj.z>0.499){ // villager: green eyes, a heavy brow
+    vec2 f=(vObj.xy+0.5)*8.;ivec2 fi=ivec2(f);
+    if(fi.y==4&&(fi.x==2||fi.x==5))c=uColor2;
+    if(fi.y==5&&fi.x>=1&&fi.x<=6)c*=0.7;
+  }
   if(uFace==4&&vObj.z>0.499){ // spider: eight red eyes
     vec2 f=(vObj.xy+0.5)*8.;ivec2 fi=ivec2(f);
     if((fi.y==4&&(fi.x==1||fi.x==2||fi.x==5||fi.x==6))||(fi.y==5&&(fi.x==3||fi.x==4))||(fi.y==3&&(fi.x==2||fi.x==5)))c=uColor2;

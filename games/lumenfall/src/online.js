@@ -72,6 +72,8 @@ Object.assign(Game, {
     else if (m.t === 'set') { if (BLOCKS[m.id] && Number.isFinite(m.x + m.y + m.z)) { this.world.applyEdit(m.x, m.y, m.z, m.id); this.broadcast(m, false, g.id); } }
     else if (m.t === 'drop') { if (ITEMS[m.id] && Array.isArray(m.pos) && m.n > 0) this.spawnDrop(m.id, Math.min(64, m.n | 0), m.dur === null ? undefined : m.dur, m.pos, m.vel, m.pd); }
     else if (m.t === 'shoot') { if (Array.isArray(m.pos) && Array.isArray(m.vel)) this.arrows.push(new Arrow(m.pos, m.vel, 'remote' + g.id, Math.min(9, +m.dmg || 2))); }
+    else if (m.t === 'copen') { if (typeof m.x === 'number') g.peer.send({ t: 'cdata', key: m.key, slots: this.world.containerAt(m.x, m.y, m.z) }); }
+    else if (m.t === 'cset') { if (Array.isArray(m.slots) && m.slots.length === 27) { this.world.containers.set(m.key, m.slots); if (this.openChest && this.openChest.key === m.key) { this.openChest.slots = m.slots; UI.renderInventory(); } this.broadcast(m, false, g.id); } }
     else if (m.t === 'prime') { if (Number.isFinite(m.x + m.y + m.z)) this.primeTNT(m.x, m.y, m.z, 4); }
     else if (m.t === 'hit') {
       const mob = this.mobs.find(x => x.nid === m.m);
@@ -143,6 +145,7 @@ Object.assign(Game, {
     else if (m.t === 'set') this.world.applyEdit(m.x, m.y, m.z, m.id);
     else if (m.t === 'bset') this.world.setBlocks(m.l);
     else if (m.t === 'boom') this.boomFx(m.c, m.power);
+    else if (m.t === 'cdata' || m.t === 'cset') { if (this.openChest && this.openChest.key === m.key) { this.openChest.slots = m.slots; this.openChest.wait = false; UI.renderInventory(); } }
     else if (m.t === 'mobs') { net.mobSnap = m.l; net.arrowSnap = m.a || []; net.tntSnap = m.x || []; }
     else if (m.t === 'drops') net.dropSnap = m.l;
     else if (m.t === 'give') {
@@ -162,10 +165,10 @@ Object.assign(Game, {
     const net = this.net, w = this.world;
     if (net.mobSnap) {
       const seen = new Set();
-      for (const [nid, type, x, y, z, yaw, hurt, dead, fuse] of net.mobSnap) {
+      for (const [nid, type, x, y, z, yaw, hurt, dead, fuse, prof] of net.mobSnap) {
         seen.add(nid); let m = net.mobMap.get(nid);
         if (!m) { m = new Mob(MOB_LIST[type] || 'zombie', [x, y, z]); m.nid = nid; m.bodyYaw = yaw; net.mobMap.set(nid, m); }
-        m.tpos = [x, y, z]; m.tyaw = yaw; m.fuse = fuse || 0; if (hurt) m.hurtT = Math.max(m.hurtT, 0.3); if (dead && !m.dead) { m.dead = true; m.deathT = 0; }
+        m.tpos = [x, y, z]; m.tyaw = yaw; m.fuse = fuse || 0; if (prof >= 0) m.prof = PROF_LIST[prof]; if (hurt) m.hurtT = Math.max(m.hurtT, 0.3); if (dead && !m.dead) { m.dead = true; m.deathT = 0; }
       }
       for (const id of [...net.mobMap.keys()]) if (!seen.has(id)) net.mobMap.delete(id);
       net.mobSnap = null;
@@ -214,7 +217,7 @@ Object.assign(Game, {
     net.snapT -= dt;
     if (net.snapT <= 0) {
       net.snapT = 1 / 8;
-      this.broadcast({ t: 'mobs', l: this.mobs.map(m => [m.nid, MOB_LIST.indexOf(m.type), r2(m.pos[0]), r2(m.pos[1]), r2(m.pos[2]), r2(m.bodyYaw), m.hurtT > 0.25 || m.burnT > 0.7 ? 1 : 0, m.dead ? 1 : 0, r2(m.fuse)]),
+      this.broadcast({ t: 'mobs', l: this.mobs.map(m => [m.nid, MOB_LIST.indexOf(m.type), r2(m.pos[0]), r2(m.pos[1]), r2(m.pos[2]), r2(m.bodyYaw), m.hurtT > 0.25 || m.burnT > 0.7 ? 1 : 0, m.dead ? 1 : 0, r2(m.fuse), m.prof ? PROF_LIST.indexOf(m.prof) : -1]),
         a: this.arrows.slice(-60).map(a => a.stuck ? [r2(a.pos[0]), r2(a.pos[1]), r2(a.pos[2]), 0, 0, 0] : [r2(a.pos[0]), r2(a.pos[1]), r2(a.pos[2]), r2(a.vel[0]), r2(a.vel[1]), r2(a.vel[2])]),
         x: this.tnts.map(tn => [r2(tn.pos[0]), r2(tn.pos[1]), r2(tn.pos[2]), r2(tn.fuse)]) }, true);
       this.broadcast({ t: 'drops', l: this.drops.slice(-250).map(d => [d.uid, d.id, d.count, r2(d.pos[0]), r2(d.pos[1]), r2(d.pos[2])]) }, true);

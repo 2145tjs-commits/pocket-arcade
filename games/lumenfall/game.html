@@ -46,7 +46,10 @@ button.primary:hover{background:#ff9172}
 @keyframes pulse{to{transform:translateY(-2px)}}
 @media (prefers-reduced-motion:reduce){#hearts.low img{animation:none}}
 #air{position:absolute;right:0;bottom:46px;display:flex;flex-direction:row-reverse;gap:1px}#air img{width:16px;height:16px;image-rendering:pixelated}
-#hotbar,#invHotbar,#invGrid{display:grid;grid-template-columns:repeat(9,46px);gap:4px}
+#hotbar,#invHotbar,#invGrid,#chestGrid{display:grid;grid-template-columns:repeat(9,46px);gap:4px}
+#tradeList{display:grid;gap:8px}
+.offer{display:flex;align-items:center;gap:10px;justify-content:flex-start;padding:8px 12px;text-align:left}
+.offer img{width:28px;height:28px;image-rendering:pixelated}.offer .arrow{opacity:.7;margin:0 4px}.offer.off{opacity:.45}
 #hotbar{background:rgba(0,0,0,.4);padding:4px;border-radius:10px;border:1px solid var(--line)}
 .slot{width:46px;height:46px;background:var(--slot);border:1px solid rgba(255,255,255,.1);border-radius:7px;position:relative;display:grid;place-items:center}
 .slot img{width:34px;height:34px;image-rendering:pixelated;pointer-events:none}
@@ -99,7 +102,7 @@ button.primary:hover{background:#ff9172}
 #creativeGrid{display:grid;grid-template-columns:repeat(auto-fill,46px);gap:4px;max-height:min(56vh,440px);overflow:auto;padding-right:4px}
 @media (max-width:520px){#creativeGrid{grid-template-columns:repeat(auto-fill,34px)}}
 @media (max-width:860px){#inventory .panel{grid-template-columns:1fr}}
-@media (max-width:520px){#hotbar,#invHotbar,#invGrid{grid-template-columns:repeat(9,34px)}.slot{width:34px;height:34px}.slot img{width:26px;height:26px}}
+@media (max-width:520px){#hotbar,#invHotbar,#invGrid,#chestGrid{grid-template-columns:repeat(9,34px)}.slot{width:34px;height:34px}.slot img{width:26px;height:26px}}
 /* settings */
 #settingsForm{display:grid;gap:12px}
 .field{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center}
@@ -248,11 +251,15 @@ button.primary:hover{background:#ff9172}
 <section id="inventory" class="screen" hidden>
   <div class="panel">
     <div><h3>Inventory</h3><div id="invGrid"></div><div id="invHotbar"></div><p class="small" style="margin:10px 0 0">Click to move stacks · right click splits · shift-click to quick move</p></div>
+    <div id="chestCol" hidden><div class="rhead"><h3 style="margin:0" id="chestTitle">Chest</h3></div><div id="chestGrid"></div><p class="small" style="margin:8px 0 0">Shift-click moves items between the chest and your inventory</p></div>
     <div id="creativeCol" hidden><div class="rhead"><h3 style="margin:0">Creative items</h3></div><div id="creativeGrid"></div><p class="small" style="margin:8px 0 0">Click to pick up a stack · shift-click sends it to the hotbar · click here while holding something to throw it away</p></div>
     <div id="craftCol"><div class="rhead"><h3 style="margin:0">Crafting</h3><label><input type="checkbox" id="recipeFilter">Only what I can make</label></div><div id="stationInfo"></div><div id="recipes"></div><p class="small" style="margin:8px 0 0">Shift-click a recipe to craft as many as you can.</p></div>
   </div>
 </section>
 <div id="cursorStack" class="slot" hidden></div>
+<section id="trade" class="screen dim" hidden>
+  <div class="panel stackb" style="max-width:520px"><h2 id="tradeTitle" style="margin:0">Villager</h2><p class="small" style="margin:0">Click an offer to trade. Villagers pay and take emeralds.</p><div id="tradeList"></div><button id="tradeClose">Done</button></div>
+</section>
 
 <div id="fatal" hidden><div><h2>Lumenfall couldn't start</h2><pre></pre><p class="small">Lumenfall needs a browser with WebGL2 and floating-point render targets (any recent Chrome, Edge, Firefox or Safari on a desktop GPU).</p></div></div>
 
@@ -260,6 +267,7 @@ button.primary:hover{background:#ff9172}
 <script src="src/blocks.js"></script>
 <script src="src/textures.js"></script>
 <script src="src/world.js"></script>
+<script src="src/structures.js"></script>
 <script src="src/shaders.js"></script>
 <script src="src/renderer.js"></script>
 <script src="src/audio.js"></script>

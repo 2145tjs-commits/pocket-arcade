@@ -146,6 +146,12 @@ class Player {
       if (this.air <= 0) { this.air = 0; this.drownTimer += dt; if (this.drownTimer > 1) { this.drownTimer = 0; this.invuln = 0; this.hurt(2, 'drowned'); } }
     } else { this.air = Math.min(15, this.air + dt * 5); this.drownTimer = 0; }
     if (this.pos[1] < -20) { this.invuln = 0; this.hurt(4, 'fell out of the world'); }
+    // cobwebs hold you; lava burns
+    const atFeet = world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.2), Math.floor(this.pos[2])), atHead = world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 1.4), Math.floor(this.pos[2]));
+    if (atFeet === B.COBWEB || atHead === B.COBWEB) { this.vel[0] *= 0.25; this.vel[2] *= 0.25; this.vel[1] = Math.max(this.vel[1], -1); this.fallStart = null; }
+    this.inLava = atFeet === B.LAVA || atHead === B.LAVA;
+    if (this.inLava) { this.vel[0] *= 0.6; this.vel[2] *= 0.6; this.vel[1] = Math.max(this.vel[1] * 0.6, -2); this.fallStart = null; this.burn = 8; this.hurt(4, 'tried to swim in lava', null); }
+    if (this.burn > 0) { this.burn -= dt; if (this.inWater) this.burn = 0; else if (!this.inLava) { this.burnTick = (this.burnTick || 0) - dt; if (this.burnTick <= 0) { this.burnTick = 1; this.invuln = 0; this.hurt(1, 'burned to death', null); } } }
     // cactus pricks when you brush against it
     const cr = this.hw + 0.06;
     for (const [ox, oz] of [[cr, 0], [-cr, 0], [0, cr], [0, -cr]]) for (const oy of [0.1, 1]) if (world.getBlock(Math.floor(this.pos[0] + ox), Math.floor(this.pos[1] + oy), Math.floor(this.pos[2] + oz)) === B.CACTUS) { this.hurt(1, 'was pricked to death', null); break; }
@@ -165,10 +171,20 @@ const MOB_TYPES = {
   skeleton: { hp: 20, hw: 0.3, h: 1.99, speed: 2.4, hostile: true, burns: true },
   creeper: { hp: 20, hw: 0.3, h: 1.7, speed: 2.2, hostile: true },
   spider: { hp: 16, hw: 0.7, h: 0.9, speed: 3.1, hostile: true, dmg: 2 },
+  villager: { hp: 20, hw: 0.3, h: 1.95, speed: 1.3, hostile: false },
 };
-const MOB_LIST = ['pig', 'zombie', 'skeleton', 'creeper', 'spider'];
-const HURT_SOUND = { pig: 'pig', zombie: 'zombieHurt', skeleton: 'skeletonHurt', creeper: 'creeperHurt', spider: 'spiderHurt' };
-const IDLE_SOUND = { zombie: 'zombie', skeleton: 'skeleton', spider: 'spider' };
+const MOB_LIST = ['pig', 'zombie', 'skeleton', 'creeper', 'spider', 'villager'];
+const HURT_SOUND = { pig: 'pig', zombie: 'zombieHurt', skeleton: 'skeletonHurt', creeper: 'creeperHurt', spider: 'spiderHurt', villager: 'villagerHurt' };
+// villager jobs: robe colour, and what they trade ([give id, n] -> [get id, n])
+const PROFESSIONS = {
+  farmer: { name: 'Farmer', robe: [0.55, 0.42, 0.24], trim: [0.85, 0.75, 0.4], trades: [[[I.WHEAT, 20], [I.EMERALD, 1]], [[I.EMERALD, 1], [I.BREAD, 6]], [[I.EMERALD, 1], [I.APPLE, 4]], [[B.PUMPKIN, 6], [I.EMERALD, 1]]] },
+  librarian: { name: 'Librarian', robe: [0.86, 0.85, 0.8], trim: [0.45, 0.3, 0.18], trades: [[[I.PAPER, 24], [I.EMERALD, 1]], [[I.EMERALD, 9], [B.BOOKSHELF, 1]], [[I.EMERALD, 1], [B.GLASS, 4]], [[I.EMERALD, 1], [B.TORCH, 8]]] },
+  cleric: { name: 'Cleric', robe: [0.42, 0.18, 0.5], trim: [0.85, 0.75, 0.3], trades: [[[I.ROTTEN_FLESH, 32], [I.EMERALD, 1]], [[I.EMERALD, 1], [I.REDSTONE, 2]], [[I.EMERALD, 1], [I.LAPIS, 1]], [[I.EMERALD, 3], [B.GLOWSTONE, 1]]] },
+  toolsmith: { name: 'Toolsmith', robe: [0.3, 0.3, 0.33], trim: [0.15, 0.15, 0.16], trades: [[[I.COAL, 15], [I.EMERALD, 1]], [[I.EMERALD, 1], [I.STONE_PICK, 1]], [[I.IRON_INGOT, 4], [I.EMERALD, 1]], [[I.EMERALD, 7], [I.IRON_PICK, 1]]] },
+  butcher: { name: 'Butcher', robe: [0.9, 0.88, 0.85], trim: [0.7, 0.12, 0.1], trades: [[[I.RAW_PORK, 7], [I.EMERALD, 1]], [[I.EMERALD, 1], [I.COOKED_PORK, 5]], [[I.COAL, 15], [I.EMERALD, 1]]] },
+};
+const PROF_LIST = Object.keys(PROFESSIONS);
+const IDLE_SOUND = { zombie: 'zombie', skeleton: 'skeleton', spider: 'spider', villager: 'villager' };
 // line of sight between two points (solid blocks only)
 function clearLine(world, a, b) {
   const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d), n = Math.ceil(L / 0.4);
@@ -241,7 +257,9 @@ class Mob {
       this.wanderT -= dt;
       if (this.fleeT > 0) { this.fleeT -= dt; sp *= 2; if (this.wanderT < 0) { this.wanderT = 0.8; this.yaw = Math.atan2(-dx, -dz) + (Math.random() - 0.5) * 1.5; } }
       else if (this.wanderT < 0) { this.wanderT = 2 + Math.random() * 5; this.moving = Math.random() < 0.55; this.yaw = Math.random() * 6.28; }
+      if (this.home && this.fleeT <= 0 && Math.hypot(this.home[0] - this.pos[0], this.home[1] - this.pos[2]) > 22) { this.moving = true; this.yaw = Math.atan2(this.home[0] - this.pos[0], this.home[1] - this.pos[2]); } // villagers stay in their village
       if (this.moving || this.fleeT > 0) { mx = Math.sin(this.yaw); mz = Math.cos(this.yaw); }
+      if (this.type === 'villager') { this.soundT -= dt; if (this.soundT < 0) { this.soundT = 8 + Math.random() * 12; if (dist < 16) AUDIO.play('villager', this.pos); } }
       if (this.type === 'pig') { this.soundT -= dt; if (this.soundT < 0) { this.soundT = 6 + Math.random() * 10; if (dist < 24) AUDIO.play('pig', this.pos); } }
     }
     if (mx || mz) { const ty = Math.atan2(mx, mz); let d = ty - this.bodyYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.bodyYaw += d * Math.min(1, dt * 8); }
@@ -261,6 +279,7 @@ class Mob {
     // sunlight burns zombies
     const L = world.getLight(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 1.6), Math.floor(this.pos[2]));
     this.light = [(L >> 4) / 15, (L & 15) / 15];
+    if (blockAt(world, [this.pos[0], this.pos[1] + 0.3, this.pos[2]]) === B.LAVA) { this.lavaT = (this.lavaT || 0) - dt; if (this.lavaT <= 0) { this.lavaT = 0.5; this.hurtT = 0; this.damage(4, null); this.burnT = 3; } }
     if (this.T.burns && isDay && (L >> 4) >= 15 && !inWater) {
       this.burnT += dt; if (this.burnT > 1) { this.burnT = 0; this.hurtT = 0; this.damage(1); }
     }
@@ -281,7 +300,16 @@ class Mob {
       }
       out.push(Object.assign({ m: mm, color }, extra || {}));
     };
-    if (this.type === 'skeleton') {
+    if (this.type === 'villager') {
+      const P2 = PROFESSIONS[this.prof] || PROFESSIONS.farmer, skin = [0.72, 0.52, 0.4];
+      part([0, 1.45, 0], [0.5, 0.56, 0.5], 0, [0, -0.5, 0], skin, { face: 5, color2: [0.12, 0.35, 0.12] });
+      part([0, 1.62, 0.28], [0.13, 0.27, 0.12], 0, [0, 0.5, 0], skin.map((c) => c * 0.92)); // the nose
+      part([0, 1.45, 0], [0.52, 0.85, 0.32], 0, [0, 0.5, 0], P2.robe, { tex: [8, 14, 5] });
+      part([0, 0.62, 0], [0.54, 0.62, 0.34], 0, [0, 0.5, 0], P2.robe.map((c) => c * 0.85), { tex: [8, 10, 5] });
+      part([0, 1.12, 0.2], [0.62, 0.24, 0.24], 0, [0, 0, 0], P2.trim); // folded arms
+      part([-0.125, 0.4, 0], [0.24, 0.4, 0.24], sw, [0, 0.5, 0], P2.robe.map((c) => c * 0.6));
+      part([0.125, 0.4, 0], [0.24, 0.4, 0.24], -sw, [0, 0.5, 0], P2.robe.map((c) => c * 0.6));
+    } else if (this.type === 'skeleton') {
       const bone = [0.78, 0.78, 0.74], dark = [0.05, 0.05, 0.05], aim = this.shootCd < 0.6 ? 1 : 0;
       part([0, 1.5, 0], [0.5, 0.5, 0.5], 0, [0, -0.5, 0], bone, { face: 1, color2: dark });
       part([0, 1.5, 0], [0.44, 0.75, 0.2], 0, [0, 0.5, 0], bone.map(c => c * 0.85), { tex: [8, 12, 4] });
