@@ -157,9 +157,9 @@ composer.addPass(aoPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.35, 0.5, 0.9);
 composer.addPass(bloom);
 const FilmShader = {
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: 0.05 }, vig: { value: 0.55 }, ab: { value: 0.002 }, vhs: { value: 0 }, stat: { value: 0 }, fade: { value: 0 }, fadeColor: { value: new THREE.Color(0, 0, 0) }, warp: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: 0.05 }, vig: { value: 0.55 }, ab: { value: 0.002 }, vhs: { value: 0 }, night: { value: 0 }, stat: { value: 0 }, fade: { value: 0 }, fadeColor: { value: new THREE.Color(0, 0, 0) }, warp: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, grain, vig, ab, vhs, stat, fade, warp; uniform vec3 fadeColor; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, grain, vig, ab, vhs, night, stat, fade, warp; uniform vec3 fadeColor; varying vec2 vUv;
     float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + time*7.13) * 43758.5453); }
     float h1(float n){ return fract(sin(n * 91.345) * 47453.5453); }
     const mat3 toYIQ = mat3(0.299, 0.596, 0.211, 0.587, -0.274, -0.523, 0.114, -0.322, 0.312);
@@ -203,6 +203,13 @@ const FilmShader = {
         col *= 0.9 + 0.1 * sin((uv.y / px.y) * 3.14159);
         col = mix(col, vec3(rnd(uv * vec2(300.0, 900.0) + time)), clamp(tape, 0.0, 1.0) * 0.55);
         col += (vec3(rnd(uv * 600.0 + 1.0), rnd(uv * 600.0 + 2.0), rnd(uv * 600.0 + 3.0)) - 0.5) * 0.035; // chroma noise
+      }
+      if (night > 0.0) { // NightShot: the sensor cranked all the way up, phosphor green, with heavy noise in the shadows
+        float l = dot(col, vec3(0.299, 0.587, 0.114));
+        float b = 1.0 - exp(-l * 3.2);
+        b += (rnd(uv * 700.0 + 7.0) - 0.5) * 0.16 * (1.0 - b);
+        vec3 nv = vec3(0.32, 1.0, 0.42) * b + vec3(0.0, 0.03, 0.01);
+        col = mix(col, nv, night);
       }
       col *= 1.0 - (vig + vhs * 0.18) * smoothstep(0.12, 0.62, r2 * 1.7);
       col += (rnd(uv * 1000.0) - 0.5) * grain * (0.12 + 0.85 * sqrt(max(0.,dot(col,vec3(.299,.587,.114)))));
@@ -460,6 +467,24 @@ function buildTextures(images) {
     });
     TX.hospitalFloor = tex(p.color); TX.hospitalFloorN = tex(normalMap(p.height, 1.2), false);
   }
+  { // Level 4: scuffed office drywall and blue-grey carpet tiles laid in alternating directions
+    let p = pixels(512, (x, y) => {
+      const n = fbm(x / 90, y / 90, 57, 5.7), fine = ihash(x, y, 58), k = 0.9 + n * 0.12 + (fine - 0.5) * 0.035;
+      const rail = y > 300 && y < 312 ? 1 : 0, low = y >= 312;
+      const c = rail ? [128, 124, 114] : low ? [168, 166, 156] : [204, 200, 186];
+      return [c[0] * k, c[1] * k, c[2] * k, 0.5 + n * 0.12 + rail * 0.25];
+    });
+    stains(p.color, 7, 'rgba(110,96,70,A)', 0.02, 0.1, 59, 0.5);
+    TX.officeWall = tex(p.color); TX.officeWallN = tex(normalMap(p.height, 1.2), false);
+    p = pixels(512, (x, y) => {
+      const tx = Math.floor(x / 128), ty = Math.floor(y / 128), seam = x % 128 < 1 || y % 128 < 1 ? 1 : 0, alt = (tx + ty) & 1;
+      const rib = Math.sin((alt ? x : y) * 1.6) * 0.5 + 0.5, fiber = ihash(x, y, 60), n = fbm(x / 50, y / 50, 61, 10.2);
+      const k = 0.62 + rib * 0.12 + fiber * 0.2 + n * 0.16 - seam * 0.2 + (ihash(tx, ty, 62) - 0.5) * 0.06;
+      return [92 * k, 102 * k, 116 * k, rib * 0.4 + fiber * 0.35 + n * 0.25];
+    });
+    stains(p.color, 6, 'rgba(60,50,40,A)', 0.03, 0.12, 63, 0);
+    TX.officeCarpet = tex(p.color); TX.officeCarpetN = tex(normalMap(p.height, 2.6), false);
+  }
   { // Level 0.1: moss from the overgrown-rooms pack
     const ld = new THREE.TextureLoader(), wrap = (t, srgb) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
     TX.moss = wrap(ld.load('textures/moss.jpg'), true); TX.mossN = wrap(ld.load('textures/moss_n.jpg'), false);
@@ -475,13 +500,15 @@ function buildTextures(images) {
     5: ['THE LIGHTS GO OUT', 'KEEP MOVING IN THE DARK', 'THE IVY HIDES THE ARROWS', 'FOLLOW THE ARROWS', 'IT GROWS BACK'],
     6: ['=)', 'JOIN THE PARTY =)', "DON'T FORGET TO SMILE", 'HAPPY BIRTHDAY =)', 'THE EXIT IS NOT FUN', 'STAY FOR CAKE'],
     7: ['RUN FOR YOUR LIFE', 'RUN', "DON'T STOP", "DON'T LOOK BACK", 'KEEP RUNNING', 'IT IS RIGHT BEHIND YOU'],
+    8: ['CLOCK OUT', 'THE COOLERS STILL WORK', 'MEETING IN ROOM 4B', 'EXIT -> STAIRWELL', 'NOBODY CAME BACK FROM LUNCH', 'FOLLOW THE ARROWS'],
+    9: ["DON'T SMILE BACK", 'LIGHT OFF WHEN THEY GRIN', 'FOLLOW THE GLOW', 'THE DOOR IS LIT', 'NIGHTSHOT', 'THEY LOVE THE LIGHT'],
     f: ['KEEP WALKING', "DON'T STOP", 'IT HEARS THE LIGHTS', 'NOT ALONE', 'how long has it been'],
   };
-  const GROUPS = [0, 1, 2, 3, 4, 5, 6, 7, 'f'], inkOf = {};
+  const GROUPS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 'f'], inkOf = {};
   { let n = 0; for (const k of GROUPS) { for (let q = 0; q < WORDS[k].length; q++) inkOf[n + q] = k; WORDS[k] = { from: n, len: WORDS[k].length, list: WORDS[k] }; n += WORDS[k].length; } }
   const PARTY_INK = ['rgba(220,40,120,0.95)', 'rgba(30,120,220,0.95)', 'rgba(230,150,0,0.95)', 'rgba(30,160,90,0.95)', 'rgba(140,60,210,0.95)'];
   TX.words = [].concat(...GROUPS.map((k) => WORDS[k].list)).map((w, wi) => {
-    const grp = inkOf[wi], ink = grp === 7 ? 'rgba(150,8,8,0.96)' : grp === 6 ? PARTY_INK[wi % 5] : 'rgba(32,24,20,0.92)';
+    const grp = inkOf[wi], ink = grp === 9 ? 'rgba(236,232,214,0.93)' : grp === 7 ? 'rgba(150,8,8,0.96)' : grp === 6 ? PARTY_INK[wi % 5] : 'rgba(32,24,20,0.92)';
     const c = cnv(768, 160), g = c.getContext('2d'); let px = 88; g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle';
     do { g.font = `bold italic ${px}px "Segoe Print", "Comic Sans MS", cursive`; px -= 2; } while (g.measureText(w).width > 736 && px > 22);
     g.save(); g.translate(384, 80); g.rotate(-0.035); g.fillText(w, 0, 0); g.restore(); return tex(c);
@@ -509,7 +536,9 @@ const NOTES = [
   'The pools here are warm and shallow, except one. There is a hall where the water has no bottom and the ceiling is lost in the light. Stay on the walkways. Something enormous lives down there and it cannot climb out. The door home is in the light on the far side. Don\'t look down for long.',,
   'The yellow rooms go soft here. Moss on the floor, ivy over the wallpaper, bulbs instead of tubes. Every so often every light dies at once. Don\'t stop walking when it happens. The arrows are under the leaves.',
   'Someone is throwing a party and everyone is invited. Balloons, streamers, a music box playing somewhere. If you see a yellow face smiling at you, it is not a guest. Do not let it give you the balloon.',
-  'It is a hospital hallway and it does not end for a long time. The lights went red and something came through the door behind me. Do not stop. Do not look back. Drink every can you pass, they keep your legs going.'
+  'It is a hospital hallway and it does not end for a long time. The lights went red and something came through the door behind me. Do not stop. Do not look back. Drink every can you pass, they keep your legs going.',
+  'Everyone left in the middle of a workday. Coffee still in the mugs, monitors still on. The water coolers pour almond water if you stand at them. Something walks the aisles between the cubicles at night, and it is always night here.',
+  'No lights on this level. None. Only the exit glows. There are faces in the dark, just a grin and two eyes, and they come for you the moment your torch touches them. The camcorder sees in the dark without light: NightShot. Use it. Keep your beam on the floor.'
 ];
 const LEVELS = [
   { name: 'LEVEL 0', sub: 'The Yellow Rooms', cs: 3.6, wh: 2.85, fog: 0xcdbd78, fogD: 0.026, hemi: [0xfff4cf, 0x8a7a45, 1.1], amb: 0.38, light: 0xfff1c8, lightI: 3.6, lightD: 10,
@@ -535,9 +564,15 @@ const LEVELS = [
   // Level ! (Run For Your Life!): one endless hospital hallway under red lights, and something right behind you. Sodas keep you running
   { name: 'LEVEL !', sub: 'Run For Your Life', base: 0, cs: 3.4, wh: 3.0, fog: 0x4a0a08, fogD: 0.03, hemi: [0xff8a7a, 0x3a0a08, 0.9], amb: 0.3, light: 0xff3a24, lightI: 4.2, lightD: 11,
     bake: { amb: 0.05, I: 3.2, r0: 1.5, R: 8.5, col: [1, 0.22, 0.16] }, darkT: 9, wall: 'hospital', floor: 'hospitalFloor', ceil: 'ceiling', trim: 0x8a8f8a, exitDist: 56, spawn: 3.5, speed: 4.25, notes: [10], surface: 'concrete', hum: 0.4, water: 0, battery: 0, soda: 0, ration: 0, dark: false, words: 7, grade: 7, run: true, hint: "RUN. Don't stop. Grab the sodas." },
+  // Level 4: the Abandoned Office. Cubicles under dead fluorescent panels, monitors still on, water coolers that pour almond water
+  { name: 'LEVEL 4', sub: 'Abandoned Office', base: 0, office: true, cs: 3.8, wh: 2.9, fog: 0xb7bdb0, fogD: 0.025, hemi: [0xf2f6ff, 0x6c7064, 1.05], amb: 0.34, light: 0xf2f6ff, lightI: 3.4, lightD: 10,
+    bake: { amb: 0.05, I: 2.95, r0: 1.6, R: 8.6, col: [0.94, 0.97, 1] }, darkT: 0.6, wall: 'officeWall', floor: 'officeCarpet', ceil: 'ceiling', trim: 0x4a4c50, exitDist: 20, spawn: 48, speed: 3.8, notes: [11], surface: 'carpet', hum: 0.85, water: 0.008, battery: 0.008, soda: 0.01, ration: 0.002, dark: false, words: 8, grade: 8, smilers: 0.35, hint: 'Clock out. The coolers still work.' },
+  // Level 6: Lights Out. Nothing is lit but the way out. Smilers live in the dark: never put your light on a grin
+  { name: 'LEVEL 6', sub: 'Lights Out', base: 0, lightsOut: true, cs: 3.6, wh: 2.85, fog: 0x0a0907, fogD: 0.05, hemi: [0x40382a, 0x0a0806, 0.6], amb: 0.05, light: 0xfff1c8, lightI: 3.6, lightD: 10,
+    bake: { amb: 0.004, I: 3.05, r0: 1.63, R: 8.65, col: [1, 0.904, 0.68] }, darkT: -9, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x3a2e1c, exitDist: 16, spawn: 1e9, speed: 3.7, notes: [12], surface: 'carpet', hum: 0, water: 0.016, battery: 0.03, soda: 0.006, ration: 0.002, dark: true, words: 9, grade: 9, smilers: 1, darkDrain: 0.3, hint: 'Never shine your light on a smile. N: NightShot.' },
 ];
-// the order you play them in: 0, 0.1, 1, 2, 3 (the Poolrooms), Fun, Run, and 94
-const ORDER = [0, 5, 1, 2, 3, 6, 7, 4];
+// the order you play them in: 0, 0.1, 1, 2, 3 (the Poolrooms), 4 (the Office), 6 (Lights Out), Fun, Run, and 94
+const ORDER = [0, 5, 1, 2, 3, 8, 9, 6, 7, 4];
 const nextOf = (id) => { const k = ORDER.indexOf(id); return k >= 0 && k < ORDER.length - 1 ? ORDER[k + 1] : null; };
 let LV = 0, LID = 0, L = LEVELS[0], seed = 1; // LID: which level this is; LV: whose rules it runs on (L.base)
 const NET = { role: 'off', peers: [], host: null, myId: 0, nextId: 1, monsterId: -1, players: new Map(), sendT: 0, roundOver: false, monPick: 'rand', name: '' };
@@ -687,7 +722,9 @@ const _uw = new THREE.Color(), _df = new THREE.Color();
 function darkFog(hall) { if (L.outdoor) return _df.copy(OUT.fog).clone(); return _df.set(L.fog).multiplyScalar(hall ? 0.16 : LV === 3 ? 0.16 : 0.07).clone(); }
 function darkZone(i, j) { return Math.hypot(i, j) > 3 && cnoise(i * 0.065 + 40, j * 0.065 - 17, 77) > L.darkT; }
 function lightIn(i, j) {
+  if (L.lightsOut) return nearExit(i, j) ? { off: false, flicker: chash(33, i, j) < 0.5 } : (i === 0 && j === 0) ? { off: false, flicker: true } : null; // only the way out (and where you woke) is lit
   if (darkZone(i, j)) return null;
+  if (L.office) return chash(31, i, j) < (nearStart(i, j) ? 0.85 : 0.62) ? { off: chash(32, i, j) < 0.13, flicker: chash(33, i, j) < 0.14 } : null; // a lot of dead and dying panels
   if (LV === 4) return null; // daylight, no lamps
   if (L.run) return j === 0 && i >= -1 ? { off: false, flicker: chash(33, i, j) < 0.18 } : null;
   if (LV!==3 && i===0 && j===0) return {off:false,flicker:false};
@@ -763,6 +800,13 @@ function buildMaterials() {
   MAT.bush = baked(new THREE.MeshStandardMaterial({ map: TX.bush, color: new THREE.Color(1.7, 1.7, 1.5), vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1 }));
   // Level Fun's streamers and balloons
   MAT.party = [0xff5aa8, 0x4ab0ff, 0xffd23a, 0x5fe0a0, 0xb07aff].map((c) => baked(new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: 0.55, side: THREE.DoubleSide })));
+  // Level 4: the office
+  MAT.officeWall = std(TX.officeWall, TX.officeWallN, { roughness: 0.75, normalScale: new THREE.Vector2(0.6, 0.6) });
+  MAT.officeCarpet = std(TX.officeCarpet, TX.officeCarpetN, { roughness: 1, normalScale: new THREE.Vector2(0.9, 0.9) });
+  // partition fabric, desk laminate, black plastic, beige steel, cooler-jug blue, paper
+  MAT.office = [[0x7d8794, 0.95, 0], [0xa88d68, 0.45, 0], [0x24262a, 0.4, 0.1], [0xc4bea9, 0.5, 0.35], [0x6fb0e0, 0.15, 0], [0xe6e2d6, 0.9, 0]]
+    .map(([c, r, m], k) => baked(new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: r, metalness: m, side: k === 5 ? THREE.DoubleSide : THREE.FrontSide })));
+  MAT.screen = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.34, 0.5, 0.62), toneMapped: false });
   // Level !: hospital fittings
   MAT.steel = baked(new THREE.MeshStandardMaterial({ color: 0xb8bcc0, vertexColors: true, roughness: 0.35, metalness: 0.7 }));
   MAT.sheet = baked(new THREE.MeshStandardMaterial({ color: 0xe8ece8, vertexColors: true, roughness: 0.85 }));
@@ -941,6 +985,87 @@ function partyDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh) {
   }
   if (h(110) < 0.18) { // a lone balloon on the carpet, as if someone let go of it
     const x = x0 + cs * (0.2 + h(111) * 0.6), z = z0 + cs * (0.2 + h(112) * 0.6), r = 0.18; balloon(col(113), x, r * 1.25, z, r);
+  }
+}
+// Level 4: the office. Some rooms hold a cubicle in one corner (partitions, a desk, a monitor, a chair), others a water cooler
+// or a filing cabinet against a wall. Everything stays out of the middle of the room and away from the crawl holes,
+// so the routes between rooms (and the thing that walks them) are never blocked.
+const officeCache = new Map();
+function officeLayout(i, j) {
+  const key = (i + 40000) * 80000 + (j + 40000);
+  let o = officeCache.get(key); if (o) return o;
+  o = { cube: null, cooler: null, cabinet: null, boxes: [] };
+  if (L.office && !nearStart(i, j) && !nearExit(i, j) && !pillar(i, j) && !pitCell(i, j)) {
+    const cs = L.cs, x0 = i * cs, z0 = j * cs, x1 = x0 + cs, z1 = z0 + cs, q = Math.floor(chash(401, i, j) * 4), sx = q & 1, sz = q >> 1;
+    const X = (l) => (sx ? x1 - l : x0 + l), Z = (l) => (sz ? z1 - l : z0 + l);
+    const box = (a, b, c, d) => [Math.min(X(a), X(c)), Math.min(Z(b), Z(d)), Math.max(X(a), X(c)), Math.max(Z(b), Z(d))];
+    const r = chash(400, i, j);
+    if (r < 0.5) {
+      const S = 1.3, n = 0.14, pt = 0.05;
+      o.cube = { X, Z, box, S, n, pt, sx, sz };
+      o.boxes.push(box(n, n, n + pt, n + S), box(n, n, n + S, n + pt), box(n + S - pt, n, n + S, n + S * 0.5), box(n + pt, n + pt, n + pt + 0.64, n + S - 0.04));
+    } else if (r < 0.58) {
+      o.cooler = { x: X(0.36), z: Z(0.36) };
+      o.boxes.push([o.cooler.x - 0.2, o.cooler.z - 0.2, o.cooler.x + 0.2, o.cooler.z + 0.2]);
+    } else if (r < 0.72) {
+      const t = 0.11, side = [[edge(0, i, j), 0], [edge(0, i - 1, j), 1], [edge(1, i, j), 2], [edge(1, i, j - 1), 3]].filter((w) => w[0]);
+      if (side.length) {
+        const w = side[Math.floor(chash(402, i, j) * side.length) % side.length][1], u = 0.55 + chash(403, i, j) * (cs - 1.6), d = 0.5, hw = 0.25;
+        const b = w === 0 ? [x1 - t - d, z0 + u - hw, x1 - t, z0 + u + hw] : w === 1 ? [x0 + t, z0 + u - hw, x0 + t + d, z0 + u + hw] : w === 2 ? [x0 + u - hw, z1 - t - d, x0 + u + hw, z1 - t] : [x0 + u - hw, z0 + t, x0 + u + hw, z0 + t + d];
+        o.cabinet = { b, w }; o.boxes.push(b);
+      }
+    }
+  }
+  officeCache.set(key, o); return o;
+}
+const officeBoxes = (i, j) => officeLayout(i, j).boxes;
+function officeDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh, items) {
+  const o = officeLayout(i, j), h = (k) => chash(420 + k, i, j), cs = x1 - x0;
+  const bx = (b, a, y0, c, y1, mat, k = 0.9) => { const [p, q, r, s] = b; box3(mat, p, y0, q, r, y1, s, k); };
+  if (o.cube) {
+    const { box, S, n, pt, X, Z } = o.cube, ph = 1.38, dx = n + pt, mz = n + S / 2;
+    bx(box(n, n, n + pt, n + S), 0, 0, 0, ph, B.off0); bx(box(n, n, n + S, n + pt), 0, 0, 0, ph, B.off0); bx(box(n + S - pt, n, n + S, n + S * 0.5), 0, 0, 0, ph, B.off0);
+    for (const b of [box(n - 0.01, n - 0.01, n + pt + 0.01, n + S), box(n, n - 0.01, n + S + 0.01, n + pt + 0.01)]) bx(b, 0, ph, 0, ph + 0.03, B.off3, 0.8); // aluminium caps
+    bx(box(dx, dx, dx + 0.64, n + S - 0.04), 0, 0.72, 0, 0.75, B.off1); // desk top
+    bx(box(dx + 0.58, dx, dx + 0.6, n + S - 0.04), 0, 0.08, 0, 0.72, B.off1, 0.6); // modesty panel
+    bx(box(dx + 0.1, mz - 0.03, dx + 0.16, mz + 0.03), 0, 0.75, 0, 0.86, B.off2); // monitor stand
+    bx(box(dx + 0.08, mz - 0.26, dx + 0.14, mz + 0.26), 0, 0.84, 0, 1.17, B.off2); // monitor
+    const on = h(0) < 0.55; bx(box(dx + 0.14, mz - 0.235, dx + 0.145, mz + 0.235), 0, 0.865, 0, 1.15, on ? B.screen : B.off2, 0.5);
+    bx(box(dx + 0.3, mz - 0.2, dx + 0.45, mz + 0.2), 0, 0.75, 0, 0.77, B.off2, 0.7); // keyboard
+    bx(box(dx + 0.05, n + S - 0.32, dx + 0.45, n + S - 0.12), 0, 0, 0, 0.42, B.off3, 0.7); // the computer under the desk
+    if (h(1) < 0.7) bx(box(dx + 0.22, mz + 0.34, dx + 0.3, mz + 0.42), 0, 0.75, 0, 0.85, B.off5); // a mug
+    if (h(2) < 0.6) bx(box(dx + 0.15, mz - 0.55, dx + 0.45, mz - 0.33), 0, 0.75, 0, 0.77, B.off5, 1); // paperwork
+    // the chair, pushed back and turned a little, as if someone just stood up
+    const cx = X(dx + 0.98 + h(3) * 0.2), cz = Z(mz + (h(4) - 0.5) * 0.3), a = (h(5) - 0.5) * 1.2, ca = Math.cos(a), sa = Math.sin(a);
+    box3(B.off2, cx - 0.23, 0.44, cz - 0.23, cx + 0.23, 0.5, cz + 0.23);
+    const bxp = cx + (o.cube.sx ? -1 : 1) * 0.22 * ca, bzp = cz + 0.22 * sa;
+    box3(B.off2, bxp - 0.04, 0.52, bzp - 0.2, bxp + 0.04, 0.98, bzp + 0.2);
+    cylinder(B.off3, cx, 0.08, cz, cx, 0.44, cz, 0.025, 0.8);
+    for (let k = 0; k < 5; k++) { const ang = k * 1.2566 + a; cylinder(B.off2, cx, 0.06, cz, cx + Math.cos(ang) * 0.28, 0.03, cz + Math.sin(ang) * 0.28, 0.02, 0.7); }
+  }
+  if (o.cooler) {
+    const { x, z } = o.cooler;
+    box3(B.off3, x - 0.17, 0, z - 0.17, x + 0.17, 0.95, z + 0.17);
+    box3(B.off2, x - 0.07, 0.62, z - 0.18, x + 0.07, 0.7, z - 0.16, 0.7); // taps
+    cylinder(B.off4, x, 0.95, z, x, 1.4, z, 0.15, 1); cylinder(B.off4, x, 1.4, z, x, 1.47, z, 0.06, 1);
+    const key = `${LID}:${i}:${j}:cooler`;
+    if (!picked.has(key)) items.push(makeItem('water', x, 0, z + (z > z0 + cs / 2 ? -0.42 : 0.42), key));
+  }
+  if (o.cabinet) {
+    const [a, b, c, d] = o.cabinet.b, w = o.cabinet.w;
+    box3(B.off3, a, 0, b, c, 1.32, d);
+    for (let k = 0; k < 4; k++) { const y = 0.12 + k * 0.31; // drawer handles on the front face
+      if (w === 0) box3(B.off2, a - 0.02, y + 0.18, (b + d) / 2 - 0.07, a, y + 0.21, (b + d) / 2 + 0.07);
+      else if (w === 1) box3(B.off2, c, y + 0.18, (b + d) / 2 - 0.07, c + 0.02, y + 0.21, (b + d) / 2 + 0.07);
+      else if (w === 2) box3(B.off2, (a + c) / 2 - 0.07, y + 0.18, b - 0.02, (a + c) / 2 + 0.07, y + 0.21, b);
+      else box3(B.off2, (a + c) / 2 - 0.07, y + 0.18, d, (a + c) / 2 + 0.07, y + 0.21, d + 0.02);
+    }
+  }
+  // loose paper on the carpet
+  const np = h(10) < 0.45 ? 1 + Math.floor(h(11) * 4) : 0;
+  for (let k = 0; k < np; k++) {
+    const px = x0 + cs * (0.15 + h(20 + k) * 0.7), pz = z0 + cs * (0.15 + h(30 + k) * 0.7), ang = h(40 + k) * 6.28, ca = Math.cos(ang) * 0.15, sa = Math.sin(ang) * 0.15, y = 0.006 + k * 0.001;
+    B.off5.quad([px - ca + sa * 1.3, y, pz - sa - ca * 1.3], [px + ca + sa * 1.3, y, pz + sa - ca * 1.3], [px + ca - sa * 1.3, y, pz + sa + ca * 1.3], [px - ca - sa * 1.3, y, pz - sa + ca * 1.3], [0, 1, 0], FULL_UV, [0.85, 0.85, 0.85, 0.85]);
   }
 }
 // Level !: hospital handrails on both walls, and a closed door every other bay (they never open)
@@ -1213,7 +1338,7 @@ const BEAM = [{ rt: 0.45, rb: 1.5, h: 2.5, flat: 0.6, s: 0.07 }, { rt: 1.0, rb: 
 let lightList = [], itemList = [], picked = new Set(), exitObj = null;
 function buildChunk(cx, cz) {
   const cs = L.cs, wh = L.wh, t = LV === 2 ? 0.16 : 0.11, ts = LV === 1 ? 4 : LV === 2 ? 2 : LV === 3 ? 1.6 : LV === 4 ? 1.4 : 2.45;
-  const B = { plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), outlet:new Builder(), louver:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
+  const B = { plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), off0: new Builder(), off1: new Builder(), off2: new Builder(), off3: new Builder(), off4: new Builder(), off5: new Builder(), screen: new Builder(), outlet:new Builder(), louver:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
   const words = [];
   const grp = new THREE.Group(), lights = [], items = [];
   const i0 = cx * N, j0 = cz * N;
@@ -1310,6 +1435,7 @@ function buildChunk(cx, cz) {
     }
     if (LID === 5) overgrow(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
     if (LID === 6) partyDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
+    if (L.office) officeDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh, items);
     if (L.run && j === 0 && i >= -1 && i <= exitCell.i) hallwayDecor(B, i, x0, z0, x1, z1, t, wh);
     // ceiling lights
     const li = lightIn(i, j);
@@ -1382,6 +1508,7 @@ function buildChunk(cx, cz) {
     // supplies on the floor
     let hx = x0 + cs * (0.25 + chash(60, i, j) * 0.5), hz = z0 + cs * (0.25 + chash(61, i, j) * 0.5);
     if (pit && hx > pit.x0 - 0.3 && hx < pit.x1 + 0.3 && hz > pit.z0 - 0.3 && hz < pit.z1 + 0.3) { hx = x0 + cs / 2; hz = z0 + cs / 2; }
+    if (L.office && officeBoxes(i, j).some(([a, b, c, d]) => hx > a - 0.3 && hx < c + 0.3 && hz > b - 0.3 && hz < d + 0.3)) { hx = x0 + cs / 2; hz = z0 + cs / 2; }
     const key = `${LID}:${i}:${j}`;
     if (L.run) { if (j === 0 && i > 0 && i % 9 === 4 && !picked.has(key)) items.push(makeItem('soda', x0 + cs / 2, 0, z0 + cs * (chash(63, i, j) < 0.5 ? 0.35 : 0.65), key)); }
     else if (!pool && !nearStart(i, j) && !picked.has(key)) {
@@ -1398,7 +1525,7 @@ function buildChunk(cx, cz) {
     if (ni >= i0 && ni < i0 + N && nj >= j0 && nj < j0 + N && !save.notes.includes(n) && !picked.has('note' + n)) items.push(makeItem('note', (ni + 0.5) * cs, floorAt((ni + 0.5) * cs, (nj + 0.5) * cs), (nj + 0.5) * cs, 'note' + n, n));
   });
   const baker = makeBaker(i0, j0);
-  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak','plant','bush','steel','sheet','door','party0','party1','party2','party3','party4']) if (B[k].p.length) B[k].bake(baker);
+  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak','plant','bush','steel','sheet','door','party0','party1','party2','party3','party4','off0','off1','off2','off3','off4','off5']) if (B[k].p.length) B[k].bake(baker);
   const add = (b, m, cast) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = !!cast; mesh.userData.floorLike = !cast; mesh.userData.staticRoom = true; grp.add(mesh); return mesh; } return null; };
   add(B.wall, MAT[L.wall], true); add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]);
   add(B.trim, MAT.trim, true);
@@ -1406,6 +1533,7 @@ function buildChunk(cx, cz) {
   for(const k of ['outlet','louver','cabinet','leak'])add(B[k],MAT[k],k==='cabinet');
   add(B.plant, MAT.plant); add(B.bush, MAT.bush); add(B.steel, MAT.steel, true); add(B.sheet, MAT.sheet, true); add(B.door, MAT.door, true);
   for (let k = 0; k < 5; k++) add(B['party' + k], MAT.party[k], true);
+  for (let k = 0; k < 6; k++) add(B['off' + k], MAT.office[k], k !== 5); add(B.screen, MAT.screen);
   add(B.pipe, MAT.pipe, true); add(B.arrow, MAT.arrow); add(B.water, MAT.water); add(B.deep, MAT.deep);
   const lightMesh = add(B.light, MAT.light);
   for (const w of words) grp.add(w);
@@ -1765,7 +1893,7 @@ function sfxMoan(dist) {
   setTimeout(() => tone(140, 3, 'triangle', 0.04 * v, 95), 900);
   burstNoise(4, 160, 0.3 * v, 'lowpass', 1);
 }
-let camShake = 0;
+let camShake = 0, nightshot = false;
 
 /* ================= the creature ================= */
 const creature = { mesh: null, x: 0, z: 0, active: false, state: 'idle', path: [], repath: 0, lastSeen: null, lostT: 0, spawnT: 0, walkT: 0, seen: false, footT: 0 };
@@ -2416,6 +2544,8 @@ const lerpAngle = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - M
 /* ================= player ================= */
 const player = { x: 0, z: 0, y: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, stamina: 100, mind: 100, battery: 100, light: false, crouch: false, h: 0.95, bobT: 0, stepT: 0, dead: false };
 const flashlight = new THREE.SpotLight(0xfff2d8, 0, 32, 0.45, 0.45, 1.1);
+// NightShot: the camcorder's infra-red lamp. invisible to the eye (and to the smiles), the tape sees it as a soft green flood
+const irLight = new THREE.SpotLight(0xffffff, 0, 24, 0.95, 0.7, 1.4); irLight.position.set(0, 0, 0); camera.add(irLight); camera.add(irLight.target); irLight.target.position.set(0, -0.1, -1);
 flashlight.position.set(0.12, -0.14, -0.5); flashlight.shadow.mapSize.set(1024, 1024); flashlight.shadow.bias = -0.0004; flashlight.shadow.normalBias = 0.03; flashlight.shadow.camera.near = 0.1; flashlight.shadow.camera.far = 32; camera.add(flashlight); camera.add(flashlight.target); flashlight.target.position.set(0.1, -0.15, -1);
 let myBody = null; const BODY_YAW = 0; const suitAmbient = new THREE.Color(1, 1, 1), _sa = new THREE.Color(), SUIT_AMB = [0.42, 0.26, 0.22, 0.34, 0.5];
 if (hazmatScene) { myBody = buildHazmat(hazmatScene, { local: true }); myBody.visible = false; scene.add(myBody); }
@@ -2518,6 +2648,7 @@ function collide(px, pz, r, crawl = false) {
       if (crawlHole(1, i, j)) { boxes.push([i * cs - t, Z - t, xm - hw + r, Z + t], [xm + hw - r, Z - t, (i + 1) * cs + t, Z + t]); if (!crawl && LV !== 4) boxes.push([xm - hw, Z - t, xm + hw, Z + t]); }
       else boxes.push([i * cs - t, Z - t, (i + 1) * cs + t, Z + t]); }
     const pr = pillar(i, j); if (pr) { const mx = (i + 0.5) * cs, mz = (j + 0.5) * cs; boxes.push([mx - pr - r, mz - pr - r, mx + pr + r, mz + pr + r]); }
+    if (L.office) for (const [a, b, c, d] of officeBoxes(i, j)) boxes.push([a - r, b - r, c + r, d + r]);
   }
   if (exitObj && LV === 1) { const ex = exitObj.position.x, ez = exitObj.position.z; boxes.push([ex - 1.5 - r, ez - 0.15 - r, ex + 1.5 + r, ez + 0.15 + r]); }
   for (const [x0, z0, x1, z1] of boxes) {
@@ -2639,10 +2770,12 @@ function updatePlayer(dt) {
   if (mon) p.light = false;
   if (DEV.on) { p.battery = 100; p.mind = 100; }
   if (p.light && !DEV.on) { p.battery = Math.max(0, p.battery - 1.1 * dt); if (p.battery === 0) { p.light = false; sfxClick(); } }
+  if (nightshot && !DEV.on) { p.battery = Math.max(0, p.battery - 0.45 * dt); if (p.battery === 0) { nightshot = false; sfxClick(); toast('NightShot: battery dead'); } }
+  irLight.intensity = nightshot ? 9 : 0;
   flashlight.intensity = p.light ? 55 * (p.battery < 15 && !save.calm ? (Math.random() < 0.08 ? 0.2 : 0.8) : 1) : 0;
   // the mind slowly wears down; darkness and the creature make it worse
   const dark = !p.light && nearestLight(p.x, p.z) > (LV === 1 ? 12 : LV === 2 ? 8 : 7.5);
-  let drain = mon || DEV.on ? 0 : LV === 3 ? (giant.seen ? 2.6 : giant.near < 30 ? 1 : abyss(...cellOf(p.x, p.z)) ? 0.2 : -0.5) : 0.12 + (dark ? 0.55 : 0) + (creature.seen ? 3.5 : 0) + (creature.active && Math.hypot(creature.x - p.x, creature.z - p.z) < 12 ? 1.2 : 0);
+  let drain = mon || DEV.on ? 0 : LV === 3 ? (giant.seen ? 2.6 : giant.near < 30 ? 1 : abyss(...cellOf(p.x, p.z)) ? 0.2 : -0.5) : 0.12 + (dark ? (L.darkDrain ?? 0.55) : 0) + (creature.seen ? 3.5 : 0) + (creature.active && Math.hypot(creature.x - p.x, creature.z - p.z) < 12 ? 1.2 : 0);
   p.mind = clamp(p.mind - drain * dt, 0, 100);
   if (p.mind <= 0) die('mind');
   // interaction target
@@ -2843,6 +2976,96 @@ function sfxGiantStep(dist, ang) { // Level 94's giant: each footfall is a deep 
   burstNoise(0.35, 1400, 0.06 * v, 'bandpass', 1, -rel); // the grass and dirt it kicks up
   if (Math.random() < 0.35) setTimeout(() => burstNoise(0.18, 2600, 0.05 * v, 'bandpass', 3, -rel), 120); // something rattles
   camShake = Math.max(camShake, v * v * 0.9);
+}
+// ---------- Smilers: a grin and two eyes in the dark. they hang back while you leave them alone, and come for you the moment
+// your flashlight lands on them (or you walk right up to one). on Lights Out they are everywhere; elsewhere one turns up now and then in the dark patches.
+const SMILE = { list: [], t: 8, tex: null, geo: null };
+function smileTexture() {
+  const c = cnv(256, 160), g = c.getContext('2d');
+  const glow = (x, y, rx, ry) => { const gr = g.createRadialGradient(x, y, 0, x, y, rx * 2.2); gr.addColorStop(0, 'rgba(255,255,240,0.55)'); gr.addColorStop(1, 'rgba(255,255,240,0)'); g.fillStyle = gr; g.fillRect(x - rx * 2.4, y - ry * 3, rx * 4.8, ry * 6); g.fillStyle = '#fffef4'; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 6.283); g.fill(); };
+  glow(84, 44, 15, 8); glow(172, 44, 15, 8);
+  g.fillStyle = 'rgba(0,0,0,1)'; for (const x of [84, 172]) { g.beginPath(); g.ellipse(x, 45, 4, 6, 0, 0, 6.283); g.fill(); }
+  // the grin: a wide crescent full of teeth
+  g.save(); g.beginPath(); g.moveTo(24, 92); g.quadraticCurveTo(128, 178, 232, 92); g.quadraticCurveTo(128, 136, 24, 92); g.closePath(); g.clip();
+  const gr = g.createLinearGradient(0, 92, 0, 150); gr.addColorStop(0, '#fffef6'); gr.addColorStop(1, '#d8d6c8'); g.fillStyle = gr; g.fillRect(0, 80, 256, 80);
+  g.fillStyle = '#000'; for (let k = 0; k <= 22; k++) { const x = 26 + k * 9.4; g.fillRect(x, 80, 1.6, 80); }
+  g.fillRect(0, 117 + 0, 256, 2.2); g.restore();
+  g.shadowColor = 'rgba(255,255,230,0.8)'; g.shadowBlur = 14; g.strokeStyle = 'rgba(255,255,240,0.35)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(24, 92); g.quadraticCurveTo(128, 178, 232, 92); g.stroke();
+  const t = tex(c); return t;
+}
+function smilerRate() { return online() || state !== 'play' ? 0 : L.smilers ?? (LV === 0 || LV === 1 || LV === 2 ? 0.22 : 0); }
+function clearSmilers() { for (const sm of SMILE.list) scene.remove(sm.mesh); SMILE.list.length = 0; SMILE.t = 6 + Math.random() * 6; }
+function spawnSmiler() {
+  if (!SMILE.tex) { SMILE.tex = smileTexture(); SMILE.geo = new THREE.PlaneGeometry(1.45, 0.9); }
+  const cs = L.cs;
+  for (let tries = 0; tries < 14; tries++) {
+    const a = player.yaw + (Math.random() - 0.5) * 2.6, d = 8 + Math.random() * 10;
+    const ci = Math.floor((player.x - Math.sin(a) * d) / cs), cj = Math.floor((player.z - Math.cos(a) * d) / cs);
+    const x = (ci + 0.25 + Math.random() * 0.5) * cs, z = (cj + 0.25 + Math.random() * 0.5) * cs;
+    if (pillar(ci, cj) || pitCell(ci, cj) || poolCell(ci, cj) || abyss(ci, cj) || nearExit(ci, cj)) continue;
+    if (nearestLight(x, z) < 6.5 || !los(player.x, player.z, x, z)) continue;
+    if (SMILE.list.some((o) => Math.hypot(o.x - x, o.z - z) < 4)) continue;
+    const mat = new THREE.MeshBasicMaterial({ map: SMILE.tex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false, color: new THREE.Color(1.6, 1.6, 1.5) });
+    const mesh = new THREE.Mesh(SMILE.geo, mat); mesh.renderOrder = 6; mesh.userData.noShadow = true;
+    const y = 1.45 + Math.random() * 0.55; mesh.position.set(x, y, z); scene.add(mesh);
+    SMILE.list.push({ mesh, x, z, y, state: 'lurk', anger: 0, t: 0, unseen: 0, path: null, repath: 0, phase: Math.random() * 6 });
+    if (AC) { const ang = Math.atan2(x - player.x, z - player.z) - player.yaw; tone(1900 + Math.random() * 400, 0.5, 'sine', 0.012, 2600, -Math.sin(ang)); setTimeout(() => sfxWhisper(), 200); }
+    return true;
+  }
+  return false;
+}
+function toggleNightshot() {
+  if (!nightshot && player.battery <= 0) { sfxClick(); toast('No battery for NightShot'); return; }
+  nightshot = !nightshot; if (AC) { tone(nightshot ? 2900 : 1600, 0.08, 'square', 0.03); burstNoise(0.3, 5200, 0.05, 'highpass', 1); }
+  toast(nightshot ? 'NightShot on (N)' : 'NightShot off', 1.4);
+}
+function sfxSmilerRush(pan) { // a wet click, a rising giggle-screech and a low drop under it
+  burstNoise(0.06, 2600, 0.25, 'bandpass', 6, pan); tone(700, 0.9, 'sawtooth', 0.09, 2400, pan); setTimeout(() => tone(1150, 0.7, 'square', 0.05, 2900, pan), 120);
+  tone(120, 1.1, 'sine', 0.22, 45); burstNoise(1.0, 3400, 0.16, 'bandpass', 3, pan);
+}
+const _sf = new THREE.Vector3();
+function updateSmilers(dt, t) {
+  const rate = smilerRate();
+  if (!rate) { if (SMILE.list.length) clearSmilers(); return; }
+  const p = player, dark = nearestLight(p.x, p.z) > 6, max = L.lightsOut ? 3 : 1;
+  SMILE.t -= dt * rate * (dark ? 1 : 0.15);
+  if (SMILE.t <= 0) { SMILE.t = (L.lightsOut ? 9 : 30) + Math.random() * (L.lightsOut ? 10 : 35); if (SMILE.list.length < max && dark) spawnSmiler(); }
+  camera.getWorldDirection(_sf);
+  for (const sm of SMILE.list) {
+    const dx = sm.x - p.x, dz = sm.z - p.z, dist = Math.hypot(dx, dz), seen = los(p.x, p.z, sm.x, sm.z);
+    const toward = (dx * _sf.x + (sm.y - camera.position.y) * _sf.y + dz * _sf.z) / Math.max(0.01, Math.hypot(dx, sm.y - camera.position.y, dz));
+    const lit = p.light && seen && toward > 0.93 && dist < 20, looking = seen && toward > 0.95;
+    sm.t += dt; const m = sm.mesh.material;
+    if (sm.state === 'lurk') {
+      m.opacity = Math.min(1, m.opacity + dt * 0.8);
+      sm.anger = clamp(sm.anger + (lit ? dt * 1.5 : looking ? dt * 0.25 : -dt * 0.3), 0, 2);
+      if (looking && !DEV.on) p.mind = Math.max(0, p.mind - dt * 1.4);
+      sm.unseen = looking ? 0 : sm.unseen + dt;
+      if (sm.anger >= 1 || dist < 3.2) { sm.state = 'rush'; sm.t = 0; sfxSmilerRush(clamp(-Math.sin(Math.atan2(dx, dz) - p.yaw), -1, 1)); camShake = Math.max(camShake, 0.35); }
+      else if ((sm.unseen > 14 && dist > 9) || nearestLight(sm.x, sm.z) < 4 || dist > 34) sm.state = 'fade';
+      sm.mesh.position.y = sm.y + Math.sin(t * 0.7 + sm.phase) * 0.03;
+    } else if (sm.state === 'rush') {
+      // straight at you while it can see you, otherwise along the rooms
+      let tx = p.x, tz = p.z;
+      if (!seen) {
+        if ((sm.repath -= dt) <= 0 || !sm.path) { sm.repath = 0.5; const [si, sj] = cellOf(sm.x, sm.z), [ti, tj] = cellOf(p.x, p.z); sm.path = bfs(si, sj, ti, tj, 14) || []; }
+        if (sm.path && sm.path.length) { const [ni, nj] = sm.path[0]; tx = (ni + 0.5) * L.cs; tz = (nj + 0.5) * L.cs; }
+      }
+      const ex = tx - sm.x, ez = tz - sm.z, el = Math.hypot(ex, ez) || 1, sp = 7.6 * Math.min(1, 0.4 + sm.t * 1.5);
+      sm.x += ex / el * sp * dt; sm.z += ez / el * sp * dt;
+      sm.mesh.position.set(sm.x, lerp(sm.mesh.position.y, camera.position.y, dt * 3), sm.z);
+      m.opacity = 0.75 + Math.random() * 0.25; sm.mesh.scale.setScalar(1 + sm.t * 0.35);
+      if (dist < 0.85) { // it reaches you
+        sfxJumpscare(); camShake = Math.max(camShake, 1.1); SMILE.hit = 0.5; sm.state = 'gone';
+        if (!DEV.on) { p.mind = Math.max(0, p.mind - (L.lightsOut ? 48 : 40)); if (p.mind <= 0) die('smiler'); else toast('IT SMILED AT YOU', 2.4); }
+      } else if (sm.t > 5.5) sm.state = 'fade';
+    } else if (sm.state === 'fade') { m.opacity -= dt * 1.2; if (m.opacity <= 0) sm.state = 'gone'; }
+    sm.mesh.quaternion.copy(camera.quaternion);
+  }
+  for (const sm of SMILE.list) if (sm.state === 'gone') scene.remove(sm.mesh);
+  SMILE.list = SMILE.list.filter((sm) => sm.state !== 'gone');
+  SMILE.hit = Math.max(0, (SMILE.hit || 0) - dt);
 }
 function sfxWhisper() { burstNoise(0.9, 2400 + Math.random() * 1500, 0.04, 'bandpass', 8, Math.random() * 2 - 1); }
 let heartT = 0, distantT = 8, whisperT = 5;
@@ -3078,7 +3301,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   if (L.outdoor && !GRASS.mesh && !software) buildGrass();
   acoustics?.set(LV); seed = netSeed || Math.floor(Math.random() * 1e6) + 1;
   for (const c of chunks.values()) disposeChunk(c);
-  chunks.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear();
+  chunks.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear(); officeCache.clear();
   if (netExit) exitCell = { i: netExit[0], j: netExit[1] };
   else if (L.run) exitCell = { i: L.exitDist, j: 0 };
   else { const a = Math.random() * Math.PI * 2, d = L.exitDist + Math.floor(Math.random() * 5); exitCell = { i: Math.round(Math.cos(a) * d), j: Math.round(Math.sin(a) * d) }; }
@@ -3089,7 +3312,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   for (const pl of lightPool) { pl.color.set(L.light); pl.distance = L.lightD * 0.6; }
   MAT.trim.color.set(L.trim);
   MAT.light.color.setRGB(LV===2?3.8:3.4,LV===2?1.63:3.32,LV===2 ? .69:2.9);
-  if (L.run) MAT.light.color.setRGB(3.8, 0.55, 0.42); else if (LID === 5) MAT.light.color.setRGB(3.6, 2.5, 1.35); else if (LID === 6) MAT.light.color.setRGB(3.5, 3.2, 3.25); // level 2's bulbs hang right over your head, so they glow less
+  if (L.run) MAT.light.color.setRGB(3.8, 0.55, 0.42); else if (LID === 5) MAT.light.color.setRGB(3.6, 2.5, 1.35); else if (LID === 6) MAT.light.color.setRGB(3.5, 3.2, 3.25); else if (L.office) MAT.light.color.setRGB(3.2, 3.35, 3.5); // level 2's bulbs hang right over your head, so they glow less
   bloom.strength = LV===3 ? .1:LV===2 ? .2:.16; bloom.radius=.45; bloom.threshold=1.1;
   setGrade(grade, L.grade ?? LV);
   suitAmbient.set(L.hemi[0]).lerp(_sa.set(L.light), 0.5); if (myBody) setSuitAmbient(myBody, suitAmbient, SUIT_AMB[LV]); if (armVM) setSuitAmbient(armVM, suitAmbient, SUIT_AMB[LV]);
@@ -3116,6 +3339,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   }
   FV.lastYaw=player.yaw;FV.lastPitch=player.pitch;FV.lag.set(0,0);player.roll=player.heel=0;
   if (hallMesh) hallMesh.visible=false;
+  clearSmilers(); nightshot = false; irLight.intensity = 0;
   interactTarget=null;toastMsg=null; keys.clear();mouseDX=mouseDY=0;
   distantT=6+Math.random()*5; blackout.t = 0; blackout.next = 20 + Math.random() * 20; musicT = 3; musicI = 0;
   seatTheSitter = LV === 1 && !online();
@@ -3282,6 +3506,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyQ') { if (save.water > 0 && player.mind < 100) { save.water--; player.mind = Math.min(100, player.mind + 35); sfxDrink(); toast('Your thoughts settle'); } else if (!save.water) toast('No water left'); else toast('Your mind is clear'); }
   else if (e.code === 'KeyR') { if(player.battery>=99) toast('Battery is full'); else if (save.batteries > 0) { save.batteries--; player.battery = 100; sfxClick(); toast('Fresh batteries'); } else toast('No spare batteries'); }
   else if (e.code === 'Tab') showJournal();
+  else if (e.code === 'KeyN') toggleNightshot();
   else if (e.code === 'KeyV') { save.camcorder = !save.camcorder; persist(); if (AC) { tone(2350, 0.07, 'square', 0.03); setTimeout(() => tone(save.camcorder ? 3130 : 1760, 0.09, 'square', 0.03), 90); if (save.camcorder) burstNoise(0.5, 180, 0.06, 'lowpass', 2); } }
   if(e.code==='KeyQ' || e.code==='KeyR')persist();
 });
@@ -3319,7 +3544,7 @@ function drawHUD() {
     } else line += `   (${out}/${tot} out)`;
     g.fillText(line, W / 2, 26); g.textAlign = 'left';
   }
-  if (save.camcorder && !window.__touch) { // camcorder viewfinder: REC and the tape counter, the battery, the date stamp
+  if ((save.camcorder || nightshot) && !window.__touch) { // camcorder viewfinder: REC and the tape counter, the battery, the date stamp
     const m = Math.max(22, Math.round(Math.min(W, H) * 0.045)), l = 44, jit = state === 'play' && Math.random() < 0.025 ? (Math.random() - 0.5) * 5 : 0;
     const F = (px) => `700 ${px}px "VT323", "Lucida Console", "Courier New", monospace`, sz = Math.round(clamp(H / 30, 17, 26));
     g.save(); g.translate(jit, 0); g.shadowColor = 'rgba(0,0,0,0.7)'; g.shadowOffsetX = 2; g.shadowOffsetY = 2;
@@ -3331,6 +3556,7 @@ function drawHUD() {
     g.fillStyle = '#fff'; g.font = F(sz); g.textAlign = 'left'; g.fillText('REC', m + 24 + sz * 0.6, ty);
     const e = Math.floor(save.elapsed), cnt = `${Math.floor(e / 3600)}:${String(Math.floor(e / 60) % 60).padStart(2, '0')}:${String(e % 60).padStart(2, '0')}`;
     g.fillText(cnt, m + 24 + sz * 3.0, ty);
+    if (nightshot) { g.fillStyle = '#9dff9a'; g.textAlign = 'center'; g.fillText('NIGHTSHOT', W / 2, ty); g.textAlign = 'left'; g.fillStyle = '#fff'; }
     // the battery shows the flashlight's charge; it blinks when low
     const bat = clamp(player.battery ?? 100, 0, 100), bw = sz * 2.1, bh = sz * 0.95, bx = W - m - 22 - bw, by = ty - bh / 2, low = bat < 20;
     if (!low || Math.floor(now / 400) % 2) {
@@ -3532,6 +3758,7 @@ function frame(now) {
       devBeacon.children[0].scale.set(bs, 1, bs); devBeacon.children[1].scale.setScalar(bs); devBeacon.children[1].rotation.y += dt * 2;
     } updateChunks(player.x, player.z, 1);
     titleT = Math.max(0, titleT - dt);
+    updateSmilers(dt, t);
     // hallucinations when the mind is fraying: a dark figure that is gone when you look again
     hallT -= dt;
     if (player.mind < 35 && hallT <= 0 && LV !== 3) {
@@ -3550,7 +3777,7 @@ function frame(now) {
   } else if (state === 'dying') {
     transT += dt;
     if (deathReason === 'caught' && creatureMesh.userData.scareY !== undefined) creatureMesh.position.y = lerp(creatureMesh.position.y, creatureMesh.userData.scareY, 0.2);
-    if (transT > 1.8) { state = 'dead'; $('deathTitle').textContent = deathReason === 'caught' ? 'IT FOUND YOU' : deathReason === 'deep' ? 'IT PULLED YOU UNDER' : 'YOU FORGOT WHO YOU WERE'; $('deathSub').textContent = deathReason === 'caught' ? 'Break its line of sight. Stay in the dark. Don\'t stare.' : deathReason === 'deep' ? 'Stay on the walkways. It cannot leave the deep water.' : 'Drink sealed water before your mind slips away. Stay near the lights.'; $('death').hidden = false; unlock(); }
+    if (transT > 1.8) { state = 'dead'; $('deathTitle').textContent = deathReason === 'smiler' ? 'IT SMILED BACK' : deathReason === 'caught' ? 'IT FOUND YOU' : deathReason === 'deep' ? 'IT PULLED YOU UNDER' : 'YOU FORGOT WHO YOU WERE'; $('deathSub').textContent = deathReason === 'smiler' ? 'Never put your light on a smile. Look away, keep it dark, and walk.' : deathReason === 'caught' ? 'Break its line of sight. Stay in the dark. Don\'t stare.' : deathReason === 'deep' ? 'Stay on the walkways. It cannot leave the deep water.' : 'Drink sealed water before your mind slips away. Stay near the lights.'; $('death').hidden = false; unlock(); }
   }
   if(state==='roundend' || state==='dead' || state==='ending'){updateAudio(dt);return;}
   if (MAT.water) TX.waterN.offset.set(t * 0.02, t * 0.013);
@@ -3571,7 +3798,8 @@ function frame(now) {
   film.uniforms.grain.value = (LV === 4 ? 0.02 : 0) + 0.018 + frayed * 0.05 + fear * 0.04 + (save.camcorder ? 0.03 : 0);
   film.uniforms.ab.value = 0.00095 + frayed * 0.006 + fear * 0.004;
   film.uniforms.warp.value = frayed * 0.8 + (creature.seen ? 0.6 : 0);
-  film.uniforms.vhs.value = save.camcorder ? 1 : 0;
+  film.uniforms.vhs.value = save.camcorder || nightshot ? 1 : 0;
+  film.uniforms.night.value = lerp(film.uniforms.night.value, nightshot && state === 'play' ? 1 : 0, 1 - Math.exp(-dt * 10));
   film.uniforms.vig.value = 0.5 + frayed * 0.35;
   let fade = 0, stat = 0;
   if (state === 'transition') { stat = Math.min(1, transT / 1.2) * (transT < 1.8 ? 1 : Math.max(0, 1 - (transT - 1.8) / 0.8)); fade = transT < 1.6 ? transT / 1.6 : Math.max(0, 1 - (transT - 1.6) / 1); film.uniforms.fadeColor.value.set(LV === 3 ? 0xffffff : 0x000000); }
@@ -4049,4 +4277,4 @@ function stirWater(dt) {
   water.update(dt, player.x, player.z, on);
 }
 // for automated checks: jump levels and poke the creature
-window.__debug = { beginLevel, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, get LV() { return LV; }, get state() { return state; } };
+window.__debug = { beginLevel, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; } };

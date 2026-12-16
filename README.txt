@@ -25,6 +25,13 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.24 (2026-12-15)
+- Backrooms: Level 4, the Abandoned Office. Cubicles with desks, glowing monitors and pushed-back chairs, filing cabinets, scattered paperwork, dead and flickering panels, and water coolers that leave almond water
+- Backrooms: Level 6, Lights Out. Nothing is lit except where you woke up and the way out. Smilers fill the dark
+- Backrooms: Smilers, a glowing grin and two eyes in the dark. They hang back while you leave them alone and rush you if your flashlight lands on them or you walk right up. Staring wears your mind down. They also turn up now and then in the dark patches of Levels 0, 0.1, 1 and 2
+- Backrooms: NightShot (N, or Night on touch). The camcorder sees in the dark in green with an infra-red lamp that doesn't set off Smilers. It uses battery
+- Backrooms level order: 0, 0.1, 1, 2, 3, 4, 6, Fun, Run, 94
+
 v12.23 (2026-12-15)
 - Frostline 1.4 from the v10.7 build: a more detailed suit and creature, a reworked Coolant Vault (conduits, radiators, steam, floor reflections) and a shoulder camera that moves out when aiming. Alpine Outpost is unchanged
 
