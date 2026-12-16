@@ -885,8 +885,8 @@ const netName = () => (settings.netName || '').trim() || 'Player';
 const netMsg = (id, t) => { const el = $(id); if (el) el.textContent = t; };
 function broadcast(m, fast) { for (const e of NET.peers) e.peer.send(m, fast); }
 function leaveOnline() {
-  for (const e of NET.peers) { try { e.peer.pc.close(); } catch { /* gone */ } }
-  try { if (NET.host) NET.host.pc.close(); } catch { /* gone */ }
+  for (const e of NET.peers) { try { e.peer.close(); } catch { /* gone */ } }
+  try { if (NET.host) NET.host.close(); } catch { /* gone */ }
   if (NET.sig && NET.sig.close) NET.sig.close();
   location.reload();
 }
@@ -1018,7 +1018,7 @@ async function joinRoom() {
   const sig = new Signal('nitropitch-v1-g' + Math.random().toString(36).slice(2, 12));
   const fail = (msg) => {
     clearTimeout(to); clearTimeout(resend); netMsg('joinStatus', msg); NET.joining = false; $('joinBtn').disabled = false; sig.close();
-    if (NET.host && !NET.host.opened) { try { NET.host.pc.close(); } catch { /* */ } NET.host = null; NET.role = 'off'; }
+    if (NET.host && !NET.host.opened) { try { NET.host.close(); } catch { /* */ } NET.host = null; NET.role = 'off'; }
   };
   netMsg('joinStatus', 'Finding the game...');
   try { await sig.open(); } catch { fail("Couldn't reach the code server. Check your internet and try again."); return; }

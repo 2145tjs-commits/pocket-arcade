@@ -483,7 +483,7 @@ function endMatch() {
 // ---------- online play (peer to peer, codes swapped by hand) ----------
 const RTC_CONFIG = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }, { urls: ["stun:stun.cloudflare.com:3478"] }, { urls: ["turn:free.expressturn.com:3478?transport=udp", "turn:free.expressturn.com:3478?transport=tcp"], username: "000000002112854984", credential: "ny2gr+cls2startyeJXeey0rdDc=" }] };
 fetch("/api/ice", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((j) => { if (j && Array.isArray(j.iceServers) && j.iceServers.length) RTC_CONFIG.iceServers = j.iceServers.concat(RTC_CONFIG.iceServers); }).catch(() => {});
-const net = { remoteLook: null, role: null, pc: null, ctl: null, st: null, connected: false, remoteInput: null, lastPs: 0, sendT: 0, lastSeen: 0 };
+const net = { remoteLook: null, role: null, pc: null, ctl: null, st: null, ws: null, viaRelay: false, connected: false, remoteInput: null, lastPs: 0, sendT: 0, lastSeen: 0 };
 
 async function packCode(desc) {
   const json = JSON.stringify({ t: desc.type, s: desc.sdp });
@@ -509,6 +509,40 @@ function gathered(pc) {
 }
 function netStatus(text) { $("netStatus").textContent = text; }
 
+// Last resort when the network blocks WebRTC entirely: a few seconds after the codes are swapped, both sides
+// join the same room on the arcade's WebSocket relay (wss on port 443, see relay/), named from the two
+// connection fingerprints, and the match runs through that.
+let RELAY_URL = null;
+const RELAY_READY = fetch("/shared/relay.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((j) => { RELAY_URL = j && j.url ? String(j.url).replace(/\/+$/, "") : ""; }).catch(() => { RELAY_URL = ""; });
+const fpOf = (sdp) => ((sdp || "").match(/a=fingerprint:\S+ (\S+)/) || [])[1] || "";
+function relayLater(pc, offerSdp, answerSdp) {
+  setTimeout(async () => {
+    if (net.pc !== pc || net.connected) return;
+    await RELAY_READY; if (!RELAY_URL || net.pc !== pc || net.connected) return;
+    const b = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("pa|" + fpOf(offerSdp) + "|" + fpOf(answerSdp))));
+    const key = Array.from(b.slice(0, 16), (x) => x.toString(16).padStart(2, "0")).join("");
+    let ws; try { ws = new WebSocket(RELAY_URL.replace(/^http/, "ws") + "/r/" + key); } catch { return; }
+    net.ws = ws;
+    ws.onmessage = (e) => {
+      const d = String(e.data);
+      if (d === "_up") {
+        if (net.connected || net.pc !== pc) return;
+        net.viaRelay = true;
+        for (const ch of [net.ctl, net.st]) if (ch) { ch.onopen = ch.onclose = ch.onmessage = null; }
+        pc.onconnectionstatechange = null; try { pc.close(); } catch { /* ignore */ }
+        const fake = (l) => ({ readyState: "open", send: (t) => { if (ws.readyState === 1) ws.send(l + t); }, close() {} });
+        net.ctl = fake("c"); net.st = fake("s");
+        onConnected(); return;
+      }
+      if (!net.viaRelay) return;
+      if (d === "_down") { lostConnection(); return; }
+      let m; try { m = JSON.parse(d.slice(1)); } catch { return; }
+      if (d[0] === "c") onCtl(m); else onState(m);
+    };
+    ws.onclose = () => { if (net.viaRelay && net.ws === ws) lostConnection(); };
+  }, 4000);
+}
+
 function newPeer(role) {
   closeNet();
   const pc = new RTCPeerConnection(RTC_CONFIG);
@@ -526,7 +560,8 @@ function newPeer(role) {
 function closeNet() {
   try { net.ctl && net.ctl.close(); } catch { /* ignore */ }
   try { net.pc && net.pc.close(); } catch { /* ignore */ }
-  Object.assign(net, { role: null, pc: null, ctl: null, st: null, connected: false, remoteInput: null });
+  const ws = net.ws; net.ws = null; try { ws && ws.close(); } catch { /* ignore */ }
+  Object.assign(net, { role: null, pc: null, ctl: null, st: null, connected: false, remoteInput: null, viaRelay: false });
 }
 
 async function hostGame() {
@@ -541,7 +576,7 @@ async function hostGame() {
 }
 async function hostConnect() {
   if (!net.pc || net.role !== "host") return netStatus("Press Host a game first.");
-  try { await net.pc.setRemoteDescription(await unpackCode($("hostReply").value)); netStatus("Connecting…"); }
+  try { const pc = net.pc, ans = await unpackCode($("hostReply").value); await pc.setRemoteDescription(ans); netStatus("Connecting…"); relayLater(pc, pc.localDescription.sdp, ans.sdp); }
   catch { netStatus("That reply code didn't work. Check you copied all of it."); }
 }
 async function joinMake() {
@@ -554,6 +589,7 @@ async function joinMake() {
     netStatus("Making your reply code…");
     await gathered(pc);
     $("joinReply").value = await packCode(pc.localDescription);
+    relayLater(pc, pc.remoteDescription.sdp, pc.localDescription.sdp);
     netStatus("Send this reply code back to the host. You'll connect once they paste it.");
   } catch { netStatus("That code didn't work. Check you copied all of it."); closeNet(); }
 }

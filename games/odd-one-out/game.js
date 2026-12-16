@@ -944,7 +944,7 @@ async function joinRoom() {
   NET.joining = true; $('joinBtn').disabled = true;
   let to = 0, heard = false, resend = 0;
   const sig = new Signal('oddoneout-v1-g' + Math.random().toString(36).slice(2, 12));
-  const fail = (msg) => { clearTimeout(to); clearTimeout(resend); netMsg('joinStatus', msg); NET.joining = false; $('joinBtn').disabled = false; sig.close(); if (NET.host && !NET.host.opened) { try { NET.host.pc.close(); } catch { /* */ } NET.host = null; NET.role = 'off'; } };
+  const fail = (msg) => { clearTimeout(to); clearTimeout(resend); netMsg('joinStatus', msg); NET.joining = false; $('joinBtn').disabled = false; sig.close(); if (NET.host && !NET.host.opened) { try { NET.host.close(); } catch { /* */ } NET.host = null; NET.role = 'off'; } };
   netMsg('joinStatus', 'Finding the game...');
   try { await sig.open(); } catch { fail("Couldn't reach the code server. Check your internet and try again."); return; }
   NET.role = 'guest';

@@ -25,6 +25,19 @@ function waitIce(pc) {
   });
 }
 
+// Last resort for networks that block WebRTC completely (no direct route and no TURN relay reachable):
+// if the connection hasn't opened a few seconds after the codes are swapped, both players join the same room
+// on the arcade's WebSocket relay (plain wss on port 443, see relay/), named from the two connection
+// fingerprints, and the game data goes through that instead.
+let RELAY_URL = null;
+const RELAY_READY = fetch('/shared/relay.json', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((j) => { RELAY_URL = j && j.url ? String(j.url).replace(/\/+$/, '') : ''; }).catch(() => { RELAY_URL = ''; });
+const RELAY_WAIT = 4000;
+const fpOf = (sdp) => ((sdp || '').match(/a=fingerprint:\S+ (\S+)/) || [])[1] || '';
+async function relayKey(offer, answer) {
+  const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pa|' + fpOf(offer) + '|' + fpOf(answer))));
+  return Array.from(b.slice(0, 16), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
 class Peer {
   constructor() {
     this.pc = new RTCPeerConnection(ICE);
@@ -32,6 +45,7 @@ class Peer {
     this.onmsg = null; this.onopen = null; this.onclose = null;
     this.pc.addEventListener('connectionstatechange', () => {
       const s = this.pc.connectionState;
+      if (this.ws) return; // the relay owns this connection now
       if (s === 'failed') this.failed = true;
       if (s === 'failed' || s === 'closed' || (s === 'disconnected' && this.opened)) this._closed();
     });
@@ -40,9 +54,9 @@ class Peer {
   _wire(ch) {
     ch.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (e) { return; } this.onmsg && this.onmsg(m); };
     ch.onopen = () => {
-      if (!this.opened && this.rel && this.fast && this.rel.readyState === 'open' && this.fast.readyState === 'open') { this.opened = true; this.onopen && this.onopen(); }
+      if (!this.opened && !this.viaRelay && this.rel && this.fast && this.rel.readyState === 'open' && this.fast.readyState === 'open') { this.opened = true; this.onopen && this.onopen(); }
     };
-    ch.onclose = () => this._closed();
+    ch.onclose = () => { if (!this.viaRelay) this._closed(); };
   }
   // The joining player makes the offer.
   async offerRaw() {
@@ -59,14 +73,39 @@ class Peer {
     await this.pc.setRemoteDescription(desc);
     await this.pc.setLocalDescription(await this.pc.createAnswer());
     await waitIce(this.pc);
-    const d = this.pc.localDescription; return { type: d.type, sdp: d.sdp };
+    const d = this.pc.localDescription; this._relayLater(desc.sdp, d.sdp); return { type: d.type, sdp: d.sdp };
   }
-  async acceptAnswerRaw(desc) { await this.pc.setRemoteDescription(desc); }
+  async acceptAnswerRaw(desc) { await this.pc.setRemoteDescription(desc); this._relayLater(this.pc.localDescription.sdp, desc.sdp); }
+  // switch this connection onto the WebSocket relay if WebRTC hasn't opened in time
+  _relayLater(offerSdp, answerSdp) {
+    setTimeout(async () => {
+      if (this.opened || this.closed) return;
+      await RELAY_READY; if (!RELAY_URL) return;
+      const key = await relayKey(offerSdp, answerSdp);
+      if (this.opened || this.closed) return;
+      let ws; try { ws = this.ws = new WebSocket(RELAY_URL.replace(/^http/, 'ws') + '/r/' + key); } catch (e) { return; }
+      ws.onmessage = (e) => {
+        const d = String(e.data);
+        if (d === '_up') {
+          if (this.opened) return;
+          const ch = (l) => ({ readyState: 'open', send: (s) => { if (ws.readyState === 1) ws.send(l + s); } });
+          this.viaRelay = true; this.rel = ch('r'); this.fast = ch('f'); this.opened = true;
+          try { this.pc.close(); } catch (e2) { /* already closed */ }
+          this.onopen && this.onopen(); return;
+        }
+        if (d === '_down') { if (this.viaRelay) this._closed(); return; }
+        if (!this.viaRelay) return;
+        let m; try { m = JSON.parse(d.slice(1)); } catch (e2) { return; }
+        this.onmsg && this.onmsg(m);
+      };
+      ws.onclose = () => { if (this.viaRelay) this._closed(); };
+    }, RELAY_WAIT);
+  }
   send(o, fast) {
     const ch = fast ? this.fast : this.rel;
     if (ch && ch.readyState === 'open') { try { ch.send(JSON.stringify(o)); } catch (e) { /* channel busy */ } }
   }
-  close() { this.closed = true; try { this.pc.close(); } catch (e) { /* already closed */ } }
+  close() { this.closed = true; try { this.pc.close(); } catch (e) { /* already closed */ } try { this.ws && this.ws.close(); } catch (e) { /* gone */ } }
 }
 
 // ---- one-code rooms ----
