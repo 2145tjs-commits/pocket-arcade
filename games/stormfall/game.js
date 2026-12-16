@@ -3,7 +3,7 @@ import {landscape,scenic} from '../../shared/terrain.js';
 // Stormfall: an original 3D battle royale with online play.
 // Every model, name, texture and sound here is generated in code.
 import * as THREE from './vendor/three.module.js';
-import { Peer, NET_MAX } from './net.js';
+import { Peer, NET_MAX, Signal, makeCode, cleanCode, roomId } from './net.js';
 import { mergeGeometries } from './vendor/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from '../lost-levels/vendor/loaders/GLTFLoader.js';
 import { buildHazmat, poseHazmat, setSuitClips, handPos } from '../lost-levels/hazmat.js';
@@ -2760,6 +2760,65 @@ function refreshLobby() {
   if (NET.role === 'host') for (const p of NET.peers) p.peer.send({ t: 'lobby', names });
 }
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+// one-code rooms: the host keeps a short code open on the PeerJS broker; friends send it their connection offer
+function hostAddPeer(peer, entry) {
+  peer.onopen = () => { NET.peers.push(entry); netStatus(`A friend connected! (${NET.peers.length}/${NET_MAX})`); peer.send({ t: 'welcome', id: entry.id }); refreshLobby(); };
+  peer.onmsg = (m) => hostOnMsg(entry, m);
+  peer.onclose = () => {
+    if (!NET.peers.includes(entry)) return;
+    NET.peers = NET.peers.filter((p) => p !== entry); netStatus(`${entry.name} disconnected.`); refreshLobby();
+    if (phase === 'play' && entry.char && entry.char.alive) eliminate(entry.char, null, 'left');
+  };
+}
+async function hostOpenRoom() {
+  NET.role = 'host'; refreshLobby();
+  if (NET.sig) return;
+  $('roomCode').textContent = '·····'; netStatus('Getting a code…');
+  for (let tries = 0; tries < 4; tries++) {
+    const code = makeCode(), sig = new Signal(roomId(code));
+    try { await sig.open(); } catch (e) { sig.close(); if (e.message === 'taken') continue; break; }
+    NET.sig = sig; NET.answered = new Set(); $('roomCode').textContent = code;
+    netStatus('Waiting for friends…');
+    sig.onmsg = async (m) => {
+      if (m.type !== 'OFFER' || !m.payload || !m.payload.sf || NET.answered.has(m.src)) return;
+      if (NET.peers.length >= NET_MAX || phase === 'play') { sig.to(m.src, 'ANSWER', { sf: 1, full: 1 }); return; }
+      NET.answered.add(m.src);
+      const peer = new Peer(), entry = { peer, id: NET.nextId++, name: 'Friend', look: OUTFITS[0], evq: [], inGame: false, char: null };
+      hostAddPeer(peer, entry);
+      try { sig.to(m.src, 'ANSWER', { sf: 1, sdp: await peer.answerRaw(m.payload.sdp) }); } catch (e) { /* ignore a broken offer */ }
+    };
+    sig.onclose = () => { if (NET.sig === sig) { NET.sig = null; $('roomCode').textContent = '·····'; netStatus('Lost the code server. Press Host a game again for a new code.'); } };
+    return;
+  }
+  netStatus("Couldn't reach the code server. Use long codes below instead.");
+}
+async function joinByCode() {
+  const code = cleanCode($('joinCode').value); $('joinCode').value = code;
+  const say = (t) => { $('joinStatus').textContent = t; };
+  if (code.length !== 5) { say('Codes are 5 letters and numbers.'); return; }
+  if (NET.joining) return; NET.joining = true; $('joinGo').disabled = true;
+  NET.role = 'guest';
+  const peer = new Peer(); NET.host = peer;
+  const sig = new Signal('stormfall-v1-g' + Math.random().toString(36).slice(2, 12));
+  let heard = false, to = 0, resend = 0;
+  const fail = (t) => { clearTimeout(to); clearTimeout(resend); say(t); NET.joining = false; $('joinGo').disabled = false; try { sig.close(); } catch (e) { /* closed */ } if (!peer.opened) { peer.close(); NET.host = null; } };
+  say('Finding the game…');
+  try { await sig.open(); } catch (e) { fail("Couldn't reach the code server. Use long codes below instead."); return; }
+  peer.onopen = () => { clearTimeout(to); clearTimeout(resend); sig.close(); NET.joining = false; say('Connected! Waiting for the host to start the match…'); peer.send({ t: 'hello', name: save.name || 'Player', outfit: save.outfit }); };
+  peer.onmsg = guestOnMsg;
+  peer.onclose = () => { if (peer.opened && NET.role === 'guest') { alert('The connection to the host was lost.'); location.reload(); } else if (NET.joining) fail("Found the game but couldn't connect. Your networks may block direct connections: try again, or use long codes."); };
+  sig.onmsg = async (m) => {
+    if (m.type === 'EXPIRE') fail('No game with that code. Check it with your friend: they need to stay on Host a game.');
+    else if (m.type === 'ANSWER' && m.payload && m.payload.sf) {
+      if (m.payload.full) fail('That game is full or has already started.');
+      else if (!heard) { heard = true; say('Found it! Connecting…'); try { await peer.acceptAnswerRaw(m.payload.sdp); } catch (e) { fail('Could not connect. Try again.'); } }
+    }
+  };
+  let offer; try { offer = await peer.offerRaw(); } catch (e) { fail('Could not connect. Check your internet.'); return; }
+  sig.to(roomId(code), 'OFFER', { sf: 1, sdp: offer }); say('Knocking…');
+  resend = setTimeout(() => { if (!heard && NET.joining) sig.to(roomId(code), 'OFFER', { sf: 1, sdp: offer }); }, 6000);
+  to = setTimeout(() => { if (!peer.opened) fail(heard ? "Found the game but couldn't connect. Your networks may block direct connections: try again, or use long codes." : "The host didn't answer. Check the code, and that they're still on Host a game."); }, 25000);
+}
 async function hostAccept() {
   const code = $('hostIn').value.trim(); if (!code) return;
   if (NET.peers.length >= NET_MAX) { netStatus('The lobby is full.'); return; }
@@ -2769,12 +2828,7 @@ async function hostAccept() {
   try { $('hostOut').value = await peer.acceptOffer(code); netStatus('Send the reply code to your friend. Waiting for them to connect…'); }
   catch (e) { netStatus('That code did not work: ' + e.message); return; }
   $('hostIn').value = '';
-  peer.onopen = () => { NET.peers.push(entry); netStatus(`A friend connected! (${NET.peers.length}/${NET_MAX})`); peer.send({ t: 'welcome', id: entry.id }); refreshLobby(); };
-  peer.onmsg = (m) => hostOnMsg(entry, m);
-  peer.onclose = () => {
-    NET.peers = NET.peers.filter((p) => p !== entry); netStatus(`${entry.name} disconnected.`); refreshLobby();
-    if (phase === 'play' && entry.char && entry.char.alive) eliminate(entry.char, null, 'left');
-  };
+  hostAddPeer(peer, entry);
 }
 function hostOnMsg(e, m) {
   if (m.t === 'hello') { e.name = String(m.name || 'Friend').slice(0, 14); e.look = OUTFITS[clamp(m.outfit | 0, 0, OUTFITS.length - 1)]; refreshLobby(); return; }
@@ -3056,7 +3110,7 @@ function setupMenu() {
   $('stats').innerHTML = `<div><b>${save.wins}</b>wins</div><div><b>${save.games}</b>matches</div><div><b>${save.kills}</b>eliminations</div><div><b>${save.best ? '#' + save.best : '-'}</b>best place</div>`;
   $('play').onclick = () => { ac(); startSolo(); };
   $('online').onclick = () => $('onlinePanel').classList.toggle('hidden');
-  $('tabHost').onclick = () => { $('hostBox').classList.remove('hidden'); $('joinBox').classList.add('hidden'); NET.role = 'host'; refreshLobby(); };
+  $('tabHost').onclick = () => { $('hostBox').classList.remove('hidden'); $('joinBox').classList.add('hidden'); hostOpenRoom(); };
   $('tabJoin').onclick = () => { $('joinBox').classList.remove('hidden'); $('hostBox').classList.add('hidden'); };
   $('hostAccept').onclick = hostAccept;
   $('hostCopy').onclick = () => copyText($('hostOut'));
@@ -3064,6 +3118,7 @@ function setupMenu() {
   $('joinMake').onclick = joinMake;
   $('joinCopy').onclick = () => copyText($('joinOut'));
   $('joinConnect').onclick = joinConnect;
+  $('joinGo').onclick = joinByCode; $('joinCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinByCode(); });
   $('again').onclick = () => {
     if (NET.role === 'host') { if (matchOver) hostStart(); }
     else startSolo();

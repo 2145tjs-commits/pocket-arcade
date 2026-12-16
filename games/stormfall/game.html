@@ -34,22 +34,29 @@
     <div id="onlinePanel" class="hidden">
       <div class="tabs"><button id="tabHost">Host a game</button><button id="tabJoin">Join a friend</button></div>
       <div id="hostBox" class="hidden">
-        <p class="hint">1. Your friend picks <b>Join a friend</b> and sends you their join code.<br>2. Paste it below and press <b>Accept</b>.<br>3. Send them the reply code. Do this once per friend (up to 7). Bots fill the empty spots.</p>
-        <textarea id="hostIn" placeholder="Paste a friend's join code here (starts with SF1.)"></textarea>
-        <button id="hostAccept">Accept</button>
-        <textarea id="hostOut" readonly placeholder="The reply code for your friend appears here"></textarea>
-        <button id="hostCopy">Copy reply code</button>
+        <p class="hint">Tell your friends this code. They pick <b>Join a friend</b> and type it in (up to 7 friends). Bots fill the empty spots.</p>
+        <div id="roomCode" class="roomcode">·····</div>
         <div id="lobbyList" class="lobby"></div>
         <button id="hostStart" class="big">START MATCH</button>
+        <details class="longcodes"><summary>Code not working? Use long codes instead</summary>
+          <p class="hint">Your friend opens the same section on their side and sends you their join code. Paste it, press <b>Accept</b>, and send back the reply code.</p>
+          <textarea id="hostIn" placeholder="Paste a friend's join code here (starts with SF1.)"></textarea>
+          <button id="hostAccept">Accept</button>
+          <textarea id="hostOut" readonly placeholder="The reply code for your friend appears here"></textarea>
+          <button id="hostCopy">Copy reply code</button>
+        </details>
       </div>
       <div id="joinBox" class="hidden">
-        <p class="hint">1. Press <b>Make my join code</b> and send it to the host.<br>2. Paste the reply code they send back and press <b>Connect</b>.</p>
-        <button id="joinMake">Make my join code</button>
-        <textarea id="joinOut" readonly placeholder="Your join code appears here"></textarea>
-        <button id="joinCopy">Copy join code</button>
-        <textarea id="joinIn" placeholder="Paste the host's reply code here"></textarea>
-        <button id="joinConnect">Connect</button>
+        <p class="hint">Type the 5-letter code your friend sees after picking <b>Host a game</b>.</p>
+        <div class="tabs"><input id="joinCode" maxlength="5" placeholder="ABCDE" autocomplete="off" spellcheck="false" style="text-transform:uppercase;letter-spacing:.25em;font-weight:800;font-size:20px;text-align:center"><button id="joinGo">Join</button></div>
         <div id="joinStatus" class="hint"></div>
+        <details class="longcodes"><summary>Code not working? Use long codes instead</summary>
+          <button id="joinMake">Make my join code</button>
+          <textarea id="joinOut" readonly placeholder="Your join code appears here"></textarea>
+          <button id="joinCopy">Copy join code</button>
+          <textarea id="joinIn" placeholder="Paste the host's reply code here"></textarea>
+          <button id="joinConnect">Connect</button>
+        </details>
       </div>
       <p id="netStatus" class="hint"></p>
     </div>

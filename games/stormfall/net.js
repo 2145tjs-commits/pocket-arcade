@@ -1,10 +1,18 @@
 // Peer-to-peer connections for Stormfall using WebRTC data channels.
-// There is no game server: players swap two short codes (copy and paste) to connect.
+// Players connect with one short game code: the free public PeerJS broker passes the connection setup between them,
+// then all game traffic goes directly player to player. If the broker can't be reached, the long copy-paste codes still work.
 // STUN finds a direct route; the free PeerJS TURN relays carry the game when routers block direct connections
 const ICE = { iceServers: [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] },
+  { urls: ['stun:stun.cloudflare.com:3478', 'stun:global.stun.twilio.com:3478'] },
 ] };
+// a relay (TURN) server, if the site has one set up (see functions/api/ice.js): fetched once, used by every connection
+let ICE_READY = null;
+function loadIce() {
+  if (!ICE_READY) ICE_READY = fetch('/api/ice', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((j) => { if (j && Array.isArray(j.iceServers) && j.iceServers.length) ICE.iceServers = j.iceServers.concat(ICE.iceServers); }).catch(() => {});
+  return ICE_READY;
+}
+loadIce();
 export const NET_MAX = 7; // guests per host
 
 async function pack(desc) {
@@ -39,6 +47,7 @@ export class Peer {
     this.onmsg = null; this.onopen = null; this.onclose = null;
     this.pc.addEventListener('connectionstatechange', () => {
       const s = this.pc.connectionState;
+      if (s === 'failed') this.failed = true;
       if (s === 'failed' || s === 'closed' || (s === 'disconnected' && this.opened)) this._closed();
     });
   }
@@ -50,27 +59,77 @@ export class Peer {
     };
     ch.onclose = () => this._closed();
   }
-  // The joining player makes the first code.
-  async createOffer() {
+  // The joining player makes the offer.
+  async offerRaw() {
     this.rel = this.pc.createDataChannel('rel', { ordered: true });
     this.fast = this.pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 });
     this._wire(this.rel); this._wire(this.fast);
     await this.pc.setLocalDescription(await this.pc.createOffer());
     await waitIce(this.pc);
-    return pack(this.pc.localDescription);
+    const d = this.pc.localDescription; return { type: d.type, sdp: d.sdp };
   }
-  // The host turns a join code into a reply code.
-  async acceptOffer(code) {
+  // The host answers it.
+  async answerRaw(desc) {
     this.pc.ondatachannel = (e) => { if (e.channel.label === 'rel') this.rel = e.channel; else this.fast = e.channel; this._wire(e.channel); };
-    await this.pc.setRemoteDescription(await unpack(code));
+    await this.pc.setRemoteDescription(desc);
     await this.pc.setLocalDescription(await this.pc.createAnswer());
     await waitIce(this.pc);
-    return pack(this.pc.localDescription);
+    const d = this.pc.localDescription; return { type: d.type, sdp: d.sdp };
   }
-  async acceptAnswer(code) { await this.pc.setRemoteDescription(await unpack(code)); }
+  async acceptAnswerRaw(desc) { await this.pc.setRemoteDescription(desc); }
+  // the long copy-paste codes (backup when the broker is unreachable)
+  async createOffer() { return pack(await this.offerRaw()); }
+  async acceptOffer(code) { return pack(await this.answerRaw(await unpack(code))); }
+  async acceptAnswer(code) { await this.acceptAnswerRaw(await unpack(code)); }
   send(o, fast) {
     const ch = fast ? this.fast : this.rel;
     if (ch && ch.readyState === 'open') { try { ch.send(JSON.stringify(o)); } catch { /* channel busy */ } }
   }
   close() { this.closed = true; try { this.pc.close(); } catch { /* already closed */ } }
+}
+
+// ---- one-code rooms ----
+const BROKER = 'wss://0.peerjs.com/peerjs';
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
+export const makeCode = () => Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+export const cleanCode = (c) => (c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+export const roomId = (code) => 'stormfall-v1-' + code;
+let DUMMY = null;
+const dummySdp = () => DUMMY || (DUMMY = (async () => { const pc = new RTCPeerConnection(); pc.createDataChannel('x'); const o = await pc.createOffer(); pc.close(); return o.sdp; })());
+export class Signal {
+  constructor(id) { this.id = id; this.onmsg = null; this.onclose = null; this.ws = null; this.hb = 0; }
+  open() {
+    return new Promise((res, rej) => {
+      const tok = Math.random().toString(36).slice(2, 12);
+      let ws; try { ws = new WebSocket(`${BROKER}?key=peerjs&id=${encodeURIComponent(this.id)}&token=${tok}&version=1.5.5`); } catch (e) { rej(e); return; }
+      this.ws = ws; let done = false;
+      const fin = (err) => { if (done) return; done = true; clearTimeout(t); err ? rej(err) : res(); };
+      const t = setTimeout(() => fin(new Error('timeout')), 9000);
+      ws.onmessage = (e) => {
+        let m; try { m = JSON.parse(e.data); } catch { return; }
+        if (m.type === 'OPEN') fin();
+        else if (m.type === 'ID-TAKEN') fin(new Error('taken'));
+        else if (m.type === 'ERROR') fin(new Error((m.payload && m.payload.msg) || 'broker error'));
+        else if (m.type !== 'HEARTBEAT' && this.onmsg) {
+          const p = m.payload;
+          if (p && p.metadata && typeof p.metadata === 'object') m.payload = Object.assign({}, p.metadata, p.sdp && p.sdp.sdp && p.sdp.sdp.length > 40 && !p.metadata.nosdp ? { sdp: p.sdp } : {});
+          this.onmsg(m);
+        }
+      };
+      ws.onerror = () => fin(new Error('broker unreachable'));
+      ws.onclose = () => { clearInterval(this.hb); fin(new Error('closed')); this.onclose && this.onclose(); };
+      this.hb = setInterval(() => this.send({ type: 'HEARTBEAT' }), 5000);
+    });
+  }
+  send(o) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); }
+  // The PeerJS broker only passes on messages shaped like its own (a real SDP, a connection id, a label...),
+  // so our own fields ride along in "metadata" and are unpacked again on arrival.
+  to(dst, type, payload) {
+    const meta = Object.assign({}, payload); const sdp = meta.sdp; delete meta.sdp;
+    const cid = this.cid || (this.cid = 'dc_' + Math.random().toString(36).slice(2, 13));
+    const send = (s) => this.send({ type, dst, payload: { sdp: s, type: 'data', connectionId: cid, label: cid, reliable: true, serialization: 'json', metadata: meta } });
+    if (sdp && sdp.sdp) send(sdp);
+    else { meta.nosdp = 1; dummySdp().then((d) => send({ type: type === 'ANSWER' ? 'answer' : 'offer', sdp: d })); }
+  }
+  close() { clearInterval(this.hb); this.onclose = null; try { this.ws && this.ws.close(); } catch { /* gone */ } }
 }

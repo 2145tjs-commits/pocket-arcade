@@ -25,6 +25,12 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.34 - online play fixed
+- The free PeerJS code server started ignoring messages that are not shaped exactly like its own, so friends' join requests never reached the host in every game that uses 5-letter codes. Join requests now use its format, so codes work again in Lumenfall, Backrooms, Nitro Pitch and Odd One Out.
+- Stormfall now has 5-letter codes too (the long copy-paste codes are still there as a backup).
+- The PeerJS relay servers no longer exist, so they were removed; more STUN servers were added.
+- Optional relay: networks that block direct connections (schools, offices, some hotspots) need a TURN relay. Add your own in Cloudflare (see functions/api/ice.js) and every game uses it automatically.
+
 v12.33 - Stormfall 2.8: movement and animation
 - Crouch with X: knees bend, you move slower and present a smaller target.
 - Sprint jumps go a little higher and carry your run-up through the air with the legs tucked.

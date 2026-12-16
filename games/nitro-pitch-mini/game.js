@@ -481,7 +481,8 @@ function endMatch() {
 }
 
 // ---------- online play (peer to peer, codes swapped by hand) ----------
-const RTC_CONFIG = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }] };
+const RTC_CONFIG = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }, { urls: ["stun:stun.cloudflare.com:3478"] }] };
+fetch("/api/ice", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((j) => { if (j && Array.isArray(j.iceServers) && j.iceServers.length) RTC_CONFIG.iceServers = j.iceServers.concat(RTC_CONFIG.iceServers); }).catch(() => {});
 const net = { remoteLook: null, role: null, pc: null, ctl: null, st: null, connected: false, remoteInput: null, lastPs: 0, sendT: 0, lastSeen: 0 };
 
 async function packCode(desc) {

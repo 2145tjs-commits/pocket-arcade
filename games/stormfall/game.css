@@ -46,3 +46,7 @@ button.big.alt { background: linear-gradient(180deg, #5ec8ff, #2a7bd6); color: #
 .val { width: 54px; text-align: right; font-weight: 800; font-size: 13px; color: #fff; }
 .chk { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #ddd; }
 .chk input { width: auto; }
+
+.roomcode { font: 800 40px/1.1 ui-monospace, Consolas, monospace; letter-spacing: .3em; text-align: center; padding: 10px; margin: 6px 0; background: #0a0d1f; border: 1px solid #4b3f8a; border-radius: 10px; color: #ffd84a; user-select: all; }
+.longcodes { margin-top: 10px; font-size: 13px; opacity: .9; }
+.longcodes summary { cursor: pointer; color: #b9b0ff; }

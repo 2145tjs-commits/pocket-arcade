@@ -3,9 +3,16 @@
 // Friends connect with one 5-letter code: the free public PeerJS broker passes the connection setup between them,
 // then all game traffic goes directly player to player (or through the free PeerJS TURN relay when routers block that).
 const ICE = { iceServers: [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] },
+  { urls: ['stun:stun.cloudflare.com:3478', 'stun:global.stun.twilio.com:3478'] },
 ] };
+// a relay (TURN) server, if the site has one set up (see functions/api/ice.js): fetched once, used by every connection
+let ICE_READY = null;
+function loadIce() {
+  if (!ICE_READY) ICE_READY = fetch('/api/ice', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((j) => { if (j && Array.isArray(j.iceServers) && j.iceServers.length) ICE.iceServers = j.iceServers.concat(ICE.iceServers); }).catch(() => {});
+  return ICE_READY;
+}
+loadIce();
 const NET_MAX = 7; // guests per host
 
 function waitIce(pc) {
@@ -66,12 +73,14 @@ const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
 const makeCode = () => Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
 const cleanCode = (c) => (c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 const roomId = (code) => 'lumenfall-v1-' + code;
+let DUMMY = null;
+const dummySdp = () => DUMMY || (DUMMY = (async () => { const pc = new RTCPeerConnection(); pc.createDataChannel('x'); const o = await pc.createOffer(); pc.close(); return o.sdp; })());
 class Signal {
   constructor(id) { this.id = id; this.onmsg = null; this.onclose = null; this.ws = null; this.hb = 0; }
   open() {
     return new Promise((res, rej) => {
       const tok = Math.random().toString(36).slice(2, 12);
-      let ws; try { ws = new WebSocket(`${BROKER}?key=peerjs&id=${encodeURIComponent(this.id)}&token=${tok}&version=1.5.4`); } catch (e) { rej(e); return; }
+      let ws; try { ws = new WebSocket(`${BROKER}?key=peerjs&id=${encodeURIComponent(this.id)}&token=${tok}&version=1.5.5`); } catch (e) { rej(e); return; }
       this.ws = ws; let done = false;
       const fin = (err) => { if (done) return; done = true; clearTimeout(t); err ? rej(err) : res(); };
       const t = setTimeout(() => fin(new Error('timeout')), 9000);
@@ -80,7 +89,11 @@ class Signal {
         if (m.type === 'OPEN') fin();
         else if (m.type === 'ID-TAKEN') fin(new Error('taken'));
         else if (m.type === 'ERROR') fin(new Error((m.payload && m.payload.msg) || 'broker error'));
-        else if (m.type !== 'HEARTBEAT' && this.onmsg) this.onmsg(m);
+        else if (m.type !== 'HEARTBEAT' && this.onmsg) {
+          const p = m.payload;
+          if (p && p.metadata && typeof p.metadata === 'object') m.payload = Object.assign({}, p.metadata, p.sdp && p.sdp.sdp && p.sdp.sdp.length > 40 && !p.metadata.nosdp ? { sdp: p.sdp } : {});
+          this.onmsg(m);
+        }
       };
       ws.onerror = () => fin(new Error('broker unreachable'));
       ws.onclose = () => { clearInterval(this.hb); fin(new Error('closed')); this.onclose && this.onclose(); };
@@ -88,6 +101,14 @@ class Signal {
     });
   }
   send(o) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); }
-  to(dst, type, payload) { this.send({ type, dst, payload }); }
+  // The PeerJS broker only passes on messages shaped like its own (a real SDP, a connection id, a label...),
+  // so our own fields ride along in "metadata" and are unpacked again on arrival.
+  to(dst, type, payload) {
+    const meta = Object.assign({}, payload); const sdp = meta.sdp; delete meta.sdp;
+    const cid = this.cid || (this.cid = 'dc_' + Math.random().toString(36).slice(2, 13));
+    const send = (s) => this.send({ type, dst, payload: { sdp: s, type: 'data', connectionId: cid, label: cid, reliable: true, serialization: 'json', metadata: meta } });
+    if (sdp && sdp.sdp) send(sdp);
+    else { meta.nosdp = 1; dummySdp().then((d) => send({ type: type === 'ANSWER' ? 'answer' : 'offer', sdp: d })); }
+  }
   close() { clearInterval(this.hb); this.onclose = null; try { this.ws && this.ws.close(); } catch (e) { /* gone */ } }
 }
