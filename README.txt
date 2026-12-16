@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.35 - Chat fixed: it no longer needs a peer-to-peer connection to the first person online. Messages now travel over plain HTTPS/WebSocket through a public ntfy.sh topic (works on school and home networks alike), the last 12 hours show as history, and if a network blocks ntfy.sh the arcade's own /api/chat relay takes over.
+
 v12.34 - online play fixed
 - The free PeerJS code server started ignoring messages that are not shaped exactly like its own, so friends' join requests never reached the host in every game that uses 5-letter codes. Join requests now use its format, so codes work again in Lumenfall, Backrooms, Nitro Pitch and Odd One Out.
 - Stormfall now has 5-letter codes too (the long copy-paste codes are still there as a backup).

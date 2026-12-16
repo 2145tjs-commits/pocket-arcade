@@ -1,19 +1,10 @@
 // Pocket Arcade chat: a small live chat box in the corner of the home page.
-// There's no chat server of our own. Everyone online meets in one PeerJS room:
-// the first person to arrive quietly hosts it and relays messages to everyone else,
-// and if the host leaves, someone else takes over. Messages are kept only while someone is online.
+// Messages go through a public ntfy.sh topic over ordinary HTTPS/WebSocket (port 443), so it works on
+// networks that block peer-to-peer connections. ntfy keeps the last 12 hours, which becomes the history.
+// If a network blocks ntfy.sh itself, sending and polling fall back to the arcade's own /api/chat relay.
 (function chat() {
   if (!document.body.classList.contains('big')) return; // full arcade page only, not the extension popup
-  const ROOM = 'pocket-arcade-2145tgs-chat-room-v1';
-  const MAX_LEN = 200, KEEP = 60, GAP = 800; // characters per message, messages kept, ms between messages
-  const PEER_OPTS = {
-    debug: 0,
-    config: { iceServers: [
-      { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-      { urls: ['stun:stun.cloudflare.com:3478', 'stun:global.stun.twilio.com:3478'] },
-    ] },
-    ...(window.__chatServer || {}), // tests point this at a local PeerJS server
-  };
+  const MAX_LEN = 200, KEEP = 60, GAP = 1500; // characters per message, messages kept, ms between messages
   const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage off */ } } };
 
   // ---- tidy up what people type: length, links, a few bad words ----
@@ -36,7 +27,7 @@
       <ol class="chatLog" aria-live="polite"></ol>
       <form class="chatName" autocomplete="off"><input maxlength="16" placeholder="Pick a name" aria-label="Your name"><button>Join</button></form>
       <form class="chatSend" autocomplete="off" hidden><input maxlength="${MAX_LEN}" placeholder="Say something…" aria-label="Message"><button>Send</button></form>
-      <p class="chatNote">Be nice. No links. Messages vanish when everyone leaves.</p>
+      <p class="chatNote">Be nice. No links. Chat is public and clears after 12 hours.</p>
     </div>`;
   document.body.appendChild(box);
   const $ = (s) => box.querySelector(s);
@@ -57,7 +48,7 @@
 
   const hue = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
   const fmt = (ts) => { const d = new Date(ts); return `${((d.getHours() + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, '0')}`; };
-  let history = []; // what this browser has seen; becomes the room's history if it ends up hosting
+  let history = []; // what this browser has seen (the last 12 hours from ntfy, then live)
   const draw = (m) => {
     const li = document.createElement('li');
     if (m.k === 'sys') { li.className = 'sys'; li.textContent = m.x; }
@@ -74,86 +65,85 @@
   };
   const addMsg = (m) => { if (history.some((h) => h.id === m.id)) return; history.push(m); if (history.length > KEEP) history.shift(); draw(m); };
   const setHistory = (list) => { const seen = new Set(history.map((h) => h.id)); for (const m of list) if (!seen.has(m.id)) { history.push(m); draw(m); } history.sort((a, b) => a.ts - b.ts); history = history.slice(-KEEP); };
-  const setCount = (n) => { countEl.textContent = n ? `${n} online` : ''; statusEl.textContent = n ? `${n} online` : statusEl.textContent; box.classList.toggle('live', n > 0); };
+  const setCount = (n) => { countEl.textContent = n ? `${n} here` : ''; statusEl.textContent = n ? `${n} here` : statusEl.textContent; box.classList.toggle('live', n > 0); };
   const status = (s) => { statusEl.textContent = s; };
 
-  // ---- the room ----
-  let peer = null, hosting = false, hostConn = null, retryT = 0, lastSent = 0;
-  const guests = new Map(); // host only: peer id -> { c, name, last }
+  // ---- the room: a public ntfy.sh topic (plain HTTPS + WebSocket on port 443, keeps 12 h of messages) ----
+  const TOPIC = 'pocket-arcade-tgs-chat-v2', NTFY = 'https://ntfy.sh/' + TOPIC;
+  const ACTIVE = 15 * 60 * 1000; // someone counts as "here" for 15 minutes after they last spoke or joined
+  let ws = null, pollT = 0, retryT = 0, lastSent = 0, lastId = '', wsFails = 0, live = false, stopped = false;
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  const broadcast = (d) => { for (const g of guests.values()) if (g.c.open) g.c.send(d); };
-  const roomCount = () => 1 + [...guests.values()].filter((g) => g.c.open).length;
-  const present = (n) => { for (let i = history.length - 1; i >= 0; i--) { const m = history[i]; if (m.k === 'sys' && m.who === n) return m.ev === 'in'; } return false; };
-  const hostPost = (from, text, kind, ev, who) => { // host: validate, store, send to everyone
-    const m = kind === 'sys' ? { id: newId(), k: 'sys', x: clean(text, 80), ts: Date.now(), ev, who } : { id: newId(), n: cleanName(from), x: clean(text, MAX_LEN), ts: Date.now() };
-    if (!m.x) return;
-    addMsg(m); broadcast({ t: 'msg', m });
+  const seenAt = new Map(); // name -> last time they spoke or joined
+  const recount = () => { const now = Date.now(); let n = 0; for (const [k, t] of seenAt) { if (now - t < ACTIVE) n++; else seenAt.delete(k); } setCount(live ? n : 0); box.classList.toggle('live', live); if (live && !n) status('online'); };
+  setInterval(recount, 30000);
+  const take = (ev) => { // one ntfy event -> a chat line
+    if (!ev || ev.event !== 'message' || typeof ev.message !== 'string') return;
+    if (ev.id) lastId = ev.id;
+    let d; try { d = JSON.parse(ev.message); } catch { return; }
+    if (!d || d.v !== 2 || typeof d.id !== 'string') return;
+    const ts = Math.min(Date.now(), (ev.time || 0) * 1000 || Date.now()), n = cleanName(d.n);
+    seenAt.set(n, Math.max(seenAt.get(n) || 0, ts));
+    if (d.k === 'join') addMsg({ id: d.id.slice(0, 24), k: 'sys', x: `${n} joined`, ts, ev: 'in', who: n });
+    else { const x = clean(d.x, MAX_LEN); if (x) addMsg({ id: d.id.slice(0, 24), n, x, ts, mine: n === name && Date.now() - ts < 5000 }); }
+    history.sort((a, b) => a.ts - b.ts);
+    recount();
+  };
+  const post = async (body) => { // straight to ntfy; if this network blocks that, through the arcade's own relay
+    const s = JSON.stringify(body);
+    try { const r = await fetch(NTFY, { method: 'POST', body: s }); if (r.ok) return true; } catch { /* blocked here */ }
+    try { const r = await fetch('/api/chat', { method: 'POST', body: s, headers: { 'content-type': 'application/json' } }); return r.ok; } catch { return false; }
   };
   const say = (what, text) => {
-    if (what === 'join' && !name) return;
-    if (hosting) { if (what === 'msg') hostPost(name, text); else if (what === 'join' && !present(name)) hostPost('', `${name} joined`, 'sys', 'in', name); }
-    else if (hostConn && hostConn.open) hostConn.send(what === 'msg' ? { t: 'msg', x: text, n: name } : { t: 'hi', n: name });
+    if (!name) return;
+    if (what === 'join') { // one "joined" line per visit (not on every page load)
+      const k = 'pa-chat-joined', last = +store.get(k, '0');
+      if (Date.now() - last < ACTIVE) return;
+      store.set(k, String(Date.now()));
+    }
+    post(what === 'msg' ? { v: 2, id: newId(), n: name, x: text } : { v: 2, id: newId(), n: name, k: 'join' }).then((ok) => { if (!ok) status('couldn’t send — try again'); });
   };
   sendForm.onsubmit = (e) => {
     e.preventDefault();
     const inp = sendForm.querySelector('input'), text = clean(inp.value, MAX_LEN);
     if (!text) return;
     if (Date.now() - lastSent < GAP) { box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake'); return; }
-    if (!hosting && !(hostConn && hostConn.open)) { status('not connected yet…'); return; }
     lastSent = Date.now(); inp.value = ''; say('msg', text);
   };
 
-  const reconnect = (ms) => { clearTimeout(retryT); retryT = setTimeout(start, ms); };
-  const teardown = () => { hosting = false; hostConn = null; guests.clear(); if (peer) { try { peer.destroy(); } catch { /* already gone */ } } peer = null; };
-
-  function start() { // try to become the host; if the room already has one, join it instead
-    teardown(); status('connecting…');
-    if (!window.Peer) { status('chat unavailable'); return; }
-    const p = peer = new window.Peer(ROOM, PEER_OPTS);
-    p.on('open', () => { hosting = true; status('online'); setCount(1); if (name && !present(name)) hostPost('', `${name} joined`, 'sys', 'in', name); });
-    p.on('connection', (c) => {
-      c.on('open', () => { guests.set(c.peer, { c, name: '', last: 0 }); c.send({ t: 'hist', m: history }); broadcast({ t: 'count', n: roomCount() }); setCount(roomCount()); });
-      c.on('data', (d) => {
-        const g = guests.get(c.peer); if (!g || !d || typeof d !== 'object') return;
-        if (d.t === 'hi') { g.name = cleanName(d.n); if (!present(g.name)) hostPost('', `${g.name} joined`, 'sys', 'in', g.name); }
-        else if (d.t === 'msg') { const now = Date.now(); if (now - g.last < GAP - 100) return; g.last = now; g.name = cleanName(d.n || g.name); hostPost(g.name, d.x); }
-      });
-      const gone = () => { const g = guests.get(c.peer); if (!g) return; guests.delete(c.peer); if (g.name && ![...guests.values()].some((o) => o.name === g.name)) hostPost('', `${g.name} left`, 'sys', 'out', g.name); broadcast({ t: 'count', n: roomCount() }); setCount(roomCount()); };
-      c.on('close', gone); c.on('error', gone);
-    });
-    p.on('error', (e) => {
-      if (p !== peer) return;
-      if (e.type === 'unavailable-id') join();
-      else if (e.type === 'peer-unavailable') reconnect(300 + Math.random() * 1200); // the host vanished: race to take over
-      else { status('offline, retrying…'); setCount(0); reconnect(4000 + Math.random() * 3000); }
-    });
-    p.on('disconnected', () => { if (p === peer && hosting) { try { p.reconnect(); } catch { reconnect(3000); } } });
+  const goLive = () => { if (!live) { live = true; status('online'); recount(); say('join'); } };
+  async function poll() { // fallback when WebSockets are blocked: ask for new messages every few seconds
+    if (stopped) return;
+    const q = '/json?poll=1&since=' + (lastId || '12h');
+    let txt = null;
+    try { const r = await fetch(NTFY + q, { cache: 'no-store' }); if (r.ok) txt = await r.text(); } catch { /* try the relay */ }
+    if (txt === null) try { const r = await fetch('/api/chat?since=' + encodeURIComponent(lastId || '12h'), { cache: 'no-store' }); if (r.ok) txt = await r.text(); } catch { /* offline */ }
+    if (txt === null) { live = false; status('offline, retrying…'); setCount(0); }
+    else { goLive(); for (const line of txt.split('\n')) if (line.trim()) { try { take(JSON.parse(line)); } catch { /* bad line */ } } }
+    clearTimeout(pollT); pollT = setTimeout(poll, document.hidden ? 15000 : 4000);
   }
-  function join() {
-    teardown(); status('joining…');
-    const p = peer = new window.Peer(PEER_OPTS);
-    p.on('open', () => {
-      const c = hostConn = p.connect(ROOM, { reliable: true });
-      const fail = setTimeout(() => { if (!c.open) reconnect(500 + Math.random() * 1500); }, 9000);
-      c.on('open', () => { clearTimeout(fail); status('online'); if (name) c.send({ t: 'hi', n: name }); });
-      c.on('data', (d) => {
-        if (!d || typeof d !== 'object') return;
-        if (d.t === 'hist' && Array.isArray(d.m)) setHistory(d.m);
-        else if (d.t === 'msg' && d.m) addMsg(d.m);
-        else if (d.t === 'count') setCount(d.n | 0);
-      });
-      const lost = () => { if (p !== peer) return; status('reconnecting…'); setCount(0); reconnect(300 + Math.random() * 1500); };
-      c.on('close', lost); c.on('error', lost);
-    });
-    p.on('error', (e) => { if (p !== peer) return; if (e.type === 'peer-unavailable') reconnect(300 + Math.random() * 1200); else { status('offline, retrying…'); reconnect(4000 + Math.random() * 3000); } });
+  function connect() {
+    if (stopped) return;
+    if (wsFails >= 2 || !window.WebSocket) { poll(); return; }
+    status('connecting…');
+    let opened = false;
+    try { ws = new WebSocket(NTFY.replace('https:', 'wss:') + '/ws?since=' + (lastId || '12h')); } catch { wsFails++; connect(); return; }
+    const sock = ws;
+    const guard = setTimeout(() => { if (!opened) sock.close(); }, 8000);
+    sock.onmessage = (e) => { let ev; try { ev = JSON.parse(e.data); } catch { return; } if (ev.event === 'open') { opened = true; wsFails = 0; clearTimeout(guard); goLive(); } else take(ev); };
+    sock.onclose = () => {
+      clearTimeout(guard); if (sock !== ws || stopped) return;
+      if (!opened) wsFails++;
+      live = false; setCount(0); status('reconnecting…');
+      clearTimeout(retryT); retryT = setTimeout(connect, opened ? 1000 + Math.random() * 2000 : 500);
+    };
   }
 
   // wait until the arcade is unlocked, then connect
   showForms(); setOpen(isOpen);
-  const go = () => { if (go.done) return; go.done = true; start(); };
+  const go = () => { if (go.done) return; go.done = true; connect(); };
   const html = document.documentElement;
   if (html.classList.contains('open')) go();
   else new MutationObserver((_, o) => { if (html.classList.contains('open')) { o.disconnect(); go(); } }).observe(html, { attributes: true, attributeFilter: ['class'] });
-  addEventListener('pagehide', teardown);
-  window.__chat = { get hosting() { return hosting; }, get history() { return history; }, get open() { return !!(hostConn && hostConn.open) || hosting; } };
+  addEventListener('pagehide', () => { stopped = true; clearTimeout(pollT); clearTimeout(retryT); if (ws) try { ws.close(); } catch { /* gone */ } });
+  window.__chat = { get history() { return history; }, get open() { return live; }, get mode() { return wsFails >= 2 ? 'poll' : 'ws'; } };
 })();
