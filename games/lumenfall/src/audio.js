@@ -86,6 +86,21 @@ const AUDIO = {
       case 'bucket': this.burst(0.25, 900, 'bandpass', 0.18 * g, 0.8); this.tone(400, 250, 0.15, 'sine', 0.06 * g); break;
       case 'lavaPop': this.burst(0.12, 300, 'lowpass', 0.2 * g); this.tone(160, 90, 0.1, 'sine', 0.08 * g); break;
       case 'chest': this.burst(0.2, 500, 'bandpass', 0.2 * g, 2); this.tone(180, 140, 0.18, 'square', 0.03 * g); break;
+      case 'portal': for (let i = 0; i < 4; i++) this.tone(180 + i * 60, 90 + i * 40, 1.4, 'sawtooth', 0.04 * g, i * 0.05); this.burst(1.5, 600, 'bandpass', 0.1 * g, 3); break;
+      case 'portalTrigger': this.tone(110, 330, 3.5, 'sawtooth', 0.05 * g); this.tone(165, 495, 3.5, 'triangle', 0.04 * g); break;
+      case 'travel': this.tone(600, 80, 1.2, 'sawtooth', 0.08); this.burst(1, 900, 'bandpass', 0.15, 2); break;
+      case 'ghast': this.tone(900 + Math.random() * 300, 500, 1.1, 'sine', 0.08 * g); this.tone(1400, 700, 0.9, 'triangle', 0.04 * g, 0.1); break;
+      case 'ghastShoot': this.tone(1200, 400, 0.5, 'sawtooth', 0.1 * g); this.burst(0.3, 2000, 'bandpass', 0.15 * g, 1); break;
+      case 'ghastHurt': this.tone(1600, 600, 0.6, 'sawtooth', 0.12 * g); break;
+      case 'blaze': this.burst(1.2, 700, 'bandpass', 0.15 * g, 0.6); this.tone(110, 90, 1, 'sawtooth', 0.04 * g); break;
+      case 'blazeHurt': this.burst(0.3, 1200, 'bandpass', 0.2 * g, 1); this.tone(300, 150, 0.25, 'square', 0.05 * g); break;
+      case 'piglin': { const b = 140 + Math.random() * 40; this.tone(b, b * 0.7, 0.4, 'sawtooth', 0.09 * g); this.tone(b * 2, b, 0.2, 'square', 0.04 * g, 0.15); break; }
+      case 'piglinHurt': this.tone(260, 140, 0.3, 'sawtooth', 0.12 * g); break;
+      case 'slime': this.burst(0.15, 400, 'lowpass', 0.25 * g, 1); this.tone(140, 70, 0.15, 'sine', 0.1 * g); break;
+      case 'golemHurt': for (let i = 0; i < 3; i++) this.burst(0.1, 1800 + i * 400, 'bandpass', 0.2 * g, 6, i * 0.04); this.tone(120, 80, 0.3, 'square', 0.06 * g); break;
+      case 'golemHit': this.burst(0.2, 300, 'lowpass', 0.5 * g); this.tone(90, 50, 0.3, 'sine', 0.2 * g); break;
+      case 'fireball': this.burst(0.3, 1500, 'bandpass', 0.18 * g, 0.8); break;
+      case 'fireballBig': this.burst(0.5, 700, 'bandpass', 0.25 * g, 0.6); break;
       case 'bow': this.tone(220, 120, 0.18, 'triangle', 0.12 * g); this.burst(0.15, 1800, 'bandpass', 0.12 * g, 1); break;
       case 'arrowHit': this.burst(0.06, 900, 'bandpass', 0.25 * g, 2); this.tone(300, 180, 0.08, 'square', 0.05 * g); break;
       case 'ignite': this.burst(0.18, 4200, 'highpass', 0.3 * g, 0.8); this.tone(1400, 600, 0.1, 'square', 0.04 * g); break;

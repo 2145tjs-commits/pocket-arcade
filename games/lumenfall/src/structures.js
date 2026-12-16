@@ -3,7 +3,8 @@
 // Each structure is laid out once per region from the seed (so it is the same every time and can cross chunk borders),
 // then every chunk stamps in only the part of it that falls inside the chunk.
 
-const MS_REGION = 96, VIL_REGION = 176;
+// villages use Minecraft's grid: one attempt per 34 x 34 chunk cell, placed so two villages are at least 8 chunks apart
+const MS_REGION = 96, VIL_SPACING = 34, VIL_SEP = 8, VIL_REGION = VIL_SPACING * 16;
 
 // ---------- loot ----------
 // [item, min, max, weight]
@@ -50,8 +51,9 @@ World.prototype.mineshaftLayout = function (rx, rz) {
 World.prototype.villageLayout = function (rx, rz) {
   const key = 'v' + rx + ',' + rz; if (this.structCache.has(key)) return this.structCache.get(key);
   const R = regionRng(this.seed, rx, rz, 777); let V = null;
-  if (R() < 0.5) {
-    const cx = rx * VIL_REGION + 40 + Math.floor(R() * (VIL_REGION - 80)), cz = rz * VIL_REGION + 40 + Math.floor(R() * (VIL_REGION - 80));
+  { // every grid cell tries; it only succeeds on open, fairly flat plains, desert or snowy ground
+    const span = (VIL_SPACING - VIL_SEP) * 16;
+    const cx = rx * VIL_REGION + Math.floor(R() * span) + 8, cz = rz * VIL_REGION + Math.floor(R() * span) + 8;
     const c = this.column(cx, cz);
     let flat = c.h > SEA + 1 && c.biome !== 'forest' && c.biome !== 'birch';
     for (const [ox, oz] of [[16, 0], [-16, 0], [0, 16], [0, -16]]) { const q = this.column(cx + ox, cz + oz); if (Math.abs(q.h - c.h) > 5 || q.h <= SEA) flat = false; }
@@ -75,7 +77,8 @@ World.prototype.villageLayout = function (rx, rz) {
       }
       // lamp posts along the roads
       const lamps = []; for (const r of roads) { const n = Math.abs(r.bx - r.ax) + Math.abs(r.bz - r.az); for (let t = 5; t < n; t += 8) { const sx = Math.sign(r.bx - r.ax), sz = Math.sign(r.bz - r.az); lamps.push({ x: r.ax + sx * t + (sz ? 2 : 0), z: r.az + sz * t + (sx ? 2 : 0) }); } }
-      V = { cx, cz, style, roads, parts, lamps, id: rx + ',' + rz, people: Math.max(3, parts.filter((p) => p.type !== 'farm' && p.type !== 'well').length + 1) };
+      const abandoned = R() < 0.02; // 2% are abandoned zombie villages
+      V = { cx, cz, style, roads, parts, lamps, abandoned, id: rx + ',' + rz, people: Math.max(3, parts.filter((p) => p.type !== 'farm' && p.type !== 'well').length + 1) };
     }
   }
   this.structCache.set(key, V); return V;
@@ -131,7 +134,8 @@ World.prototype.genStructures = function (ch, cols) {
     const V = this.villageLayout(vrx + dx, vrz + dz); if (!V) continue;
     if (V.cx + 60 < bx || V.cx - 60 >= bx + CS || V.cz + 60 < bz || V.cz - 60 >= bz + CS) continue;
     const P = V.style === 'desert' ? { wall: B.SANDSTONE, post: B.SANDSTONE, floor: B.SANDSTONE, roof: B.SANDSTONE, base: B.SANDSTONE }
-      : { wall: B.PLANKS, post: B.LOG, floor: B.COBBLE, roof: B.PLANKS, base: B.COBBLE };
+      : { wall: B.PLANKS, post: B.LOG, floor: V.abandoned ? B.MOSSY_COBBLE : B.COBBLE, roof: B.PLANKS, base: V.abandoned ? B.MOSSY_COBBLE : B.COBBLE };
+    const TORCH = V.abandoned ? B.COBWEB : B.TORCH;
     const clearAbove = (x, y0, z, n) => { for (let y = y0; y < y0 + n && y < WH; y++) set(x, y, z, B.AIR); };
     // roads: dirt path on the ground, planks where they cross water
     for (const r of V.roads) {
@@ -145,7 +149,7 @@ World.prototype.genStructures = function (ch, cols) {
         clearAbove(x, y + 1, z, 4);
       }
     }
-    for (const L of V.lamps) { if (!inC(L.x, L.z)) continue; const y = colH(L.x, L.z) + 1; set(L.x, y, L.z, B.FENCE); set(L.x, y + 1, L.z, B.FENCE); set(L.x, y + 2, L.z, B.TORCH); }
+    for (const L of V.lamps) { if (!inC(L.x, L.z)) continue; const y = colH(L.x, L.z) + 1; set(L.x, y, L.z, B.FENCE); set(L.x, y + 1, L.z, B.FENCE); set(L.x, y + 2, L.z, TORCH); }
     for (const pt of V.parts) {
       if (pt.x + pt.w < bx || pt.x >= bx + CS || pt.z + pt.d < bz || pt.z >= bz + CS) continue;
       const fy = colH(pt.x + (pt.w >> 1), pt.z + (pt.d >> 1)) + 1; // floor level
@@ -198,7 +202,8 @@ World.prototype.genStructures = function (ch, cols) {
       // inside: a crafting table (or in the bigger houses a chest) and a torch
       set(pt.x + 1, fy, pt.z + 1, pt.type === 'big' ? B.CHEST : B.TABLE);
       if (pt.type === 'big') this.lootTags.set((pt.x + 1) + ',' + fy + ',' + (pt.z + 1), 'village');
-      set(x1 - 1, fy, z1 - 1, B.TORCH);
+      set(x1 - 1, fy, z1 - 1, TORCH);
+      if (V.abandoned) { set(pt.x + 1, fy + H - 1, z1 - 1, B.COBWEB); if (hash3i(pt.x, fy, pt.z, seed + 72) < 0.5) set(x1 - 1, fy + 1, pt.z + 1, B.COBWEB); }
     }
   }
 };

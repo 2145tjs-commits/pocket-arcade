@@ -214,8 +214,36 @@ function genTextures() {
   addTile('hay_side', (x, y, r) => { const band = y >= 3 && y <= 4 || y >= 11 && y <= 12; const f = 0.8 + Math.sin(x * 2.1) * 0.08 + r * 0.12; return band ? shade([150, 110, 40], 0.9) : [210 * f, 176 * f, 60 * f, S8(0.1)]; });
   addTile('hay_top', (x, y, r) => { const f = 0.75 + Math.sin(Math.hypot(x - 7.5, y - 7.5) * 2) * 0.1 + r * 0.12; return [206 * f, 170 * f, 56 * f, S8(0.1)]; });
 
+  // ---------- the Nether ----------
+  const rack = (x, y, r) => { const c = cell(x, y, 0.9, 0.9, 101), f = (c < 0.7 ? 0.55 : 0.78) + r * 0.2 + vn(x, y, 3) * 0.1; return [120 * f, 42 * f, 40 * f, S8(0.25)]; };
+  addTile('netherrack', rack);
+  addTile('soul_sand', (x, y, r) => { const face = (Math.hypot((x % 8) - 3.5, (y % 8) - 4) < 1.4 && (x + y) % 3 === 0); const f = (face ? 0.45 : 0.75) + r * 0.2 + vn(x, y, 3) * 0.1; return [84 * f, 64 * f, 50 * f, S8(0.1)]; });
+  addTile('soul_soil', (x, y, r) => { const f = 0.7 + r * 0.2 + vn(x, y, 2) * 0.12; return [76 * f, 58 * f, 46 * f, S8(0.1)]; });
+  addTile('nether_quartz_ore', (x, y, r) => oreSpot(x, y, 111) ? shade([236, 226, 216], 0.85 + r * 0.2, S8(0.8)) : rack(x, y, r));
+  addTile('nether_gold_ore', (x, y, r) => oreSpot(x, y, 112) || (hash3i(x, y, 113, 1) > 0.9) ? shade([250, 210, 60], 0.8 + r * 0.3, S8(0.9)) : rack(x, y, r));
+  addTile('ancient_debris', (x, y, r) => { const ring = Math.abs(Math.hypot(x - 7.5, y - 7.5) % 4 - 2) < 0.7; const f = (ring ? 0.85 : 0.6) + r * 0.15; return [96 * f, 72 * f, 66 * f, S8(0.3)]; });
+  addTile('ancient_debris_top', (x, y, r) => { const ring = Math.abs(Math.hypot(x - 7.5, y - 7.5) % 3 - 1.5) < 0.6; const f = (ring ? 0.8 : 0.55) + r * 0.15; return [90 * f, 70 * f, 66 * f, S8(0.3)]; });
+  addTile('nether_bricks', (x, y, r) => { const row = Math.floor(y / 4), off = (row % 2) * 4, mortar = y % 4 === 3 || (x + off) % 8 === 7; return mortar ? shade([28, 12, 16], 0.9) : shade([70, 30, 36], 0.85 + r * 0.2 + (y % 4 === 0 ? 0.15 : 0), S8(0.2)); });
+  addTile('nether_wart_block', (x, y, r) => { const f = 0.7 + vn(x, y, 3) * 0.3 + r * 0.15; return [140 * f, 16 * f, 18 * f, S8(0.1)]; });
+  addTile('magma', (x, y, r) => { const c = cell(x, y, 0.9, 0.9, 121); const hot = c < 0.65; const f = 0.8 + r * 0.2; return hot ? [255 * f, 150 * f, 40 * f, S8(0.4)] : [70 * f, 26 * f, 18 * f, S8(0.3)]; });
+  addTile('crimson_nylium', (x, y, r) => { const f = 0.7 + vn(x, y, 3) * 0.25 + r * 0.15; return [150 * f, 24 * f, 30 * f, S8(0.1)]; });
+  addTile('crimson_nylium_side', (x, y, r) => y < 3 + (hash3i(x, 0, 7, 7) * 3 | 0) ? shade([150, 24, 30], 0.75 + r * 0.2) : rack(x, y, r));
+  addTile('crimson_stem', (x, y, r) => { const f = 0.7 + Math.sin(x * 1.4) * 0.12 + r * 0.15; const glow = hash3i(x, y >> 2, 9, 9) > 0.93; return glow ? [230, 90, 40, S8(0.2)] : [110 * f, 36 * f, 58 * f, S8(0.2)]; });
+  addTile('crimson_stem_top', (x, y, r) => { const d = Math.hypot(x - 7.5, y - 7.5), f = (d > 6.5 ? 0.6 : 0.8) + Math.sin(d * 2) * 0.08 + r * 0.1; return [140 * f, 50 * f, 70 * f, S8(0.2)]; });
+  addTile('crimson_planks', (x, y, r) => { const board = Math.floor(y / 4), seam = y % 4 === 3 || ((x + board * 5) % 16 === 0); const f = seam ? 0.6 : 0.85 + Math.sin(x * 0.6 + board * 2) * 0.05 + r * 0.06; return [110 * f, 46 * f, 68 * f, S8(seam ? 0.05 : 0.22)]; });
+  addTile('shroomlight', (x, y, r) => { const c = cell(x, y, 0.8, 0.8, 131); const f = (c < 0.5 ? 0.75 : 1) + r * 0.08; return [255 * f, 172 * f, 90 * f, S8(0.3)]; });
+  addTile('basalt', (x, y, r) => { const f = 0.62 + Math.sin(x * 1.1) * 0.1 + r * 0.15; return [72 * f, 72 * f, 78 * f, S8(0.3)]; });
+  addTile('basalt_top', (x, y, r) => { const ring = Math.abs(Math.hypot(x - 7.5, y - 7.5) % 3 - 1.5) < 0.5; const f = (ring ? 0.8 : 0.6) + r * 0.12; return [74 * f, 74 * f, 80 * f, S8(0.3)]; });
+  addTile('blackstone', (x, y, r) => { const c = cell(x, y, 1, 1, 141); const f = (c < 0.8 ? 0.4 : 0.6) + r * 0.15; return [44 * f, 38 * f, 46 * f, S8(0.3)]; });
+  addTile('quartz_block', (x, y, r) => { const f = 0.92 + vn(x, y, 3) * 0.05 + r * 0.03; return [236 * f, 230 * f, 222 * f, S8(0.6)]; });
+  addTile('netherite_block', metalBlock([68, 60, 66], 0.85));
+  addTile('portal', (x, y, r) => { const a = Math.sin(x * 0.9 + Math.sin(y * 0.7) * 2) + Math.sin(y * 1.1 - x * 0.4); const v = 0.5 + a * 0.25; return v > 0.38 ? [140 * v, 40 * v, 230 * v, 255] : [80, 20, 160, 0]; });
+  addTile('spawner', (x, y, r) => { const bar = x % 4 === 0 || y % 4 === 0 || x === 15 || y === 15; return bar ? shade([40, 48, 60], 0.9 + r * 0.3, S8(0.8)) : [0, 0, 0, 0]; });
+  for (let k = 0; k < 3; k++) addTile('nether_wart_' + k, (x, y, r) => { const h = 5 + k * 4; const on = y > 15 - h && ((x % 5 === 1 || x % 5 === 2) || (y < 15 - h + 3 && x % 5 !== 4)); return on ? shade([150, 22, 30], 0.75 + r * 0.3) : [0, 0, 0, 0]; });
+  addTile('wither_skull', (x, y, r) => { const eye = y >= 6 && y <= 8 && (x >= 3 && x <= 5 || x >= 10 && x <= 12), mouth = y >= 11 && y <= 12 && x >= 5 && x <= 10 && x % 2 === 0; return eye || mouth ? [10, 10, 12, 255] : shade([46, 46, 50], 0.8 + r * 0.25, S8(0.2)); });
+
   // ---------- item icons ----------
-  const toolColors = { wood: [162, 130, 78], stone: [130, 130, 132], iron: [222, 222, 226], diamond: [96, 232, 222], gold: [250, 214, 70] };
+  const toolColors = { wood: [162, 130, 78], stone: [130, 130, 132], iron: [222, 222, 226], diamond: [96, 232, 222], gold: [250, 214, 70], netherite: [74, 66, 72] };
   const handle = [118, 86, 50];
   const shapes = {
     pick: (x, y) => { const d = Math.hypot(x - 4, y - 11); if (Math.abs(d - 8.6) < 1.05 && x >= 3 && y <= 12) return 'm'; if (x + y === 15 && x >= 2 && x <= 11) return 'h'; return null; },
@@ -229,7 +257,7 @@ function genTextures() {
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = mask(x + dx, y + dy, 0.5); if (n && n[3] > 0) return [30, 24, 20, 255]; }
     return [0, 0, 0, 0];
   };
-  for (const mat of ['wood', 'stone', 'iron', 'diamond', 'gold']) for (const type of ['pick', 'sword', 'axe', 'shovel', 'hoe']) {
+  for (const mat of ['wood', 'stone', 'iron', 'diamond', 'gold', 'netherite']) for (const type of ['pick', 'sword', 'axe', 'shovel', 'hoe']) {
     const mc = toolColors[mat];
     addTile(`${mat}_${type}`, outline((x, y, r) => {
       if (x < 0 || y < 0 || x > 15 || y > 15) return null;
@@ -270,6 +298,15 @@ function genTextures() {
   addTile('bread', outline((x, y) => { const d = Math.hypot((x - 7.5) / 1.4, y - 8.5); return d < 4.3 ? shade([196, 132, 60], (y < 8 ? 1.15 : 0.85) + (x % 4 === 0 && y < 9 ? -0.2 : 0)) : null; }));
   addTile('paper', outline((x, y) => x >= 3 && x <= 12 && y >= 2 && y <= 13 ? shade([236, 236, 226], y % 3 === 0 && x > 4 && x < 11 ? 0.82 : 1) : null));
   addTile('golden_apple', outline((x, y) => { const d = Math.hypot(x - 7.5, y - 9); if (x === 8 && y >= 3 && y <= 5) return shade([90, 60, 30], 1); return d < 5 ? shade([250, 214, 70], 0.8 + (x < 7 && y < 8 ? 0.4 : 0)) : null; }));
+  addTile('nether_quartz', outline((x, y) => { const d = Math.abs(x - 7.5) * 1.3 + Math.abs(y - 8); return d < 6 ? shade([236, 226, 216], 0.8 + (x < 7 ? 0.25 : 0)) : null; }));
+  addTile('gold_nugget', outline((x, y) => Math.hypot(x - 7.5, y - 8.5) < 3.2 ? shade([250, 214, 70], 0.8 + (x < 7 && y < 8 ? 0.4 : 0)) : null));
+  addTile('netherite_scrap', rock([96, 74, 68], 24)); addTile('netherite_ingot', ingot2([70, 62, 68]));
+  addTile('nether_brick', ingot2([90, 36, 42]));
+  addTile('nether_wart', outline((x, y) => blob(7.5, 9, 4, 41)(x, y) ? shade([160, 24, 30], 0.7 + hash3i(x, y, 3, 2) * 0.5) : null));
+  addTile('blaze_rod', outline((x, y) => Math.abs(x + y - 15) <= 1 && x >= 3 && x <= 12 ? shade([250, 200, 60], 0.85 + ((x + y) % 2) * 0.25) : null));
+  addTile('blaze_powder', outline((x, y) => blob(7.5, 9.5, 4, 43)(x, y) && y > 4 ? shade([250, 170, 40], 0.7 + hash3i(x, y, 4, 4) * 0.6) : null));
+  addTile('ghast_tear', outline((x, y) => { const d = Math.hypot(x - 7.5, (y - 9) * 1.2); return d < 4 || (Math.abs(x - 7.5) < 1.5 && y > 2 && y < 6) ? shade([210, 236, 240], 0.85 + (x < 7 ? 0.25 : 0)) : null; }));
+  addTile('magma_cream', outline((x, y) => { const d = Math.hypot(x - 7.5, y - 8.5); return d < 4.6 ? (d < 2 ? [250, 210, 80, 255] : shade([200, 80, 30], 0.8 + hash3i(x, y, 6, 6) * 0.3)) : null; }));
   addTile('diamond', outline((x, y) => { const d = Math.abs(x - 7.5) + Math.abs(y - 8) * 1.15; if (d > 6) return null; return shade([96, 232, 222], (x < 7 && y < 8 ? 1.25 : 0.85) + (d < 2 ? 0.2 : 0)); }));
   const powB = blob(7.5, 9.5, 4.2, 11);
   addTile('gunpowder', outline((x, y) => powB(x, y) && y > 4 ? shade([88, 88, 90], 0.7 + hash3i(x, y, 3, 3) * 0.7) : null));

@@ -199,7 +199,7 @@ class Renderer {
     this.m4(p, 'uShadowMat', F.shadowMat); this.u3f(p, 'uCamPos', F.camPos); this.u3f(p, 'uSunDir', F.sunDir); this.u3f(p, 'uLightDir', F.lightDir);
     this.u1f(p, 'uTime', F.time); this.u1f(p, 'uRain', F.rain); this.u1f(p, 'uWetness', F.wetness); this.u1f(p, 'uNear', F.near); this.u1f(p, 'uFar', F.far);
     this.u1f(p, 'uFogFar', F.fogFar); this.u1f(p, 'uMoonPhase', F.moonPhase); this.u1f(p, 'uEyeSky', F.eyeSky); this.u1f(p, 'uBlind', 0);
-    this.u1f(p, 'uShadowRadius', F.shadowRadius); this.u1i(p, 'uEyeInWater', F.eyeInWater); this.u2f(p, 'uRes', this.w, this.h);
+    this.u1f(p, 'uShadowRadius', F.shadowRadius); this.u1i(p, 'uEyeInWater', F.eyeInWater); this.u1i(p, 'uDim', F.dim || 0); this.u2f(p, 'uRes', this.w, this.h);
     return p;
   }
 

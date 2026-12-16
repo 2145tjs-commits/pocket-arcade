@@ -146,6 +146,11 @@ class Player {
       if (this.air <= 0) { this.air = 0; this.drownTimer += dt; if (this.drownTimer > 1) { this.drownTimer = 0; this.invuln = 0; this.hurt(2, 'drowned'); } }
     } else { this.air = Math.min(15, this.air + dt * 5); this.drownTimer = 0; }
     if (this.pos[1] < -20) { this.invuln = 0; this.hurt(4, 'fell out of the world'); }
+    // the Wither effect, magma blocks, soul sand
+    if (this.witherT > 0) { this.witherT -= dt; this.witherTick = (this.witherTick || 2) - dt; if (this.witherTick <= 0) { this.witherTick = 2; this.invuln = 0; this.hurt(1, 'withered away', null); } }
+    const under = world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.05), Math.floor(this.pos[2]));
+    if (under === B.MAGMA_BLOCK && this.onGround && !this.sneaking) this.hurt(1, 'discovered the floor was lava', null);
+    if (under === B.SOUL_SAND && this.onGround) { this.vel[0] *= 0.55; this.vel[2] *= 0.55; }
     // cobwebs hold you; lava burns
     const atFeet = world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.2), Math.floor(this.pos[2])), atHead = world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 1.4), Math.floor(this.pos[2]));
     if (atFeet === B.COBWEB || atHead === B.COBWEB) { this.vel[0] *= 0.25; this.vel[2] *= 0.25; this.vel[1] = Math.max(this.vel[1], -1); this.fallStart = null; }
@@ -172,9 +177,16 @@ const MOB_TYPES = {
   creeper: { hp: 20, hw: 0.3, h: 1.7, speed: 2.2, hostile: true },
   spider: { hp: 16, hw: 0.7, h: 0.9, speed: 3.1, hostile: true, dmg: 2 },
   villager: { hp: 20, hw: 0.3, h: 1.95, speed: 1.3, hostile: false },
+  zombified_piglin: { hp: 20, hw: 0.3, h: 1.95, speed: 2.4, hostile: false, dmg: 5, fireproof: true },
+  ghast: { hp: 10, hw: 2, h: 4, speed: 1.6, hostile: true, flies: true, fireproof: true },
+  blaze: { hp: 20, hw: 0.3, h: 1.8, speed: 2.3, hostile: true, hovers: true, fireproof: true, dmg: 6 },
+  wither_skeleton: { hp: 20, hw: 0.35, h: 2.4, speed: 2.6, hostile: true, dmg: 8, fireproof: true },
+  magma_cube: { hp: 16, hw: 1.0, h: 2.0, speed: 2.2, hostile: true, fireproof: true },
+  iron_golem: { hp: 100, hw: 0.7, h: 2.7, speed: 1.7, hostile: false, dmg: 15 },
 };
-const MOB_LIST = ['pig', 'zombie', 'skeleton', 'creeper', 'spider', 'villager'];
-const HURT_SOUND = { pig: 'pig', zombie: 'zombieHurt', skeleton: 'skeletonHurt', creeper: 'creeperHurt', spider: 'spiderHurt', villager: 'villagerHurt' };
+const MOB_LIST = ['pig', 'zombie', 'skeleton', 'creeper', 'spider', 'villager', 'zombified_piglin', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'iron_golem'];
+const HURT_SOUND = { pig: 'pig', zombie: 'zombieHurt', skeleton: 'skeletonHurt', creeper: 'creeperHurt', spider: 'spiderHurt', villager: 'villagerHurt',
+  zombified_piglin: 'piglinHurt', ghast: 'ghastHurt', blaze: 'blazeHurt', wither_skeleton: 'skeletonHurt', magma_cube: 'slime', iron_golem: 'golemHurt' };
 // villager jobs: robe colour, and what they trade ([give id, n] -> [get id, n])
 const PROFESSIONS = {
   farmer: { name: 'Farmer', robe: [0.55, 0.42, 0.24], trim: [0.85, 0.75, 0.4], trades: [[[I.WHEAT, 20], [I.EMERALD, 1]], [[I.EMERALD, 1], [I.BREAD, 6]], [[I.EMERALD, 1], [I.APPLE, 4]], [[B.PUMPKIN, 6], [I.EMERALD, 1]]] },
@@ -184,7 +196,7 @@ const PROFESSIONS = {
   butcher: { name: 'Butcher', robe: [0.9, 0.88, 0.85], trim: [0.7, 0.12, 0.1], trades: [[[I.RAW_PORK, 7], [I.EMERALD, 1]], [[I.EMERALD, 1], [I.COOKED_PORK, 5]], [[I.COAL, 15], [I.EMERALD, 1]]] },
 };
 const PROF_LIST = Object.keys(PROFESSIONS);
-const IDLE_SOUND = { zombie: 'zombie', skeleton: 'skeleton', spider: 'spider', villager: 'villager' };
+const IDLE_SOUND = { zombie: 'zombie', skeleton: 'skeleton', spider: 'spider', villager: 'villager', zombified_piglin: 'piglin', ghast: 'ghast', blaze: 'blaze', wither_skeleton: 'skeleton' };
 // line of sight between two points (solid blocks only)
 function clearLine(world, a, b) {
   const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d), n = Math.ceil(L / 0.4);
@@ -199,6 +211,68 @@ class Mob {
     this.nid = Mob.next = (Mob.next || 0) + 1;
     this.fuse = 0; this.shootCd = 1 + Math.random() * 2; this.aggro = 0; this.strafe = Math.random() < 0.5 ? 1 : -1;
     this.fleeT = 0; this.dead = false; this.deathT = 0; this.burnT = 0; this.soundT = 3 + Math.random() * 8; this.light = [1, 0];
+    this.anger = 0; this.size = 1; this.hopCd = 0; this.goal = null;
+    if (type === 'magma_cube') this.setSize(Math.random() < 0.35 ? 4 : Math.random() < 0.6 ? 2 : 1);
+  }
+  setSize(n) { this.size = n; this.hw = 0.26 * n; this.h = 0.52 * n; this.hp = this.maxHp = n === 4 ? 16 : n === 2 ? 4 : 1; }
+  // ghasts drift through the open air and spit explosive fireballs at you from far away
+  updateGhast(world, dt, player) {
+    const c = [this.pos[0], this.pos[1] + 2, this.pos[2]], pe = [player.pos[0], player.pos[1] + 1.5, player.pos[2]];
+    const d = Math.hypot(pe[0] - c[0], pe[1] - c[1], pe[2] - c[2]);
+    if (!this.goal || Math.hypot(this.goal[0] - c[0], this.goal[1] - c[1], this.goal[2] - c[2]) < 2 || Math.random() < dt * 0.1) this.goal = [c[0] + (Math.random() - 0.5) * 30, clamp(c[1] + (Math.random() - 0.5) * 12, 30, 84), c[2] + (Math.random() - 0.5) * 30];
+    const gx = this.goal[0] - c[0], gy = this.goal[1] - c[1], gz = this.goal[2] - c[2], gl = Math.hypot(gx, gy, gz) || 1;
+    for (const [i, v] of [[0, gx], [1, gy], [2, gz]]) this.vel[i] += (v / gl * this.T.speed - this.vel[i]) * Math.min(1, dt * 1.5);
+    physicsStep(world, this, dt, false); if (this.hitWall) this.goal = null;
+    const sees = !player.dead && !player.creative && d < 56 && clearLine(world, c, pe);
+    if (sees) this.bodyYaw = Math.atan2(pe[0] - c[0], pe[2] - c[2]);
+    this.shootCd -= dt; this.charging = sees && this.shootCd < 0.6;
+    if (sees && this.shootCd <= 0 && typeof Game !== 'undefined') {
+      this.shootCd = 3 + Math.random() * 2; AUDIO.play('ghastShoot', this.pos);
+      const v = [pe[0] - c[0], pe[1] - c[1], pe[2] - c[2]], l = Math.hypot(...v);
+      Game.fireball([c[0] + v[0] / l * 2.4, c[1] + v[1] / l * 2.4, c[2] + v[2] / l * 2.4], [v[0] / l * 13, v[1] / l * 13, v[2] / l * 13], 'ghast', true);
+    }
+    this.soundT -= dt; if (this.soundT < 0) { this.soundT = 6 + Math.random() * 10; AUDIO.play('ghast', this.pos); }
+    this.walk += dt * 2;
+    const L = world.getLight(Math.floor(c[0]), Math.floor(c[1]), Math.floor(c[2])); this.light = [(L >> 4) / 15, Math.max(0.5, (L & 15) / 15)];
+  }
+  // magma cubes hop at you; big ones split when killed
+  updateCube(world, dt, player) {
+    const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2], dist = Math.hypot(dx, dz);
+    this.hopCd -= dt; this.vel[1] -= 28 * dt;
+    if (this.onGround) { this.vel[0] *= 0.7; this.vel[2] *= 0.7; }
+    if (this.onGround && this.hopCd <= 0) {
+      const hunt = !player.dead && !player.creative && dist < 20;
+      const a = hunt ? Math.atan2(dx, dz) : Math.random() * 6.28; this.bodyYaw = a;
+      const f = 2.5 + this.size * 0.6; this.vel = [Math.sin(a) * f, 6 + this.size * 0.8, Math.cos(a) * f]; this.hopCd = 1 + Math.random() * 1.5; AUDIO.play('slime', this.pos);
+    }
+    physicsStep(world, this, dt, false);
+    if (!player.dead && dist < this.hw + 0.6 && Math.abs(player.pos[1] - this.pos[1]) < this.h + 0.5 && this.attackCd <= 0) { this.attackCd = 1; player.hurt(this.size === 4 ? 6 : this.size === 2 ? 4 : 3, 'was slain by a magma cube', [dx / (dist || 1) * 5, 3, dz / (dist || 1) * 5]); }
+    this.walk = this.onGround ? 0 : this.walk + dt * 4;
+    const L = world.getLight(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.5), Math.floor(this.pos[2])); this.light = [(L >> 4) / 15, Math.max(0.4, (L & 15) / 15)];
+  }
+  // iron golems guard villages: they walk at monsters and swat them into the air
+  updateGolem(world, dt, players) {
+    let foe = null, fd = 18;
+    if (typeof Game !== 'undefined') for (const m of Game.mobs) { if (m.dead || m === this || !(m.T.hostile || m.anger > 0) || m.type === 'iron_golem') continue; const d = Math.hypot(m.pos[0] - this.pos[0], m.pos[2] - this.pos[2]); if (d < fd) { fd = d; foe = m; } }
+    this.anger = Math.max(0, this.anger - dt);
+    if (!foe && this.anger > 0) for (const q of players) if (!q.dead && !q.creative && this.angryAt && Math.hypot(q.pos[0] - this.angryAt[0], q.pos[2] - this.angryAt[2]) < 4) foe = q;
+    let mx = 0, mz = 0;
+    if (foe) {
+      const dx = foe.pos[0] - this.pos[0], dz = foe.pos[2] - this.pos[2], d = Math.hypot(dx, dz) || 1; mx = dx / d; mz = dz / d;
+      if (d < 2.2 && this.attackCd <= 0) { this.attackCd = 1.2; this.swingT = 0.4; AUDIO.play('golemHit', this.pos);
+        const dmg = 7 + Math.floor(Math.random() * 15);
+        if (foe instanceof Mob) { if (foe.damage(dmg, this.pos)) { foe.vel[1] = 9; if (foe.dead && typeof Game !== 'undefined') Game.mobDrops(foe); } } else foe.hurt(dmg, 'was slain by an iron golem', [mx * 4, 9, mz * 4]); }
+    } else {
+      this.wanderT -= dt; if (this.wanderT < 0) { this.wanderT = 3 + Math.random() * 6; this.moving = Math.random() < 0.4; this.yaw = Math.random() * 6.28; }
+      if (this.home && Math.hypot(this.home[0] - this.pos[0], this.home[1] - this.pos[2]) > 20) { this.moving = true; this.yaw = Math.atan2(this.home[0] - this.pos[0], this.home[1] - this.pos[2]); }
+      if (this.moving) { mx = Math.sin(this.yaw) * 0.6; mz = Math.cos(this.yaw) * 0.6; }
+    }
+    this.swingT = Math.max(0, (this.swingT || 0) - dt);
+    if (mx || mz) { const ty = Math.atan2(mx, mz); let d = ty - this.bodyYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.bodyYaw += d * Math.min(1, dt * 6); }
+    const k = 1 - Math.exp(-(this.onGround ? 10 : 3) * dt); this.vel[0] += (mx * this.T.speed - this.vel[0]) * k; this.vel[2] += (mz * this.T.speed - this.vel[2]) * k;
+    this.vel[1] -= 28 * dt; if (this.hitWall && this.onGround && (mx || mz)) this.vel[1] = 8.4;
+    physicsStep(world, this, dt, false); this.walk += Math.hypot(this.vel[0], this.vel[2]) * dt;
+    const L = world.getLight(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 1.5), Math.floor(this.pos[2])); this.light = [(L >> 4) / 15, (L & 15) / 15];
   }
   damage(n, from) {
     if (this.dead || this.hurtT > 0.35) return false;
@@ -206,6 +280,7 @@ class Mob {
     if (from) { const dx = this.pos[0] - from[0], dz = this.pos[2] - from[2], l = Math.hypot(dx, dz) || 1; this.vel[0] = dx / l * 6; this.vel[2] = dz / l * 6; this.vel[1] = 5; }
     if (this.type === 'pig') this.fleeT = 5;
     if (this.type === 'spider') this.aggro = 20; // hit a spider in daylight and it stops being friendly
+    if (this.type === 'zombified_piglin' || this.type === 'iron_golem') { this.anger = 30; this.angryAt = from; if (this.type === 'zombified_piglin' && typeof Game !== 'undefined') Game.alertPiglins(this); }
     AUDIO.play(HURT_SOUND[this.type], this.pos);
     if (this.hp <= 0) { this.dead = true; this.deathT = 0; }
     return true;
@@ -216,6 +291,9 @@ class Mob {
     for (const q of players) { if (q.dead || q.creative) continue; const d = Math.hypot(q.pos[0] - this.pos[0], q.pos[2] - this.pos[2]); if (d < best) { best = d; player = q; } }
     this.hurtT = Math.max(0, this.hurtT - dt); this.attackCd = Math.max(0, this.attackCd - dt);
     if (this.dead) { this.deathT += dt; return; }
+    if (this.T.flies) { this.updateGhast(world, dt, player); return; }
+    if (this.type === 'iron_golem') { this.updateGolem(world, dt, players); return; }
+    if (this.type === 'magma_cube') { this.updateCube(world, dt, player); return; }
     const inWater = blockAt(world, [this.pos[0], this.pos[1] + 0.3, this.pos[2]]) === B.WATER;
     let mx = 0, mz = 0, sp = this.T.speed;
     const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2], dist = Math.hypot(dx, dz), dy = player.pos[1] - this.pos[1];
@@ -223,7 +301,8 @@ class Mob {
     const Lm = world.getLight(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.5), Math.floor(this.pos[2]));
     const calm = this.type === 'spider' && isDay && (Lm >> 4) >= 12 && this.aggro <= 0; // spiders leave you alone in daylight
     const eye = [this.pos[0], this.pos[1] + this.h * 0.85, this.pos[2]], pe = [player.pos[0], player.pos[1] + 1.5, player.pos[2]];
-    const hunting = this.T.hostile && !calm && !player.dead && !player.creative && dist < 36 && Math.abs(dy) < 12;
+    this.anger = Math.max(0, this.anger - dt);
+    const hunting = (this.T.hostile || this.anger > 0) && !calm && !player.dead && !player.creative && dist < 36 && Math.abs(dy) < 12;
     if (this.type !== 'creeper' || !hunting) this.fuse = Math.max(0, this.fuse - dt);
     if (hunting) {
       const ux = dx / (dist || 1), uz = dz / (dist || 1);
@@ -244,12 +323,22 @@ class Mob {
         if (close || (this.fuse > 0 && dist < 6.5)) { if (this.fuse === 0) AUDIO.play('fuse', this.pos); this.fuse += dt; mx = mz = 0; }
         else this.fuse = Math.max(0, this.fuse - dt);
         if (this.fuse >= 1.5 && typeof Game !== 'undefined') { this.dead = true; this.exploded = true; this.deathT = 9; Game.explode([this.pos[0], this.pos[1] + 0.8, this.pos[2]], 3, this); return; }
+      } else if (this.type === 'blaze') { // hover at your height, fire three fireballs at a time
+        const sees = dist < 24 && clearLine(world, eye, pe);
+        if (sees && dist < 8) { mx = -uz * this.strafe * 0.6; mz = ux * this.strafe * 0.6; }
+        this.shootCd -= dt;
+        if (sees && this.shootCd <= 0 && typeof Game !== 'undefined') {
+          this.burst = (this.burst || 0) + 1; this.shootCd = this.burst % 3 === 0 ? 4 + Math.random() * 2 : 0.35;
+          const tgt = [pe[0] - eye[0], pe[1] - 0.4 - eye[1], pe[2] - eye[2]], tl = Math.hypot(...tgt);
+          Game.fireball([eye[0], eye[1], eye[2]], [tgt[0] / tl * 14 + (Math.random() - 0.5), tgt[1] / tl * 14, tgt[2] / tl * 14 + (Math.random() - 0.5)], 'blaze', false);
+        }
       } else {
-        const reach = this.type === 'spider' ? 1.6 : 1.1;
+        const reach = this.type === 'spider' ? 1.6 : this.type === 'wither_skeleton' ? 1.4 : 1.1;
         if (this.type === 'spider' && dist < 4 && dist > 1.8 && this.onGround && Math.random() < dt * 1.5) { this.vel[0] = ux * 7; this.vel[2] = uz * 7; this.vel[1] = 6; } // pounce
         if (dist < reach && Math.abs(dy) < 1.8 && this.attackCd <= 0) {
           this.attackCd = this.type === 'spider' ? 0.9 : 1.1;
-          player.hurt(this.T.dmg, this.type === 'spider' ? 'was slain by a spider' : 'was slain by a zombie', [mx * 5, 0, mz * 5]);
+          const why = { spider: 'was slain by a spider', zombified_piglin: 'was slain by a zombified piglin', wither_skeleton: 'was slain by a wither skeleton', blaze: 'was slain by a blaze' }[this.type] || 'was slain by a zombie';
+          if (player.hurt(this.T.dmg, why, [mx * 5, 0, mz * 5]) && this.type === 'wither_skeleton') player.witherT = 10; // the Wither effect
         }
       }
       this.soundT -= dt; if (this.soundT < 0) { this.soundT = 5 + Math.random() * 8; if (IDLE_SOUND[this.type]) AUDIO.play(IDLE_SOUND[this.type], this.pos); }
@@ -266,6 +355,7 @@ class Mob {
     const k = 1 - Math.exp(-(this.onGround ? 12 : 3) * dt);
     this.vel[0] += (mx * sp - this.vel[0]) * k; this.vel[2] += (mz * sp - this.vel[2]) * k;
     if (inWater) { this.vel[1] += (2.2 - this.vel[1]) * Math.min(1, dt * 3); }
+    else if (this.T.hovers) { const want = hunting ? player.pos[1] + 1.2 : this.pos[1]; this.vel[1] += ((want - this.pos[1]) * 1.5 - this.vel[1]) * Math.min(1, dt * 2) - 2 * dt; }
     else this.vel[1] -= 28 * dt;
     if (this.hitWall && this.onGround && (mx || mz)) this.vel[1] = 8.4;
     if (this.type === 'spider' && this.hitWall && (mx || mz)) this.vel[1] = Math.max(this.vel[1], 3.4); // spiders climb walls
@@ -279,7 +369,7 @@ class Mob {
     // sunlight burns zombies
     const L = world.getLight(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 1.6), Math.floor(this.pos[2]));
     this.light = [(L >> 4) / 15, (L & 15) / 15];
-    if (blockAt(world, [this.pos[0], this.pos[1] + 0.3, this.pos[2]]) === B.LAVA) { this.lavaT = (this.lavaT || 0) - dt; if (this.lavaT <= 0) { this.lavaT = 0.5; this.hurtT = 0; this.damage(4, null); this.burnT = 3; } }
+    if (!this.T.fireproof && blockAt(world, [this.pos[0], this.pos[1] + 0.3, this.pos[2]]) === B.LAVA) { this.lavaT = (this.lavaT || 0) - dt; if (this.lavaT <= 0) { this.lavaT = 0.5; this.hurtT = 0; this.damage(4, null); this.burnT = 3; } }
     if (this.T.burns && isDay && (L >> 4) >= 15 && !inWater) {
       this.burnT += dt; if (this.burnT > 1) { this.burnT = 0; this.hurtT = 0; this.damage(1); }
     }
@@ -300,7 +390,50 @@ class Mob {
       }
       out.push(Object.assign({ m: mm, color }, extra || {}));
     };
-    if (this.type === 'villager') {
+    if (this.type === 'ghast') {
+      const W = [0.94, 0.94, 0.92];
+      part([0, 0.4, 0], [3.6, 3.6, 3.6], 0, [0, -0.5, 0], W, { face: 1, color2: this.charging ? [0.8, 0.1, 0.1] : [0.25, 0.25, 0.28], tex: [16, 16, 16] });
+      for (let k = 0; k < 9; k++) { const tx = ((k % 3) - 1) * 1.1, tz = (Math.floor(k / 3) - 1) * 1.1, len = 1.6 + (k * 37 % 10) / 10; part([tx, 0.45, tz], [0.25, len, 0.25], Math.sin(this.walk * 1.5 + k) * 0.25, [0, 0.5, 0], W.map((c) => c * 0.9)); }
+    } else if (this.type === 'blaze') {
+      const Y = [0.95, 0.78, 0.25], spin = (performance.now() / 1000) * 2;
+      part([0, 1.3, 0], [0.5, 0.5, 0.5], 0, [0, -0.5, 0], Y, { face: 1, color2: [0.3, 0.1, 0.02] });
+      for (let ring = 0; ring < 3; ring++) for (let k = 0; k < 4; k++) { const a = spin * (ring % 2 ? -1 : 1) + k * Math.PI / 2 + ring, r = 0.75 - ring * 0.12; const o = rotY([Math.cos(a) * r, 0, Math.sin(a) * r], -yaw); part([o[0], 0.95 - ring * 0.42 + Math.sin(spin + k) * 0.05, o[2]], [0.13, 0.55, 0.13], 0, [0, 0.5, 0], [1, 0.62, 0.12]); }
+    } else if (this.type === 'magma_cube') {
+      const n = this.size, sq = this.onGround ? 1 : 1 + Math.min(0.4, this.walk * 0.1), w = 0.52 * n;
+      for (let k = 0; k < 4; k++) part([0, (k * 0.13 + 0.02) * n * sq, 0], [w, 0.12 * n, w], 0, [0, -0.5, 0], k % 2 ? [0.4, 0.06, 0.04] : [0.22, 0.04, 0.03]);
+      part([0, 0.06 * n, 0], [w * 0.9, 0.42 * n * sq, w * 0.9], 0, [0, -0.5, 0], [1, 0.55, 0.1], { face: 1, color2: [1, 0.9, 0.3] });
+    } else if (this.type === 'iron_golem') {
+      const I2 = [0.84, 0.82, 0.78], arm = this.swingT > 0 ? -1.6 * Math.sin(this.swingT / 0.4 * Math.PI) : sw * 0.8;
+      part([0, 2.25, 0], [0.5, 0.6, 0.5], 0, [0, -0.5, 0], I2, { face: 1, color2: [0.5, 0.1, 0.05] });
+      part([0, 2.42, 0.3], [0.14, 0.26, 0.14], 0, [0, 0.5, 0], I2.map((c) => c * 0.9));
+      part([0, 2.25, 0], [1.1, 1.0, 0.65], 0, [0, 0.5, 0], I2, { tex: [18, 12, 11] });
+      part([0, 1.25, 0], [0.6, 0.35, 0.4], 0, [0, 0.5, 0], I2.map((c) => c * 0.95));
+      part([-0.7, 2.2, 0], [0.32, 1.5, 0.4], arm, [0, 0.5, 0], I2, { tex: [4, 20, 6] });
+      part([0.7, 2.2, 0], [0.32, 1.5, 0.4], this.swingT > 0 ? arm : -sw * 0.8, [0, 0.5, 0], I2, { tex: [4, 20, 6] });
+      part([-0.25, 0.9, 0], [0.38, 0.9, 0.38], sw * 0.6, [0, 0.5, 0], I2.map((c) => c * 0.92));
+      part([0.25, 0.9, 0], [0.38, 0.9, 0.38], -sw * 0.6, [0, 0.5, 0], I2.map((c) => c * 0.92));
+      part([-0.3, 2.0, 0.33], [0.25, 0.7, 0.02], 0, [0, 0.5, 0], [0.25, 0.5, 0.2]); // vines
+    } else if (this.type === 'wither_skeleton') {
+      const bone = [0.16, 0.16, 0.17], s2 = 1.2;
+      part([0, 1.5 * s2, 0], [0.5 * s2, 0.5 * s2, 0.5 * s2], 0, [0, -0.5, 0], bone, { face: 1, color2: [0.02, 0.02, 0.02] });
+      part([0, 1.5 * s2, 0], [0.44 * s2, 0.75 * s2, 0.2 * s2], 0, [0, 0.5, 0], bone.map((c) => c * 0.85), { tex: [8, 12, 4] });
+      part([-0.3 * s2, 1.45 * s2, 0], [0.12 * s2, 0.75 * s2, 0.12 * s2], -Math.PI / 2 + sw * 0.2, [0, 0.5, 0], bone);
+      part([0.3 * s2, 1.45 * s2, 0], [0.12 * s2, 0.75 * s2, 0.12 * s2], -Math.PI / 2 - sw * 0.2, [0, 0.5, 0], bone);
+      part([0.3 * s2, 1.45 * s2, 0.85 * s2], [0.08, 0.08, 0.9], 0, [0, 0, -0.5], [0.5, 0.5, 0.52]); // stone sword
+      part([-0.11 * s2, 0.75 * s2, 0], [0.12 * s2, 0.75 * s2, 0.12 * s2], sw, [0, 0.5, 0], bone);
+      part([0.11 * s2, 0.75 * s2, 0], [0.12 * s2, 0.75 * s2, 0.12 * s2], -sw, [0, 0.5, 0], bone);
+    } else if (this.type === 'zombified_piglin') {
+      const skin = [0.9, 0.62, 0.58], rot = [0.45, 0.6, 0.35];
+      part([0, 1.5, 0], [0.62, 0.55, 0.55], 0, [0, -0.5, 0], skin, { face: 1, color2: [0.1, 0.05, 0.05], tex: [10, 8, 8] });
+      part([0, 1.7, 0.32], [0.3, 0.22, 0.1], 0, [0, 0.5, 0], skin.map((c) => c * 0.9));
+      part([0.2, 1.88, 0], [0.12, 0.18, 0.4], 0, [0, -0.5, 0], rot); // the bared skull
+      part([0, 1.5, 0], [0.5, 0.75, 0.26], 0, [0, 0.5, 0], [0.42, 0.3, 0.18], { tex: [8, 12, 4] });
+      part([-0.37, 1.45, 0], [0.24, 0.75, 0.24], (this.anger > 0 ? -Math.PI / 2 : 0) + sw * 0.3, [0, 0.5, 0], skin);
+      part([0.37, 1.45, 0], [0.24, 0.75, 0.24], (this.anger > 0 ? -Math.PI / 2 : 0) - sw * 0.3, [0, 0.5, 0], rot);
+      part([0.37, 1.45, 0.75], [0.06, 0.06, 0.8], 0, [0, 0, -0.5], [0.98, 0.82, 0.3]); // golden sword
+      part([-0.125, 0.75, 0], [0.25, 0.75, 0.25], sw, [0, 0.5, 0], [0.3, 0.22, 0.14]);
+      part([0.125, 0.75, 0], [0.25, 0.75, 0.25], -sw, [0, 0.5, 0], skin);
+    } else if (this.type === 'villager') {
       const P2 = PROFESSIONS[this.prof] || PROFESSIONS.farmer, skin = [0.72, 0.52, 0.4];
       part([0, 1.45, 0], [0.5, 0.56, 0.5], 0, [0, -0.5, 0], skin, { face: 5, color2: [0.12, 0.35, 0.12] });
       part([0, 1.62, 0.28], [0.13, 0.27, 0.12], 0, [0, 0.5, 0], skin.map((c) => c * 0.92)); // the nose
@@ -462,5 +595,14 @@ class PrimedTNT {
       { m: M4.model(P[0], P[1], P[2], 0, 0, 0.98 * s, 0.98 * s, 0.98 * s), color: flash ? [1, 1, 1] : [0.78, 0.18, 0.14], tex: [8, 8, 8] },
       { m: M4.model(P[0], P[1], P[2], 0, 0, 1.0 * s, 0.24 * s, 1.0 * s), color: flash ? [1, 1, 1] : [0.92, 0.92, 0.88] },
     ];
+  }
+}
+
+// ---------- fireballs (ghasts: explosive; blazes: small, they burn) ----------
+class Fireball {
+  constructor(pos, vel, owner, big) { this.pos = pos.slice(); this.vel = vel.slice(); this.owner = owner; this.big = big; this.age = 0; this.light = [1, 1]; this.uid = Fireball.next = (Fireball.next || 0) + 1; }
+  parts(cam) {
+    const P = [this.pos[0] - cam[0], this.pos[1] - cam[1], this.pos[2] - cam[2]], s = this.big ? 1 : 0.3, a = this.age * 6;
+    return [{ m: M4.model(P[0], P[1], P[2], a, a * 0.7, s, s, s), color: [1, 0.55, 0.12], tex: [4, 4, 4] }, { m: M4.model(P[0], P[1], P[2], -a, a, s * 0.7, s * 0.7, s * 0.7), color: [1, 0.9, 0.4] }];
   }
 }

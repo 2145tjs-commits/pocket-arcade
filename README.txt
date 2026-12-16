@@ -25,6 +25,15 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.29 - Lumenfall 1.7: the Nether
+- Light an obsidian frame with flint and steel and stand in the portal to travel to the Nether (8 blocks there are 64 here). A matching portal is found or built on the other side.
+- Netherrack, soul sand and soul soil, crimson forests with nylium, stems and shroomlights, basalt, blackstone, magma blocks, glowstone, a lava sea at the bottom, nether quartz, nether gold and ancient debris.
+- Nether fortresses: bridges on pillars with fences, blaze spawners, nether wart rooms and loot chests.
+- Zombified piglins (they gang up if you hit one), ghasts with explosive fireballs you can punch back, blazes, wither skeletons with the Wither effect, and magma cubes that split.
+- Netherite: smelt ancient debris into scrap, make ingots, and upgrade diamond tools. Nether wart grows on soul sand.
+- Iron golems guard villages and can be built from four iron blocks and a pumpkin.
+- Villages follow Minecraft's spacing (one attempt per 34x34 chunks, at least 8 chunks apart) and 2% are abandoned zombie villages.
+
 v12.28 (2026-12-16)
 - Lumenfall ores like Minecraft 1.18+: coal, iron, copper, gold, redstone, lapis, diamond and emerald (inside mountains), each at its real depth and rarity, scaled to this world's height. Deepslate below y 14 with deepslate ores, plus tuff. Ores drop raw iron, gold and copper to smelt, and 2-5 copper, 4-5 redstone and 4-9 lapis
 - Lumenfall caves: ravines, plus lava lakes at the bottom of the world

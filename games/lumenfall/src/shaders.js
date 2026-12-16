@@ -8,7 +8,7 @@ precision highp sampler2DArray; precision highp sampler2DShadow;
 uniform mat4 uProj, uInvProj, uView, uInvView, uShadowMat;
 uniform vec3 uCamPos, uSunDir, uLightDir;
 uniform float uTime, uRain, uWetness, uNear, uFar, uFogFar, uMoonPhase, uEyeSky, uBlind, uShadowRadius;
-uniform int uEyeInWater;
+uniform int uEyeInWater;uniform int uDim; // 0 overworld, 1 nether, 2 end
 uniform vec2 uRes;
 #define PI 3.14159265
 #define TAU 6.28318531
@@ -77,6 +77,14 @@ vec3 starField(vec3 dir){
   return mix(vec3(0.7,0.8,1.),vec3(1.,0.85,0.7),hash13(c+7.))*s*tw*0.06*((h-0.9965)*285.+0.2);
 }
 vec3 getSky(vec3 dir,bool bodies){
+  if(uDim==1){ // the Nether: a hot, smoky red haze in every direction
+    float h=0.5+0.5*dir.y;
+    return mix(vec3(0.09,0.018,0.012),vec3(0.16,0.04,0.02),h)*(0.85+0.15*fbm(dir.xz*3.+uTime*0.02,2));
+  }
+  if(uDim==2){ // the End: a dark violet void with faint streaks
+    float st=fbm(dir.xz*6.+dir.y*3.,3);
+    return vec3(0.012,0.008,0.02)+vec3(0.04,0.03,0.06)*smoothstep(0.55,0.8,st);
+  }
   vec3 d=dir; float below=saturate(-d.y*3.); d.y=max(d.y,0.);d=normalize(d+vec3(0.,0.0001,0.));
   vec3 col=skyScatter(d,uSunDir,SUN_E);
   vec3 moonDir=-uSunDir;
@@ -109,6 +117,8 @@ vec3 getSky(vec3 dir,bool bodies){
   return col;
 }
 void getLightColors(out vec3 direct,out vec3 ambient){
+  if(uDim==1){direct=vec3(0.);ambient=vec3(0.34,0.17,0.11)*0.85;return;}
+  if(uDim==2){direct=vec3(0.);ambient=vec3(0.22,0.19,0.30)*0.8;return;}
   float sy=uSunDir.y;
   vec3 sunC=SUN_E*transmittance(max(sy,0.))*smoothstep(-0.02,0.08,sy);
   vec3 moonC=MOON_E*vec3(0.55,0.68,1.)*moonBrightness()*smoothstep(-0.02,0.08,-sy)*2.2;
@@ -500,7 +510,7 @@ void main(){
   if(depth>=1.){
     vec3 sky=getSky(wdir,true);
     #ifdef CLOUDS
-    vec4 cl=renderClouds(wdir,vDirect,vAmbient,dither);sky=sky*cl.a+cl.rgb;
+    if(uDim==0){vec4 cl=renderClouds(wdir,vDirect,vAmbient,dither);sky=sky*cl.a+cl.rgb;}
     #endif
     oCol=vec4(sky,1.);return;
   }
@@ -559,7 +569,7 @@ void main(){
   #endif
   float skyL=pow(sky,3.2);
   float up=n.y*0.5+0.5;
-  vec3 amb=vAmbient*skyL*(0.55+0.45*up)*AMBIENT_STRENGTH;
+  vec3 amb=vAmbient*(uDim>0?1.:skyL)*(0.55+0.45*up)*AMBIENT_STRENGTH;
   amb+=vec3(0.0025,0.0028,0.0035)*(1.-skyL);
   float bl=pow(blk,2.6)*BLOCKLIGHT_STRENGTH*uFlicker;
   vec3 blkC=vec3(1.,0.58,0.27)*bl*1.15;

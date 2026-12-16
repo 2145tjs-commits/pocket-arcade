@@ -40,8 +40,13 @@ const Game = {
     opt = opt || {};
     if (this.world) for (const ch of this.world.chunks.values()) this.renderer.freeChunk(ch);
     const seed = /^-?\d+$/.test(seedText) ? parseInt(seedText) : hashString(seedText);
-    this.seedText = seedText;
-    this.world = new World(seed, save ? save.edits : opt.edits || null);
+    this.seedText = seedText; this.worldSeed = seed;
+    this.dim = (save && save.dim) || opt.dim || 'overworld'; this.dimStore = {};
+    if (save && save.dimData) for (const k in save.dimData) this.dimStore[k] = save.dimData[k];
+    if (save && this.dim !== 'overworld') this.dimStore.overworld = { edits: save.edits, containers: save.containers || [] };
+    const cur = this.dim === 'overworld' ? { edits: save ? save.edits : opt.edits || null, containers: save ? save.containers : null } : (this.dimStore[this.dim] || {});
+    this.world = new World(seed, cur.edits || null, this.dim);
+    this.portalT = 0; this.portalCool = true; this.arrival = null; this.fireballs = [];
     this.player = new Player(); this.mobs = []; this.drops = []; this.remotes = new Map(); this.sorted = null; this.decay = []; this.decayKeys = new Set(); this.arrows = []; this.tnts = []; this.shake = 0; this.bowDraw = 0; this.villagesDone = new Set(); this.openChest = null; this.tradeWith = null;
     this.mode = (save && save.mode) || opt.mode || 'survival'; this.player.creative = this.mode === 'creative';
     this.time = save ? save.time : opt.time ?? 0.0; this.day = save ? save.day : opt.day || 0;
@@ -54,9 +59,10 @@ const Game = {
       const P = save.player; this.player.pos = P.pos; this.player.yaw = P.yaw; this.player.pitch = P.pitch;
       this.player.health = P.health; this.player.food = P.food; this.player.saturation = P.sat; this.player.selected = P.sel || 0;
       P.inv.forEach((s, i) => { this.player.inv.slots[i] = s; }); this.player.flying = !!P.fly && this.player.creative;
-      if (save.containers) this.world.containers = new Map(save.containers);
+      if (cur.containers) this.world.containers = new Map(cur.containers);
+      this.dragonDead = !!save.dragonDead;
       this.villagesDone = new Set(save.villages || []);
-      if (save.mobsSaved) for (const [x, y, z, prof, home] of save.mobsSaved) { const m = new Mob('villager', [x, y + 0.1, z]); m.prof = prof; m.home = home; this.mobs.push(m); }
+      if (save.mobsSaved && this.dim === 'overworld') for (const [x, y, z, prof, home, type] of save.mobsSaved) { const m = new Mob(type || 'villager', [x, y + 0.1, z]); m.prof = prof; m.home = home; this.mobs.push(m); }
       if (save.drops) this.drops = save.drops.map(d => { const o = new ItemDrop(d[0], d[1], d[2] === null ? undefined : d[2], [d[3], d[4], d[5]], [0, 0, 0], 0); o.age = d[6] || 0; return o; });
     } else { this.player.pos = [spawn[0] + 0.5, spawn[1], spawn[2] + 0.5]; this.player.yaw = Math.PI * 0.75; }
     this.demo = !!demo; this.inGame = false; this.spawnReady = !!save;
@@ -84,6 +90,7 @@ const Game = {
   beginLoading() { this.state = 'loading'; UI.show('loading'); AUDIO.init(); AUDIO.setVolume(this.settings.volume); },
   enterPlay() {
     const p = this.player;
+    if (this.arrival) { this.placeArrival(this.arrival); this.arrival = null; if (this.net && this.net.role === 'host') this.netResync(); }
     if (!this.spawnReady) { const y = this.world.surfaceY(Math.floor(p.pos[0]), Math.floor(p.pos[2])); if (y > 0) p.pos[1] = y + 1; p.spawn = [Math.floor(p.pos[0]), p.pos[1], Math.floor(p.pos[2])]; this.spawnReady = true; }
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // Space must not press the menu button again
     this.inGame = true; this.demo = false; this.state = 'play'; UI.show(null); UI.renderHotbar(); UI.statKey = ''; this.lockPointer();
@@ -98,12 +105,14 @@ const Game = {
   },
   saveData() {
     const p = this.player;
-    return { v: 1, mode: this.mode, seedText: this.seedText, time: this.time, day: this.day, rain: this.rain, rainTarget: this.rainTarget, weatherT: this.weatherT, tips: this.tips,
+    const ow = this.dim === 'overworld' ? { edits: this.world.serializeEdits(), containers: [...this.world.containers.entries()] } : (this.dimStore.overworld || { edits: null, containers: [] });
+    const dimData = {}; for (const k of ['nether', 'end']) { if (k === this.dim) dimData[k] = { edits: this.world.serializeEdits(), containers: [...this.world.containers.entries()] }; else if (this.dimStore[k]) dimData[k] = this.dimStore[k]; }
+    return { v: 1, mode: this.mode, dim: this.dim, dimData, dragonDead: !!this.dragonDead, seedText: this.seedText, time: this.time, day: this.day, rain: this.rain, rainTarget: this.rainTarget, weatherT: this.weatherT, tips: this.tips,
       player: { pos: p.pos, yaw: p.yaw, pitch: p.pitch, health: p.health, food: p.food, sat: p.saturation, sel: p.selected, inv: p.inv.slots, spawn: p.spawn, fly: p.flying },
-      containers: [...this.world.containers.entries()].filter(([, c]) => c.some(Boolean) || true), villages: [...(this.villagesDone || [])],
-      mobsSaved: this.mobs.filter((m) => m.type === 'villager' && !m.dead).map((m) => [m.pos[0], m.pos[1], m.pos[2], m.prof, m.home]),
+      containers: ow.containers, villages: [...(this.villagesDone || [])],
+      mobsSaved: this.dim !== 'overworld' ? [] : this.mobs.filter((m) => (m.type === 'villager' || m.type === 'iron_golem') && !m.dead).map((m) => [m.pos[0], m.pos[1], m.pos[2], m.prof, m.home, m.type]),
       drops: this.drops.slice(-200).map(d => [d.id, d.count, d.dur === undefined ? null : d.dur, +d.pos[0].toFixed(2), +d.pos[1].toFixed(2), +d.pos[2].toFixed(2), Math.round(d.age)]),
-      edits: this.world.serializeEdits() };
+      edits: ow.edits };
   },
   quitToTitle() { const wasGuest = this.net && this.net.role === 'guest'; this.save(); if (this.net) this.netClose(); this.inGame = false; this.state = 'title';
     if (wasGuest || this.leftGuest) { this.leftGuest = false; const s = this.readSave(); this.startWorld(s ? s.seedText : 'lumenfall', null, true); } this.state = 'title'; this.demo = true; UI.$('btnContinue').hidden = !this.readSave(); const s = this.readSave(); if (s) UI.$('continueInfo').textContent = this.saveInfo(s); UI.show('title'); },
@@ -270,7 +279,8 @@ const Game = {
   },
   recompile() { try { this.renderer.compileAll(this.settings); } catch (e) { this.fatal(e); } },
   respawn(silent) {
-    const p = this.player; p.dead = false; p.health = 20; p.food = 20; p.saturation = 5; p.air = 15; p.vel = [0, 0, 0]; p.inv.clear();
+    const p = this.player; p.dead = false; p.health = 20; p.food = 20; p.saturation = 5; p.air = 15; p.vel = [0, 0, 0]; p.inv.clear(); p.burn = 0; p.witherT = 0;
+    if (this.dim !== 'overworld') { this.changeDim('overworld', { pos: [p.spawn[0] + 0.5, p.spawn[1], p.spawn[2] + 0.5], portal: false }); return; }
     p.pos = [p.spawn[0] + 0.5, p.spawn[1], p.spawn[2] + 0.5];
     const y = this.world.surfaceY(p.spawn[0], p.spawn[2]); if (y > 0) p.pos[1] = y + 1;
     p.fallStart = null; UI.statKey = '';
@@ -308,6 +318,8 @@ const Game = {
       for (const q of p.inv.slots) if (q) { had = true; this.spawnDrop(q.id, q.count, q.dur, [p.pos[0], p.pos[1] + 1, p.pos[2]], [(Math.random() - 0.5) * 5, 3 + Math.random() * 3, (Math.random() - 0.5) * 5], 1); }
       p.inv.clear();
       this.state = 'dead'; UI.$('deathMsg').textContent = `You ${p.lastDamage || 'died'}.`; UI.$('deathDays').textContent = `Survived ${this.day + 1} day${this.day ? 's' : ''}.${had ? ' Your items were dropped where you fell.' : ''}`; if (document.pointerLockElement) document.exitPointerLock(); UI.show('death'); this.save(); return; }
+    this.portalTick(dt);
+    if (this.state !== 'play') return;
     // targeting
     const eye = p.eyePos, fwd = p.forward;
     const hit = w.raycast(eye, fwd, 4.6, false);
@@ -336,7 +348,7 @@ const Game = {
           if (this.swing < 0.3) this.swing = 1;
           if (this.breakP >= 1) this.breakBlock(t, def, tool); 
         }
-      } else if (this.mouse.leftEdge) { this.swing = 1; AUDIO.play('swing'); }
+      } else if (this.mouse.leftEdge) { this.swing = 1; if (!this.deflectFireball()) AUDIO.play('swing'); }
     } else { this.breakP = 0; this.breakKey = null; this.breakCd = 0; }
     this.mouse.leftEdge = false;
     // bow: hold right to draw, release to loose
@@ -391,10 +403,12 @@ const Game = {
     else if (def.crop !== undefined) { // wheat: ripe gives wheat and 0-3 seeds, otherwise a seed back
       if (def.crop === 3) { this.spawnDrop(I.WHEAT, 1, undefined, at); this.spawnDrop(I.WHEAT_SEEDS, Math.floor(Math.random() * 4), undefined, at); } else this.spawnDrop(I.WHEAT_SEEDS, 1, undefined, at);
     }
+    else if (def.wart !== undefined) this.spawnDrop(I.NETHER_WART, def.wart === 2 ? 2 + Math.floor(Math.random() * 3) : 1, undefined, at);
     else if (def.id === B.TALL_GRASS) { if (Math.random() < 0.125) this.spawnDrop(I.WHEAT_SEEDS, 1, undefined, at); }
     else if (def.drop !== null && canHarvest) { const r = ORE_DROPS[def.id]; this.spawnDrop(def.drop, r ? r[0] + Math.floor(Math.random() * (r[1] - r[0] + 1)) : 1, undefined, at); }
     if (def.id === B.CHEST) this.dropChest(t.x, t.y, t.z, at);
     if (def.id === B.SUGAR_CANE) for (let yy = t.y + 1; w.getBlock(t.x, yy, t.z) === B.SUGAR_CANE; yy++) { this.setBlockNet(t.x, yy, t.z, B.AIR); if (drops) this.spawnDrop(B.SUGAR_CANE, 1, undefined, [t.x + 0.5, yy + 0.3, t.z + 0.5]); }
+    if (def.id === B.SOUL_SAND) { const up = w.getBlock(t.x, t.y + 1, t.z); if (BLOCKS[up].wart !== undefined) { this.setBlockNet(t.x, t.y + 1, t.z, B.AIR); if (drops) this.spawnDrop(I.NETHER_WART, 1, undefined, at); } }
     if (def.id === B.FARMLAND || def.id === B.SAND || def.id === B.GRASS) { const up = w.getBlock(t.x, t.y + 1, t.z); if (BLOCKS[up].crop !== undefined || up === B.SUGAR_CANE) { this.setBlockNet(t.x, t.y + 1, t.z, B.AIR); if (drops) this.spawnDrop(BLOCKS[up].crop !== undefined ? I.WHEAT_SEEDS : B.SUGAR_CANE, 1, undefined, at); } }
     else if (!canHarvest && def.tier > 0) UI.toast(def.tier >= 2 ? 'Needs a stone pickaxe or better.' : 'Needs a pickaxe.');
     if (drops && def.mat === MAT.LEAVES && Math.random() < 0.06) this.spawnDrop(I.APPLE, 1, undefined, at);
@@ -411,6 +425,14 @@ const Game = {
     else if (m.type === 'skeleton') { some(I.BONE, 2); some(I.ARROW, 2); if (Math.random() < 0.06) this.spawnDrop(I.BOW, 1, 200 + Math.floor(Math.random() * 150), at); }
     else if (m.type === 'creeper') some(I.GUNPOWDER, 2);
     else if (m.type === 'spider') { some(I.STRING, 2); if (Math.random() < 0.33) this.spawnDrop(I.SPIDER_EYE, 1, undefined, at); }
+    else if (m.type === 'zombified_piglin') { some(I.ROTTEN_FLESH, 1); some(I.GOLD_NUGGET, 1); if (Math.random() < 0.025) this.spawnDrop(I.GOLD_INGOT, 1, undefined, at); }
+    else if (m.type === 'ghast') { some(I.GHAST_TEAR, 1); some(I.GUNPOWDER, 2); }
+    else if (m.type === 'blaze') some(I.BLAZE_ROD, 1);
+    else if (m.type === 'wither_skeleton') { if (Math.random() < 0.33) this.spawnDrop(I.COAL, 1, undefined, at); some(I.BONE, 2); if (Math.random() < 0.025) this.spawnDrop(B.WITHER_SKULL, 1, undefined, at); }
+    else if (m.type === 'iron_golem') { this.spawnDrop(I.IRON_INGOT, 3 + Math.floor(Math.random() * 3), undefined, at); some(B.FLOWER, 2); }
+    else if (m.type === 'magma_cube') {
+      if (m.size > 1) { if (Math.random() < 0.25) this.spawnDrop(I.MAGMA_CREAM, 1, undefined, at); const n = 2 + Math.floor(Math.random() * 3); for (let k = 0; k < n; k++) { const c = new Mob('magma_cube', [m.pos[0] + (Math.random() - 0.5) * m.hw, m.pos[1] + 0.3, m.pos[2] + (Math.random() - 0.5) * m.hw]); c.setSize(m.size / 2); this.mobs.push(c); } }
+    }
   },
   // ---------- item drops ----------
   spawnDrop(id, count, dur, pos, vel, pickDelay) {
@@ -555,6 +577,7 @@ const Game = {
     const x = hit.x + (hit.id === B.WATER || hit.id === B.LAVA ? 0 : hit.face[0]), y = hit.y + (hit.id === B.WATER || hit.id === B.LAVA ? 0 : hit.face[1]), z = hit.z + (hit.id === B.WATER || hit.id === B.LAVA ? 0 : hit.face[2]);
     const cur = w.getBlock(x, y, z); if (!(cur === B.AIR || cur === B.WATER || cur === B.LAVA || BLOCKS[cur].kind === 'plant')) return;
     let place = item.id === I.WATER_BUCKET ? B.WATER : B.LAVA;
+    if (place === B.WATER && this.dim === 'nether') { AUDIO.play('lavaPop', [x, y, z]); UI.toast('The water boils away.'); if (!p.creative) { p.inv.slots[p.selected] = { id: I.BUCKET, count: 1 }; UI.renderHotbar(); } return; }
     const n6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
     if (place === B.WATER) { for (const [a, b, c] of n6) if (w.getBlock(x + a, y + b, z + c) === B.LAVA) { this.setBlockNet(x + a, y + b, z + c, B.OBSIDIAN); AUDIO.play('lavaPop', [x, y, z]); } }
     else if (n6.some(([a, b, c]) => w.getBlock(x + a, y + b, z + c) === B.WATER)) { place = B.OBSIDIAN; AUDIO.play('lavaPop', [x, y, z]); }
@@ -604,9 +627,12 @@ const Game = {
       if (this.villagesDone.has(V.id) || Math.hypot(V.cx - p.pos[0], V.cz - p.pos[2]) > 70) continue;
       const ch = w.getChunk(Math.floor(V.cx / CS), Math.floor(V.cz / CS)); if (!ch || ch.state < 2) continue;
       this.villagesDone.add(V.id);
-      for (let k = 0; k < V.people; k++) {
+      for (let k = 0; k < V.people + 1; k++) {
         const x = V.cx + Math.round((Math.random() - 0.5) * 16), z = V.cz + Math.round((Math.random() - 0.5) * 16), y = w.surfaceY(x, z);
-        if (y < 0) continue; const m = new Mob('villager', [x + 0.5, y + 1, z + 0.5]); m.prof = PROF_LIST[k % PROF_LIST.length]; m.home = [V.cx, V.cz]; this.mobs.push(m);
+        if (y < 0) continue;
+        const golem = k === V.people, type = V.abandoned ? 'zombie' : golem ? 'iron_golem' : 'villager'; // one iron golem guards each village
+        if (V.abandoned && golem) continue;
+        const m = new Mob(type, [x + 0.5, y + 1, z + 0.5]); m.home = [V.cx, V.cz]; if (type === 'villager') m.prof = PROF_LIST[k % PROF_LIST.length]; if (V.abandoned) m.persist = true; this.mobs.push(m);
       }
     }
   },
@@ -618,7 +644,79 @@ const Game = {
       const x = Math.floor(p.pos[0] + (Math.random() - 0.5) * 64), z = Math.floor(p.pos[2] + (Math.random() - 0.5) * 64), y = Math.floor(p.pos[1] + (Math.random() - 0.5) * 16);
       const id = w.getBlock(x, y, z), d = BLOCKS[id]; if (!d) continue;
       if (d.crop !== undefined && d.crop < 3 && Math.random() < 0.35 && (w.getLight(x, y, z) >> 4) >= 9) this.setBlockNet(x, y, z, id + 1);
+      else if (d.wart !== undefined && d.wart < 2 && Math.random() < 0.2) this.setBlockNet(x, y, z, id + 1);
       else if (id === B.SUGAR_CANE && w.getBlock(x, y + 1, z) === B.AIR && Math.random() < 0.2) { let hgt = 1; while (w.getBlock(x, y - hgt, z) === B.SUGAR_CANE) hgt++; if (hgt < 3) this.setBlockNet(x, y + 1, z, B.SUGAR_CANE); }
+    }
+  },
+  checkGolem(x, y, z) {
+    const w = this.world; if (w.getBlock(x, y - 1, z) !== B.IRON_BLOCK || w.getBlock(x, y - 2, z) !== B.IRON_BLOCK) return;
+    for (const [ax, az] of [[1, 0], [0, 1]]) {
+      if (w.getBlock(x + ax, y - 1, z + az) === B.IRON_BLOCK && w.getBlock(x - ax, y - 1, z - az) === B.IRON_BLOCK) {
+        this.setBlocksNet([[x, y, z, B.AIR], [x, y - 1, z, B.AIR], [x, y - 2, z, B.AIR], [x + ax, y - 1, z + az, B.AIR], [x - ax, y - 1, z - az, B.AIR]]);
+        const g = new Mob('iron_golem', [x + 0.5, y - 2, z + 0.5]); g.home = [x, z]; this.mobs.push(g); AUDIO.play('golemHurt', [x, y, z]); UI.toast('An iron golem!'); return;
+      }
+    }
+  },
+  alertPiglins(src) { for (const m of this.mobs) if (m.type === 'zombified_piglin' && !m.dead && Math.hypot(m.pos[0] - src.pos[0], m.pos[2] - src.pos[2]) < 16) m.anger = 30; },
+  fireball(pos, vel, owner, big) {
+    this.fireballs = this.fireballs || []; this.fireballs.push(new Fireball(pos, vel, owner, big));
+    AUDIO.play(big ? 'fireballBig' : 'fireball', pos);
+  },
+  updateFireballs(dt) {
+    const w = this.world, p = this.player; this.fireballs = this.fireballs || [];
+    for (const f of this.fireballs) {
+      f.age += dt; if (f.age > 12) { f.gone = true; continue; }
+      const step = [f.vel[0] * dt, f.vel[1] * dt, f.vel[2] * dt], len = Math.hypot(...step), dir = step.map((v) => v / (len || 1)), r = f.big ? 0.5 : 0.15;
+      let hit = null, best = len + r;
+      const people = [{ e: p, local: true }]; for (const q of this.remotes.values()) if (q.pos && !q.dead) people.push({ e: q });
+      for (const q of people) { if (q.local && (p.dead || this.state === 'dead')) continue; if (f.owner === 'player') continue; const tt = Mob.prototype.rayHit.call({ pos: q.e.pos, hw: 0.3 + r, h: 1.8 + r }, f.pos, dir, best); if (tt >= 0 && tt < best) { best = tt; hit = q.e; } }
+      for (const m of this.mobs) { if (m.dead || (f.owner === m.type && f.age < 1.5) || (f.owner !== 'player' && m.type === f.owner)) continue; const tt = Mob.prototype.rayHit.call({ pos: m.pos, hw: m.hw + r, h: m.h + r }, f.pos, dir, best); if (tt >= 0 && tt < best) { best = tt; hit = m; } }
+      let block = false; for (let d = 0.1; d <= Math.min(best, len); d += 0.1) if (w.isSolid(Math.floor(f.pos[0] + dir[0] * d), Math.floor(f.pos[1] + dir[1] * d), Math.floor(f.pos[2] + dir[2] * d))) { block = true; best = d; hit = null; break; }
+      if (hit || block) {
+        for (let i = 0; i < 3; i++) f.pos[i] += dir[i] * Math.max(0, best - 0.1);
+        f.gone = true;
+        if (f.big) { if (hit) { if (hit instanceof Mob) { if (hit.damage(6, f.pos) && hit.dead) this.mobDrops(hit); } else hit.hurt(6, 'was fireballed by a ghast', null); } this.explode(f.pos, 1, f); }
+        else if (hit) { if (hit instanceof Mob) { if (hit.damage(5, f.pos) && hit.dead) this.mobDrops(hit); } else { hit.hurt(5, 'was fireballed by a blaze', [dir[0] * 3, 2, dir[2] * 3]); hit.burn = 5; } AUDIO.play('lavaPop', f.pos); }
+        continue;
+      }
+      for (let i = 0; i < 3; i++) f.pos[i] += step[i];
+    }
+    this.fireballs = this.fireballs.filter((f) => !f.gone);
+  },
+  // punch a ghast's fireball back where you're looking
+  deflectFireball() {
+    const p = this.player, e = p.eyePos, d = p.forward;
+    for (const f of this.fireballs || []) { if (!f.big) continue; const t = Mob.prototype.rayHit.call({ pos: [f.pos[0], f.pos[1] - 0.6, f.pos[2]], hw: 0.8, h: 1.2 }, e, d, 4.5); if (t >= 0) { const sp = Math.hypot(...f.vel) * 1.3; f.vel = d.map((v) => v * sp); f.owner = 'player'; f.age = 0; AUDIO.play('hit', f.pos); return true; } }
+    return false;
+  },
+  spawnNether(anchors) {
+    const w = this.world, cap = this.mobs.filter((m) => !m.dead).length;
+    // blaze spawners in fortresses keep topping up blazes nearby
+    this.spawnerT = (this.spawnerT || 0) - 1.2;
+    if (this.spawnerT <= 0) {
+      this.spawnerT = 6 + Math.random() * 6;
+      for (const a of anchors) for (const sp of w.spawnersNear(a[0], a[1], a[2], 16)) {
+        const near = this.mobs.filter((m) => m.type === 'blaze' && !m.dead && Math.hypot(m.pos[0] - sp[0], m.pos[2] - sp[2]) < 16).length;
+        for (let k = 0; k < 1 + Math.floor(Math.random() * 3) && near + k < 6; k++) { const x = sp[0] + (Math.random() - 0.5) * 8, z = sp[2] + (Math.random() - 0.5) * 8; if (!w.isSolid(Math.floor(x), sp[1], Math.floor(z))) this.mobs.push(new Mob('blaze', [x, sp[1], z])); }
+      }
+    }
+    if (cap >= 16 || Math.random() < 0.55) return;
+    const a = anchors[Math.floor(Math.random() * anchors.length)];
+    for (let tries = 0; tries < 6; tries++) {
+      const ang = Math.random() * 6.283, r = 16 + Math.random() * 28, x = Math.floor(a[0] + Math.cos(ang) * r), z = Math.floor(a[2] + Math.sin(ang) * r);
+      const ch = w.getChunk(Math.floor(x / CS), Math.floor(z / CS)); if (!ch || ch.state < 2) continue;
+      const fort = w.fortressAt(x, a[1], z);
+      let y = -1; for (let yy = Math.min(WH - 4, Math.floor(a[1]) + 16); yy > NETHER_LAVA; yy--) if (w.isSolid(x, yy - 1, z) && w.getBlock(x, yy - 1, z) !== B.LAVA && w.getBlock(x, yy, z) === B.AIR && w.getBlock(x, yy + 1, z) === B.AIR) { y = yy; break; }
+      if (y < 0) continue;
+      const r2 = Math.random();
+      if (fort && Math.abs(y - fort.y - 1) < 3) { this.mobs.push(new Mob(r2 < 0.6 ? 'wither_skeleton' : r2 < 0.8 ? 'zombified_piglin' : 'magma_cube', [x + 0.5, y, z + 0.5])); return; }
+      if (r2 < 0.18 && this.mobs.filter((m) => m.type === 'ghast' && !m.dead).length < 3) { // ghasts need open air
+        let open = true; for (let k = 2; k < 10 && open; k++) if (w.getBlock(x, y + k, z) !== B.AIR) open = false;
+        if (open) { this.mobs.push(new Mob('ghast', [x + 0.5, y + 4, z + 0.5])); return; }
+      }
+      if (r2 < 0.32) { this.mobs.push(new Mob('magma_cube', [x + 0.5, y, z + 0.5])); return; }
+      const n = 2 + Math.floor(Math.random() * 3); for (let k = 0; k < n; k++) this.mobs.push(new Mob('zombified_piglin', [x + 0.5 + (k % 2), y, z + 0.5 + (k >> 1)])); // they come in groups
+      return;
     }
   },
   fireArrow(pos, vel, owner, dmg) {
@@ -717,6 +815,10 @@ const Game = {
       if (this.mouse.rightEdge && (t.id === B.GRASS || t.id === B.DIRT || t.id === B.DIRT_PATH) && w.getBlock(t.x, t.y + 1, t.z) === B.AIR) { this.setBlockNet(t.x, t.y, t.z, B.FARMLAND); AUDIO.dig(BLOCKS[B.DIRT]); this.useTool(1); this.swing = 1; }
       this.placeCd = 0.25; return;
     }
+    if (item && item.id === I.NETHER_WART) {
+      if (this.mouse.rightEdge && t && t.id === B.SOUL_SAND && w.getBlock(t.x, t.y + 1, t.z) === B.AIR) { this.setBlockNet(t.x, t.y + 1, t.z, B.NETHER_WART0); AUDIO.play('place'); if (!p.creative) { p.held.count--; if (!p.held.count) p.inv.slots[p.selected] = null; } UI.renderHotbar(); this.swing = 1; }
+      this.placeCd = 0.25; return;
+    }
     if (item && item.id === I.WHEAT_SEEDS) {
       if (this.mouse.rightEdge && t && t.id === B.FARMLAND && w.getBlock(t.x, t.y + 1, t.z) === B.AIR) { this.setBlockNet(t.x, t.y + 1, t.z, B.WHEAT0); AUDIO.play('place'); if (!p.creative) { p.held.count--; if (!p.held.count) p.inv.slots[p.selected] = null; } UI.renderHotbar(); this.swing = 1; }
       this.placeCd = 0.25; return;
@@ -730,8 +832,9 @@ const Game = {
       return;
     }
     if (item && item.id === I.FLINT_AND_STEEL) {
+      if (t && t.id === B.OBSIDIAN && this.mouse.rightEdge && this.tryLightPortal(t)) { this.useTool(1); this.swing = 1; this.placeCd = 0.3; return; }
       if (t && t.id === B.TNT && this.mouse.rightEdge) { this.setBlockNet(t.x, t.y, t.z, B.AIR); this.primeTNT(t.x, t.y, t.z, 4); AUDIO.play('ignite', [t.x, t.y, t.z]); this.useTool(1); this.swing = 1; }
-      else if (t && this.mouse.rightEdge) UI.toast('Use flint and steel on TNT.');
+      else if (t && this.mouse.rightEdge) UI.toast('Light TNT, or the inside of an obsidian portal frame (4 wide, 5 tall).');
       this.placeCd = 0.3; return;
     }
     if (!item || item.block === undefined || !t) return;
@@ -754,6 +857,8 @@ const Game = {
     }
     this.setBlockNet(x, y, z, def.id);
     if (def.id === B.CHEST) this.world.containers.set(x + ',' + y + ',' + z, new Array(27).fill(null));
+    if (def.id === B.PUMPKIN || def.id === B.JACK_O_LANTERN) this.checkGolem(x, y, z);
+    if (def.id === B.WITHER_SKULL && this.checkWither) this.checkWither(x, y, z);
     AUDIO.dig(def); AUDIO.play('place');
     if (!p.creative) { p.held.count--; if (!p.held.count) p.inv.slots[p.selected] = null; }
     this.placeCd = 0.22; this.swing = 1; UI.renderHotbar();
@@ -763,7 +868,9 @@ const Game = {
     const w = this.world, me = this.player;
     const anchors = [me.pos]; for (const r of this.remotes.values()) if (r.pos && !r.dead) anchors.push(r.pos);
     const near = q => anchors.some(a => Math.hypot(q[0] - a[0], q[2] - a[2]) < 90);
-    this.mobs = this.mobs.filter(m => !(m.dead && m.deathT > 1) && near(m.pos));
+    this.mobs = this.mobs.filter(m => !(m.dead && m.deathT > 1) && (near(m.pos) || m.type === 'villager' || m.type === 'iron_golem'));
+    if (this.dim === 'nether') { this.spawnNether(anchors); return; }
+    if (this.dim !== 'overworld') return;
     const ap = anchors[Math.floor(Math.random() * anchors.length)], p = { pos: ap };
     { const ch = w.getChunk(Math.floor(ap[0] / CS), Math.floor(ap[2] / CS)); if (!ch || ch.state < 2) return; }
     const pigs = this.mobs.filter(m => m.type === 'pig').length, zs = this.mobs.filter(m => m.T.hostile).length;
@@ -901,7 +1008,7 @@ const Game = {
     const playing = this.state === 'play' || this.state === 'inventory' || (online && this.state !== 'title' && this.state !== 'loading');
     const sunA = this.time * Math.PI * 2, tilt = -25 * Math.PI / 180;
     const sunDir = [Math.cos(sunA), Math.sin(sunA) * Math.cos(tilt), Math.sin(sunA) * Math.sin(tilt)];
-    const isDay = sunDir[1] > 0; // the sun is up for exactly half of DAY_LEN
+    const isDay = this.dim === 'overworld' && sunDir[1] > 0; // the sun is up for exactly half of DAY_LEN (and never in the Nether or the End)
     if (playing || this.demo) {
       this.time += dt / DAY_LEN * (this.demo ? 6 : 1); if (this.time >= 1) { this.time -= 1; this.day++; }
       this.weather(dt);
@@ -927,7 +1034,8 @@ const Game = {
         this.updateDecay(dt);
         this.updateArrows(dt);
         this.updateTNT(dt);
-        this.growPlants(dt);
+        this.updateFireballs(dt);
+        if (this.dim !== 'end') this.growPlants(dt);
         this.villageT = (this.villageT || 0) - dt; if (this.villageT <= 0) { this.villageT = 2; this.spawnVillagers(); }
       }
       if (this.net) this.netTick(dt);
@@ -963,16 +1071,17 @@ const Game = {
     const F = {
       proj, invProj: M4.invert(proj), view, invView: M4.invert(view), camPos: cam, sunDir,
       lightDir: sunDir[1] > 0 ? sunDir : [-sunDir[0], -sunDir[1], -sunDir[2]], time: performance.now() / 1000 % 3600,
-      rain: this.rain, wetness: this.wetness, near, far, fogFar: S.renderDist * CS, moonPhase: this.day % 8, eyeSky: this.eyeSky,
+      rain: this.dim === 'overworld' ? this.rain : 0, wetness: this.dim === 'overworld' ? this.wetness : 0, near, far, fogFar: this.dim === 'nether' ? Math.min(S.renderDist * CS, 70) : S.renderDist * CS, dim: this.dim === 'nether' ? 1 : this.dim === 'end' ? 2 : 0, moonPhase: this.day % 8, eyeSky: this.eyeSky,
       eyeInWater: eyeIn, dt, flicker: 0.9 + 0.1 * Math.sin(t * 0.011) * Math.sin(t * 0.0173 + 1.3),
       heldLight: this.inGame && heldId === B.TORCH ? 14 / 15 : 0, handLight: [1, 0],
       ripples: this.rippleUniforms(cam), hurt: this.inGame ? p.hurtFlash : 0, healthLow: this.inGame && p.health <= 6 ? 0.5 + 0.5 * Math.sin(t * 0.006) : 0,
     };
     if (this.inGame && this.target) { const tg = this.target; F.sel = [tg.x - cam[0], tg.y - cam[1], tg.z - cam[2]]; F.breakProgress = this.breakP; }
-    const ents = this.mobs.map(m => ({ parts: m.parts(cam), light: m.light, hurt: m.hurtT > 0.25 || m.burnT > 0.7 ? 0.8 : 0 }));
+    const ents = this.mobs.map(m => ({ parts: m.parts(cam), light: m.type === 'blaze' || m.type === 'magma_cube' ? [m.light[0], 1] : m.light, hurt: m.hurtT > 0.25 || m.burnT > 0.7 ? 0.8 : 0 }));
     for (const r of this.remotes.values()) if (r.pos && !r.dead) ents.push({ parts: r.parts(cam), light: r.light, hurt: r.hurtT > 0.25 ? 0.6 : 0 });
     for (const a of this.arrows) if (Math.abs(a.pos[0] - cam[0]) < 80 && Math.abs(a.pos[2] - cam[2]) < 80) ents.push({ parts: a.parts(cam), light: a.light, hurt: 0 });
     for (const tn of this.tnts) ents.push({ parts: tn.parts(cam), light: [Math.max(tn.light[0], 0.6), 1], hurt: 0 });
+    for (const f of this.fireballs || []) ents.push({ parts: f.parts(cam), light: [1, 1], hurt: 0 });
     const dm = this.drops.length ? this.dropMesh(cam) : null;
     this.renderer.setDropMesh(dm && dm.mesh, dm && dm.ranges);
     let hand = null;

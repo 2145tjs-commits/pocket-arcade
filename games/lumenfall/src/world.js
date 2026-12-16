@@ -40,9 +40,9 @@ class Chunk {
 }
 
 class World {
-  constructor(seed, edits) {
+  constructor(seed, edits, dim) {
     initBlockTables();
-    this.seed = seed | 0;
+    this.seed = seed | 0; this.dim = dim || 'overworld'; this.noSky = this.dim === 'nether'; // the Nether has a ceiling and no sky light
     this.chunks = new Map();
     this.edits = new Map(); // key -> Map(index -> id)
     if (edits) for (const k in edits) this.edits.set(k, new Map(edits[k]));
@@ -78,6 +78,11 @@ class World {
   }
 
   generate(ch) {
+    if (this.dim !== 'overworld') {
+      if (this.dim === 'nether') this.genNether(ch); else this.genEnd(ch);
+      const ed = this.edits.get(ckey(ch.cx, ch.cz)); if (ed) for (const [i, id] of ed) ch.blocks[i] = id;
+      this.updateHeightmap(ch); ch.state = 1; return;
+    }
     const bx = ch.cx * CS, bz = ch.cz * CS, bl = ch.blocks, seed = this.seed;
     const cols = new Array(CS * CS);
     for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
@@ -204,7 +209,7 @@ class World {
     let qh = 0, qt = 0;
     // sky columns
     for (let z = 0; z < R; z++) for (let x = 0; x < R; x++) {
-      let v = 15;
+      let v = this.noSky ? 0 : 15;
       for (let y = WH - 1; y >= 0; y--) {
         const i = (y * R + z) * R + x, op = LIGHT_OP[RB[i]];
         if (op >= 15) break; v -= op; if (v <= 0) break; RS[i] = v;
@@ -273,6 +278,7 @@ class World {
         if (opaque.n + 4 <= opaque.cap) { opaque.vert(x, yy, z, 2, tile, def.mat, 0, S, L, 255, 2); opaque.vert(x + 1, yy, z, 2, tile, def.mat, 1, S, L, 255, 2); opaque.vert(x + 1, yy, z + 1, 2, tile, def.mat, 3, S, L, 255, 2); opaque.vert(x, yy, z + 1, 2, tile, def.mat, 2, S, L, 255, 2); opaque.quad(false); }
         continue;
       }
+      if (def.kind === 'skull') { const l = pl(x, y, z); opaque.box(x + 0.25, y, z + 0.25, x + 0.75, y + 0.5, z + 0.75, TILE[def.tiles[1]], def.mat, l >> 4, l & 15); continue; }
       if (def.kind === 'post') { // fences: a post plus rails toward neighbouring fences and walls
         const l = pl(x, y, z), S = l >> 4, L = l & 15, tile = TILE[def.tiles[1]];
         opaque.box(x + 0.375, y, z + 0.375, x + 0.625, y + 1, z + 0.625, tile, def.mat, S, L);
@@ -318,7 +324,7 @@ class World {
   getLight(x, y, z) {
     if (y >= WH) return 0xF0; if (y < 0) return 0;
     const cx = Math.floor(x / CS), cz = Math.floor(z / CS), ch = this.chunks.get(ckey(cx, cz));
-    if (!ch || ch.state < 2) return 0xF0;
+    if (!ch || ch.state < 2) return this.noSky ? 0 : 0xF0;
     return ch.light[idx3(x - cx * CS, y, z - cz * CS)];
   }
   setBlock(x, y, z, id) {

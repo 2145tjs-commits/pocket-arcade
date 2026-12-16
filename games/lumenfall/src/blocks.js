@@ -13,6 +13,10 @@ const B = {
   GOLD_BLOCK: 55, COPPER_BLOCK: 56, REDSTONE_BLOCK: 57, LAPIS_BLOCK: 58, EMERALD_BLOCK: 59, LAVA: 60, OBSIDIAN: 61, CHEST: 62,
   FENCE: 63, RAIL: 64, COBWEB: 65, DIRT_PATH: 66, FARMLAND: 67, WHEAT0: 68, WHEAT1: 69, WHEAT2: 70, WHEAT3: 71, SUGAR_CANE: 72,
   HAY_BALE: 73, COBBLED_DEEPSLATE: 74, TUFF: 75, CALCITE: 76,
+  NETHERRACK: 77, SOUL_SAND: 78, SOUL_SOIL: 79, NETHER_QUARTZ_ORE: 80, NETHER_GOLD_ORE: 81, ANCIENT_DEBRIS: 82, NETHER_BRICKS: 83,
+  NETHER_BRICK_FENCE: 84, NETHER_WART_BLOCK: 85, MAGMA_BLOCK: 86, CRIMSON_NYLIUM: 87, CRIMSON_STEM: 88, CRIMSON_PLANKS: 89, SHROOMLIGHT: 90,
+  BASALT: 91, BLACKSTONE: 92, QUARTZ_BLOCK: 93, NETHER_PORTAL: 94, SPAWNER: 95, NETHER_WART0: 96, NETHER_WART1: 97, NETHER_WART2: 98,
+  WITHER_SKULL: 99, NETHERITE_BLOCK: 100,
 };
 // Item ids for non-block items start at 256
 const I = {
@@ -24,6 +28,8 @@ const I = {
   RAW_IRON: 293, RAW_GOLD: 294, RAW_COPPER: 295, GOLD_INGOT: 296, COPPER_INGOT: 297, REDSTONE: 298, LAPIS: 299, EMERALD: 300,
   BUCKET: 301, WATER_BUCKET: 302, LAVA_BUCKET: 303, WHEAT_SEEDS: 304, WHEAT: 305, BREAD: 306, PAPER: 307,
   WOOD_HOE: 309, STONE_HOE: 310, IRON_HOE: 311, DIAMOND_HOE: 312, GOLD_SWORD: 313, GOLD_PICK: 314, GOLDEN_APPLE: 315,
+  NETHER_QUARTZ: 316, GOLD_NUGGET: 317, NETHERITE_SCRAP: 318, NETHERITE_INGOT: 319, NETHER_BRICK: 320, NETHER_WART: 321, BLAZE_ROD: 322,
+  BLAZE_POWDER: 323, GHAST_TEAR: 324, MAGMA_CREAM: 325, NETHERITE_SWORD: 326, NETHERITE_PICK: 327, NETHERITE_AXE: 328, NETHERITE_SHOVEL: 329,
 };
 
 // tile names → layer index in the texture array (filled by textures.js)
@@ -114,6 +120,29 @@ defBlock(B.DIRT_PATH, { name: 'Dirt Path', tiles: ['dirt_path', 'dirt_path_side'
 defBlock(B.FARMLAND, { name: 'Farmland', tiles: ['farmland', 'dirt', 'dirt'], hardness: 0.9, tool: 'shovel', drop: B.DIRT, sound: 'gravel' });
 for (let k = 0; k < 4; k++) defBlock(B.WHEAT0 + k, { name: 'Wheat Crops', kind: 'plant', solid: false, opaque: false, tiles: 'wheat_' + k, hardness: 0, drop: null, mat: MAT.PLANT, sound: 'grass', crop: k });
 defBlock(B.SUGAR_CANE, { name: 'Sugar Cane', kind: 'plant', solid: false, opaque: false, tiles: 'sugar_cane', hardness: 0, mat: MAT.PLANT, sound: 'grass' });
+// ---------- the Nether ----------
+defBlock(B.NETHERRACK, { name: 'Netherrack', tiles: 'netherrack', hardness: 2, tool: 'pick', tier: 1 });
+defBlock(B.SOUL_SAND, { name: 'Soul Sand', tiles: 'soul_sand', hardness: 0.75, tool: 'shovel', sound: 'sand' });
+defBlock(B.SOUL_SOIL, { name: 'Soul Soil', tiles: 'soul_soil', hardness: 0.75, tool: 'shovel', sound: 'sand' });
+defBlock(B.NETHER_QUARTZ_ORE, { name: 'Nether Quartz Ore', tiles: 'nether_quartz_ore', hardness: 4.5, tool: 'pick', tier: 1, drop: I.NETHER_QUARTZ });
+defBlock(B.NETHER_GOLD_ORE, { name: 'Nether Gold Ore', tiles: 'nether_gold_ore', hardness: 4.5, tool: 'pick', tier: 1, drop: I.GOLD_NUGGET });
+defBlock(B.ANCIENT_DEBRIS, { name: 'Ancient Debris', tiles: ['ancient_debris_top', 'ancient_debris', 'ancient_debris_top'], hardness: 150, tool: 'pick', tier: 4 });
+defBlock(B.NETHER_BRICKS, { name: 'Nether Bricks', tiles: 'nether_bricks', hardness: 10, tool: 'pick', tier: 1 });
+defBlock(B.NETHER_BRICK_FENCE, { name: 'Nether Brick Fence', kind: 'post', opaque: false, tiles: 'nether_bricks', hardness: 10, tool: 'pick', tier: 1 });
+defBlock(B.NETHER_WART_BLOCK, { name: 'Nether Wart Block', tiles: 'nether_wart_block', hardness: 1.5, tool: 'hoe', sound: 'grass' });
+defBlock(B.MAGMA_BLOCK, { name: 'Magma Block', tiles: 'magma', hardness: 2.5, tool: 'pick', tier: 1, light: 3, mat: MAT.TORCH });
+defBlock(B.CRIMSON_NYLIUM, { name: 'Crimson Nylium', tiles: ['crimson_nylium', 'crimson_nylium_side', 'netherrack'], hardness: 2, tool: 'pick', tier: 1, drop: B.NETHERRACK });
+defBlock(B.CRIMSON_STEM, { name: 'Crimson Stem', tiles: ['crimson_stem_top', 'crimson_stem', 'crimson_stem_top'], hardness: 3, tool: 'axe', sound: 'wood' });
+defBlock(B.CRIMSON_PLANKS, { name: 'Crimson Planks', tiles: 'crimson_planks', hardness: 3, tool: 'axe', sound: 'wood' });
+defBlock(B.SHROOMLIGHT, { name: 'Shroomlight', tiles: 'shroomlight', hardness: 1.5, light: 15, mat: MAT.TORCH, sound: 'grass' });
+defBlock(B.BASALT, { name: 'Basalt', tiles: ['basalt_top', 'basalt', 'basalt_top'], hardness: 6.25, tool: 'pick', tier: 1 });
+defBlock(B.BLACKSTONE, { name: 'Blackstone', tiles: 'blackstone', hardness: 7.5, tool: 'pick', tier: 1 });
+defBlock(B.QUARTZ_BLOCK, { name: 'Block of Quartz', tiles: 'quartz_block', hardness: 4, tool: 'pick', tier: 1 });
+defBlock(B.NETHER_PORTAL, { name: 'Nether Portal', kind: 'cutout', solid: false, opaque: false, tiles: 'portal', hardness: Infinity, drop: null, light: 11, mat: MAT.TORCH });
+defBlock(B.SPAWNER, { name: 'Monster Spawner', kind: 'cutout', opaque: false, tiles: 'spawner', hardness: 25, tool: 'pick', tier: 1, drop: null, mat: MAT.GLASS });
+for (let k = 0; k < 3; k++) defBlock(B.NETHER_WART0 + k, { name: 'Nether Wart', kind: 'plant', solid: false, opaque: false, tiles: 'nether_wart_' + k, hardness: 0, drop: null, mat: MAT.PLANT, sound: 'grass', wart: k });
+defBlock(B.WITHER_SKULL, { name: 'Wither Skeleton Skull', kind: 'skull', solid: true, opaque: false, tiles: 'wither_skull', hardness: 1, sound: 'stone' });
+defBlock(B.NETHERITE_BLOCK, { name: 'Block of Netherite', tiles: 'netherite_block', hardness: 250, tool: 'pick', tier: 4 });
 defBlock(B.HAY_BALE, { name: 'Hay Bale', tiles: ['hay_top', 'hay_side', 'hay_top'], hardness: 0.75, sound: 'grass' });
 
 // ---------- items ----------
@@ -145,6 +174,9 @@ defTool(I.WOOD_HOE, 'Wooden Hoe', 'hoe', 'wood', 1); defTool(I.STONE_HOE, 'Stone
 defTool(I.IRON_HOE, 'Iron Hoe', 'hoe', 'iron', 1); defTool(I.DIAMOND_HOE, 'Diamond Hoe', 'hoe', 'diamond', 1);
 TOOL_TIERS.gold = { tier: 1, speed: 12, dur: 32 };
 defTool(I.GOLD_SWORD, 'Golden Sword', 'sword', 'gold', 4); defTool(I.GOLD_PICK, 'Golden Pickaxe', 'pick', 'gold', 2);
+TOOL_TIERS.netherite = { tier: 5, speed: 9, dur: 2031 };
+defTool(I.NETHERITE_SWORD, 'Netherite Sword', 'sword', 'netherite', 8); defTool(I.NETHERITE_PICK, 'Netherite Pickaxe', 'pick', 'netherite', 6);
+defTool(I.NETHERITE_AXE, 'Netherite Axe', 'axe', 'netherite', 10); defTool(I.NETHERITE_SHOVEL, 'Netherite Shovel', 'shovel', 'netherite', 6.5);
 defItem(I.STICK, { name: 'Stick', icon: 'stick' });
 defItem(I.COAL, { name: 'Coal', icon: 'coal' });
 defItem(I.IRON_INGOT, { name: 'Iron Ingot', icon: 'iron_ingot' });
@@ -169,8 +201,13 @@ defItem(I.BUCKET, { name: 'Bucket', icon: 'bucket', stack: 16 }); defItem(I.WATE
 defItem(I.WHEAT_SEEDS, { name: 'Wheat Seeds', icon: 'seeds' }); defItem(I.WHEAT, { name: 'Wheat', icon: 'wheat' });
 defItem(I.BREAD, { name: 'Bread', icon: 'bread', food: 5, sat: 6 }); defItem(I.PAPER, { name: 'Paper', icon: 'paper' });
 defItem(I.GOLDEN_APPLE, { name: 'Golden Apple', icon: 'golden_apple', food: 4, sat: 9.6, heal: 4 });
+defItem(I.NETHER_QUARTZ, { name: 'Nether Quartz', icon: 'nether_quartz' }); defItem(I.GOLD_NUGGET, { name: 'Gold Nugget', icon: 'gold_nugget' });
+defItem(I.NETHERITE_SCRAP, { name: 'Netherite Scrap', icon: 'netherite_scrap' }); defItem(I.NETHERITE_INGOT, { name: 'Netherite Ingot', icon: 'netherite_ingot' });
+defItem(I.NETHER_BRICK, { name: 'Nether Brick', icon: 'nether_brick' }); defItem(I.NETHER_WART, { name: 'Nether Wart', icon: 'nether_wart' });
+defItem(I.BLAZE_ROD, { name: 'Blaze Rod', icon: 'blaze_rod' }); defItem(I.BLAZE_POWDER, { name: 'Blaze Powder', icon: 'blaze_powder' });
+defItem(I.GHAST_TEAR, { name: 'Ghast Tear', icon: 'ghast_tear' }); defItem(I.MAGMA_CREAM, { name: 'Magma Cream', icon: 'magma_cream' });
 // how many of an ore's drop you get (vanilla ranges, no Fortune)
-const ORE_DROPS = { [B.COPPER_ORE]: [2, 5], [B.DEEPSLATE_COPPER]: [2, 5], [B.REDSTONE_ORE]: [4, 5], [B.DEEPSLATE_REDSTONE]: [4, 5], [B.LAPIS_ORE]: [4, 9], [B.DEEPSLATE_LAPIS]: [4, 9] };
+const ORE_DROPS = { [B.NETHER_GOLD_ORE]: [2, 6], [B.COPPER_ORE]: [2, 5], [B.DEEPSLATE_COPPER]: [2, 5], [B.REDSTONE_ORE]: [4, 5], [B.DEEPSLATE_REDSTONE]: [4, 5], [B.LAPIS_ORE]: [4, 9], [B.DEEPSLATE_LAPIS]: [4, 9] };
 
 // ---------- recipes ----------
 // station: null (hand), 'table' or 'furnace' — the station must be within 4 blocks
@@ -243,6 +280,21 @@ const RECIPES = [
   { out: B.LAPIS_BLOCK, n: 1, in: [[I.LAPIS, 9]], station: 'table' },
   { out: B.EMERALD_BLOCK, n: 1, in: [[I.EMERALD, 9]], station: 'table' },
   { out: B.STONE, n: 1, in: [[B.COBBLED_DEEPSLATE, 1], [I.COAL, 1]], station: 'furnace', label: 'Smelt Deepslate to Stone' },
+  { out: I.GOLD_INGOT, n: 1, in: [[I.GOLD_NUGGET, 9]], label: 'Gold from nuggets' },
+  { out: I.NETHERITE_SCRAP, n: 1, in: [[B.ANCIENT_DEBRIS, 1], [I.COAL, 1]], station: 'furnace', label: 'Smelt Ancient Debris' },
+  { out: I.NETHERITE_INGOT, n: 1, in: [[I.NETHERITE_SCRAP, 4], [I.GOLD_INGOT, 4]], station: 'table' },
+  { out: I.NETHERITE_SWORD, n: 1, in: [[I.DIAMOND_SWORD, 1], [I.NETHERITE_INGOT, 1]], station: 'table', label: 'Upgrade to Netherite Sword' },
+  { out: I.NETHERITE_PICK, n: 1, in: [[I.DIAMOND_PICK, 1], [I.NETHERITE_INGOT, 1]], station: 'table', label: 'Upgrade to Netherite Pickaxe' },
+  { out: I.NETHERITE_AXE, n: 1, in: [[I.DIAMOND_AXE, 1], [I.NETHERITE_INGOT, 1]], station: 'table', label: 'Upgrade to Netherite Axe' },
+  { out: I.NETHERITE_SHOVEL, n: 1, in: [[I.DIAMOND_SHOVEL, 1], [I.NETHERITE_INGOT, 1]], station: 'table', label: 'Upgrade to Netherite Shovel' },
+  { out: B.NETHERITE_BLOCK, n: 1, in: [[I.NETHERITE_INGOT, 9]], station: 'table' },
+  { out: I.NETHER_BRICK, n: 1, in: [[B.NETHERRACK, 1], [I.COAL, 1]], station: 'furnace', label: 'Fire Nether Brick' },
+  { out: B.NETHER_BRICKS, n: 1, in: [[I.NETHER_BRICK, 4]] },
+  { out: B.NETHER_BRICK_FENCE, n: 6, in: [[B.NETHER_BRICKS, 4], [I.NETHER_BRICK, 2]], station: 'table' },
+  { out: B.QUARTZ_BLOCK, n: 1, in: [[I.NETHER_QUARTZ, 4]] },
+  { out: B.CRIMSON_PLANKS, n: 4, in: [[B.CRIMSON_STEM, 1]] },
+  { out: I.BLAZE_POWDER, n: 2, in: [[I.BLAZE_ROD, 1]] },
+  { out: B.GLOWSTONE, n: 1, in: [[B.NETHERRACK, 1], [B.TORCH, 4]], station: 'table', label: 'Glowstone (nether)' },
   { out: B.GLASS, n: 2, in: [[B.SAND, 2], [I.COAL, 1]], station: 'furnace', label: 'Smelt Glass' },
   { out: I.COOKED_PORK, n: 2, in: [[I.RAW_PORK, 2], [I.COAL, 1]], station: 'furnace', label: 'Cook Porkchops' },
   { out: B.STONE, n: 2, in: [[B.COBBLE, 2], [I.COAL, 1]], station: 'furnace', label: 'Smelt Stone' },

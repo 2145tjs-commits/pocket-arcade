@@ -57,10 +57,7 @@ Object.assign(Game, {
       g.name = String(m.name || 'Player').replace(/[<>]/g, '').slice(0, 16) || 'Player'; g.ready = true; net.peers.set(g.id, g);
       const rp = new RemotePlayer(g.id, g.name); rp.onHurt = (a, src, kb) => g.peer.send({ t: 'hurt', a, src, kb });
       this.remotes.set(g.id, rp);
-      const p = this.player;
-      const data = JSON.stringify({ you: g.id, hostName: net.name, seedText: this.seedText, mode: this.mode, time: this.time, day: this.day, rain: this.rain, rainTarget: this.rainTarget, spawn: p.spawn, edits: this.world.serializeEdits() });
-      const N = 48000, n = Math.ceil(data.length / N);
-      for (let i = 0; i < n; i++) g.peer.send({ t: 'w', i, n, d: data.slice(i * N, (i + 1) * N) });
+      this.sendWelcome(g, false);
       const roster = this.roster(); this.broadcast({ t: 'roster', l: roster });
       this.broadcast({ t: 'chat', sys: 1, text: g.name + ' joined the world' }, false, g.id);
       this.chatLine(g.name + ' joined the world', 'sys'); this.renderNetPanel();
@@ -83,6 +80,14 @@ Object.assign(Game, {
       this.broadcast({ t: 'chat', name: g.name, text }); this.chatLine(text, '', g.name);
     }
   },
+  sendWelcome(g, keep) {
+    const net = this.net, p = this.player;
+    const data = JSON.stringify({ you: g.id, hostName: net.name, seedText: this.seedText, mode: this.mode, dim: this.dim, keep, at: keep ? p.pos : null, time: this.time, day: this.day, rain: this.rain, rainTarget: this.rainTarget, spawn: p.spawn, edits: this.world.serializeEdits() });
+    const N = 48000, n = Math.ceil(data.length / N);
+    for (let i = 0; i < n; i++) g.peer.send({ t: 'w', i, n, d: data.slice(i * N, (i + 1) * N) });
+  },
+  // the host changed dimension: bring every friend along, keeping their inventories
+  netResync() { const net = this.net; if (!net || net.role !== 'host') return; for (const g of net.peers.values()) if (g.ready) this.sendWelcome(g, true); this.broadcast({ t: 'roster', l: this.roster() }); },
   guestLeft(net, g) {
     if (!net.peers.has(g.id)) return;
     net.peers.delete(g.id); this.remotes.delete(g.id);
@@ -130,8 +135,12 @@ Object.assign(Game, {
       if (net.parts.filter(x => x !== undefined).length === m.n) {
         let d; try { d = JSON.parse(net.parts.join('')); } catch (e) { this.netLost('The world download failed. Try joining again.'); return; }
         net.parts = []; net.myId = d.you; net.hostName = d.hostName;
-        this.startWorld(d.seedText, null, false, { mode: d.mode, edits: d.edits, spawn: d.spawn, time: d.time, day: d.day, rain: d.rain, rainTarget: d.rainTarget });
-        this.weatherT = 1e9; this.creativeKit(); this.beginLoading();
+        const keep = d.keep && this.player ? { inv: this.player.inv.slots.map((q) => q && Object.assign({}, q)), hp: this.player.health, food: this.player.food, sel: this.player.selected } : null;
+        const roster = net.roster;
+        this.startWorld(d.seedText, null, false, { mode: d.mode, dim: d.dim, edits: d.edits, spawn: d.spawn, time: d.time, day: d.day, rain: d.rain, rainTarget: d.rainTarget });
+        if (keep) { keep.inv.forEach((q, i) => { this.player.inv.slots[i] = q; }); this.player.health = keep.hp; this.player.food = keep.food; this.player.selected = keep.sel; net.roster = roster; }
+        if (d.at) { this.player.pos = d.at.slice(); this.spawnReady = true; }
+        this.weatherT = 1e9; if (!keep) this.creativeKit(); this.beginLoading();
       }
       return;
     }
@@ -146,7 +155,7 @@ Object.assign(Game, {
     else if (m.t === 'bset') this.world.setBlocks(m.l);
     else if (m.t === 'boom') this.boomFx(m.c, m.power);
     else if (m.t === 'cdata' || m.t === 'cset') { if (this.openChest && this.openChest.key === m.key) { this.openChest.slots = m.slots; this.openChest.wait = false; UI.renderInventory(); } }
-    else if (m.t === 'mobs') { net.mobSnap = m.l; net.arrowSnap = m.a || []; net.tntSnap = m.x || []; }
+    else if (m.t === 'mobs') { net.mobSnap = m.l; net.arrowSnap = m.a || []; net.tntSnap = m.x || []; this.fireballs = (m.f || []).map(([x, y, z, vx, vy, vz, big]) => new Fireball([x, y, z], [vx, vy, vz], 'host', !!big)); }
     else if (m.t === 'drops') net.dropSnap = m.l;
     else if (m.t === 'give') {
       const p = this.player, left = p.inv.add(m.id, m.n, m.dur === null ? undefined : m.dur);
@@ -165,10 +174,10 @@ Object.assign(Game, {
     const net = this.net, w = this.world;
     if (net.mobSnap) {
       const seen = new Set();
-      for (const [nid, type, x, y, z, yaw, hurt, dead, fuse, prof] of net.mobSnap) {
+      for (const [nid, type, x, y, z, yaw, hurt, dead, fuse, prof, size, charging, angry] of net.mobSnap) {
         seen.add(nid); let m = net.mobMap.get(nid);
         if (!m) { m = new Mob(MOB_LIST[type] || 'zombie', [x, y, z]); m.nid = nid; m.bodyYaw = yaw; net.mobMap.set(nid, m); }
-        m.tpos = [x, y, z]; m.tyaw = yaw; m.fuse = fuse || 0; if (prof >= 0) m.prof = PROF_LIST[prof]; if (hurt) m.hurtT = Math.max(m.hurtT, 0.3); if (dead && !m.dead) { m.dead = true; m.deathT = 0; }
+        m.tpos = [x, y, z]; m.tyaw = yaw; m.fuse = fuse || 0; if (prof >= 0) m.prof = PROF_LIST[prof]; if (size && size !== m.size) m.setSize(size); m.charging = !!charging; m.anger = angry ? 1 : 0; if (hurt) m.hurtT = Math.max(m.hurtT, 0.3); if (dead && !m.dead) { m.dead = true; m.deathT = 0; }
       }
       for (const id of [...net.mobMap.keys()]) if (!seen.has(id)) net.mobMap.delete(id);
       net.mobSnap = null;
@@ -217,7 +226,8 @@ Object.assign(Game, {
     net.snapT -= dt;
     if (net.snapT <= 0) {
       net.snapT = 1 / 8;
-      this.broadcast({ t: 'mobs', l: this.mobs.map(m => [m.nid, MOB_LIST.indexOf(m.type), r2(m.pos[0]), r2(m.pos[1]), r2(m.pos[2]), r2(m.bodyYaw), m.hurtT > 0.25 || m.burnT > 0.7 ? 1 : 0, m.dead ? 1 : 0, r2(m.fuse), m.prof ? PROF_LIST.indexOf(m.prof) : -1]),
+      this.broadcast({ t: 'mobs', l: this.mobs.map(m => [m.nid, MOB_LIST.indexOf(m.type), r2(m.pos[0]), r2(m.pos[1]), r2(m.pos[2]), r2(m.bodyYaw), m.hurtT > 0.25 || m.burnT > 0.7 ? 1 : 0, m.dead ? 1 : 0, r2(m.fuse), m.prof ? PROF_LIST.indexOf(m.prof) : -1, m.size, m.charging ? 1 : 0, m.anger > 0 ? 1 : 0]),
+        f: (this.fireballs || []).map((f) => [r2(f.pos[0]), r2(f.pos[1]), r2(f.pos[2]), r2(f.vel[0]), r2(f.vel[1]), r2(f.vel[2]), f.big ? 1 : 0]),
         a: this.arrows.slice(-60).map(a => a.stuck ? [r2(a.pos[0]), r2(a.pos[1]), r2(a.pos[2]), 0, 0, 0] : [r2(a.pos[0]), r2(a.pos[1]), r2(a.pos[2]), r2(a.vel[0]), r2(a.vel[1]), r2(a.vel[2])]),
         x: this.tnts.map(tn => [r2(tn.pos[0]), r2(tn.pos[1]), r2(tn.pos[2]), r2(tn.fuse)]) }, true);
       this.broadcast({ t: 'drops', l: this.drops.slice(-250).map(d => [d.uid, d.id, d.count, r2(d.pos[0]), r2(d.pos[1]), r2(d.pos[2])]) }, true);
