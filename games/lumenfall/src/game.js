@@ -47,7 +47,7 @@ const Game = {
     const cur = this.dim === 'overworld' ? { edits: save ? save.edits : opt.edits || null, containers: save ? save.containers : null } : (this.dimStore[this.dim] || {});
     this.world = new World(seed, cur.edits || null, this.dim);
     this.portalT = 0; this.portalCool = true; this.arrival = null; this.fireballs = []; this.thrown = []; this.sparks = []; this.clouds = []; this.rockets = [];
-    this.endState = { dead: false, hp: 200, crystals: null, gates: 0, egg: false }; this.citiesDone = new Set(); this.dragon = null; this.orbs = []; this.darkT = 0; this.warn = 0; this.enchAt = null;
+    this.endState = { dead: false, hp: 200, crystals: null, gates: 0, egg: false }; this.citiesDone = new Set(); this.dragon = null; this.orbs = []; this.darkT = 0; this.warn = 0; this.enchAt = null; this.structsDone = new Set();
     this.player = new Player(); this.mobs = []; this.drops = []; this.remotes = new Map(); this.sorted = null; this.decay = []; this.decayKeys = new Set(); this.arrows = []; this.tnts = []; this.shake = 0; this.bowDraw = 0; this.villagesDone = new Set(); this.openChest = null; this.tradeWith = null;
     this.mode = (save && save.mode) || opt.mode || 'survival'; this.player.creative = this.mode === 'creative';
     this.time = save ? save.time : opt.time ?? 0.0; this.day = save ? save.day : opt.day || 0;
@@ -62,7 +62,7 @@ const Game = {
       P.inv.forEach((s, i) => { this.player.inv.slots[i] = s; }); this.player.xp = P.xp || 0; this.player.enchSeed = P.enchSeed || 0; this.player.flying = !!P.fly && this.player.creative;
       if (cur.containers) this.world.containers = new Map(cur.containers);
       this.endState = save.end || { dead: !!save.dragonDead, hp: 200, crystals: null, gates: 0, egg: !!save.dragonDead };
-      this.citiesDone = new Set(save.cities || []);
+      this.citiesDone = new Set(save.cities || []); this.structsDone = new Set(save.structs || []);
       this.villagesDone = new Set(save.villages || []);
       if (save.mobsSaved && this.dim === 'overworld') for (const [x, y, z, prof, home, type] of save.mobsSaved) { const m = new Mob(type || 'villager', [x, y + 0.1, z]); m.prof = prof; m.home = home; this.mobs.push(m); }
       if (save.drops) this.drops = save.drops.map(d => { const o = new ItemDrop(d[0], d[1], d[2] === null ? undefined : d[2], [d[3], d[4], d[5]], [0, 0, 0], 0); o.age = d[6] || 0; return o; });
@@ -75,7 +75,7 @@ const Game = {
     const w = this.world;
     for (let r = 0; r < 4000; r += 8) for (let a = 0; a < 12; a++) {
       const x = Math.round(Math.cos(a / 12 * 6.283) * r), z = Math.round(Math.sin(a / 12 * 6.283) * r), c = w.column(x, z);
-      if (c.h > SEA + 1 && c.h < SEA + 20 && c.biome !== 'desert' && c.biome !== 'snow' && w.column(x + 24, z).h <= SEA + 2) return [x, c.h + 1, z];
+      if (c.h > SEA + 1 && c.h < SEA + 20 && (c.biome === 'plains' || c.biome === 'forest' || c.biome === 'birch' || c.biome === 'flower_forest' || c.biome === 'sunflower_plains' || c.biome === 'meadow' || c.biome === 'taiga' || c.biome === 'savanna') && w.column(x + 24, z).h <= SEA + 2) return [x, c.h + 1, z];
     }
     for (let r = 0; r < 4000; r += 8) { const c = w.column(r, 0); if (c.h > SEA + 1) return [r, c.h + 1, 0]; }
     return [0, WH - 10, 0];
@@ -110,7 +110,7 @@ const Game = {
     const p = this.player;
     const ow = this.dim === 'overworld' ? { edits: this.world.serializeEdits(), containers: [...this.world.containers.entries()] } : (this.dimStore.overworld || { edits: null, containers: [] });
     const dimData = {}; for (const k of ['nether', 'end']) { if (k === this.dim) dimData[k] = { edits: this.world.serializeEdits(), containers: [...this.world.containers.entries()] }; else if (this.dimStore[k]) dimData[k] = this.dimStore[k]; }
-    return { v: 1, mode: this.mode, dim: this.dim, dimData, end: this.endState || null, cities: [...(this.citiesDone || [])], seedText: this.seedText, time: this.time, day: this.day, rain: this.rain, rainTarget: this.rainTarget, weatherT: this.weatherT, tips: this.tips,
+    return { v: 1, mode: this.mode, dim: this.dim, dimData, end: this.endState || null, cities: [...(this.citiesDone || [])], structs: [...(this.structsDone || [])], seedText: this.seedText, time: this.time, day: this.day, rain: this.rain, rainTarget: this.rainTarget, weatherT: this.weatherT, tips: this.tips,
       player: { pos: p.pos, yaw: p.yaw, pitch: p.pitch, health: p.health, food: p.food, sat: p.saturation, sel: p.selected, inv: p.inv.slots, xp: p.xp || 0, enchSeed: p.enchSeed || 0, spawn: p.spawn, fly: p.flying },
       containers: ow.containers, villages: [...(this.villagesDone || [])],
       mobsSaved: this.dim !== 'overworld' ? [] : this.mobs.filter((m) => (m.type === 'villager' || m.type === 'iron_golem') && !m.dead).map((m) => [m.pos[0], m.pos[1], m.pos[2], m.prof, m.home, m.type]),
@@ -439,7 +439,11 @@ const Game = {
     if (m.exploded) return;
     const some = (id, max) => { const n = Math.floor(Math.random() * (max + 1 + (this.lootLvl || 0))); if (n) this.spawnDrop(id, n, undefined, at); };
     { const x = m.type === 'magma_cube' ? m.size : MOB_XP[m.type]; if (x) this.giveXp(Array.isArray(x) ? x[0] + Math.floor(Math.random() * (x[1] - x[0] + 1)) : x, at); }
-    if (m.type === 'cow') { this.spawnDrop(I.RAW_BEEF, 1 + Math.floor(Math.random() * (3 + (this.lootLvl || 0))), undefined, at); some(I.LEATHER, 2); }
+    if (m.type === 'husk') some(I.ROTTEN_FLESH, 2);
+    else if (m.type === 'stray') { some(I.BONE, 2); some(I.ARROW, 2); }
+    else if (m.type === 'pillager') { some(I.ARROW, 2); if (Math.random() < 0.085) this.spawnDrop(I.CROSSBOW, 1, 200 + Math.floor(Math.random() * 200), at); }
+    else if (m.type === 'witch') { for (const id of [I.REDSTONE, I.GUNPOWDER, I.SPIDER_EYE, I.STICK, B.GLOWSTONE]) if (Math.random() < 0.3) this.spawnDrop(id, 1 + Math.floor(Math.random() * 2), undefined, at); }
+    if (m.type === 'cow' || m.type === 'mooshroom') { this.spawnDrop(I.RAW_BEEF, 1 + Math.floor(Math.random() * (3 + (this.lootLvl || 0))), undefined, at); some(I.LEATHER, 2); }
     else if (m.type === 'wither') { this.spawnDrop(I.NETHER_STAR, 1, undefined, at); UI.toast('The Wither has been defeated!', 4000); }
     else if (m.type === 'warden') this.spawnDrop(B.SCULK_CATALYST, 1, undefined, at);
     if (m.type === 'pig') this.spawnDrop(I.RAW_PORK, 1 + Math.floor(Math.random() * 3), undefined, at);
@@ -778,6 +782,7 @@ const Game = {
       if (hitMob) { this._arrowHit = true; const ok = hitMob.damage(a.dmg, [a.pos[0] - dir[0], a.pos[1], a.pos[2] - dir[2]]); this._arrowHit = false;
         if (ok) { AUDIO.play('arrowHit', a.pos); if (a.flame) hitMob.fireT = 5; if (a.punch && !hitMob.T.boss) { hitMob.vel[0] += dir[0] * 7 * a.punch; hitMob.vel[2] += dir[2] * 7 * a.punch; } if (hitMob.dead) this.mobDrops(hitMob); }
         if (a.owner === 'player') this.vibrate(a.pos, 35); a.gone = true; continue; }
+      if (hitPerson && a.slow && hitPerson.local) p.slowT = 30;
       if (hitPerson) { hitPerson.e.hurt(a.dmg, a.owner === 'mob' ? 'was shot by a skeleton' : 'was shot', [dir[0] * 4, 2, dir[2] * 4]); AUDIO.play('arrowHit', a.pos); a.gone = true; continue; }
       for (let i = 0; i < 3; i++) a.pos[i] += step[i];
       const L = w.getLight(Math.floor(a.pos[0]), Math.floor(a.pos[1]), Math.floor(a.pos[2])); a.light = [(L >> 4) / 15, (L & 15) / 15];
@@ -906,15 +911,16 @@ const Game = {
     if (this.dim === 'end') { this.spawnEnd(anchors); return; }
     if (this.dim !== 'overworld') return;
     this.spawnStronghold(anchors);
+    this.spawnDungeons(anchors);
     const ap = anchors[Math.floor(Math.random() * anchors.length)], p = { pos: ap };
     { const ch = w.getChunk(Math.floor(ap[0] / CS), Math.floor(ap[2] / CS)); if (!ch || ch.state < 2) return; }
-    const pigs = this.mobs.filter(m => m.type === 'pig' || m.type === 'cow').length, zs = this.mobs.filter(m => m.T.hostile).length;
+    const pigs = this.mobs.filter(m => m.type === 'pig' || m.type === 'cow' || m.type === 'mooshroom').length, zs = this.mobs.filter(m => m.T.hostile).length;
     const a = Math.random() * 6.283, r = 22 + Math.random() * 26;
     const x = Math.floor(p.pos[0] + Math.cos(a) * r), z = Math.floor(p.pos[2] + Math.sin(a) * r);
     const sy = w.surfaceY(x, z); if (sy < 0) return;
-    if (pigs < 8 && isDay && w.getBlock(x, sy, z) === B.GRASS && Math.random() < 0.35) {
+    if (pigs < 8 && isDay && (w.getBlock(x, sy, z) === B.GRASS || w.getBlock(x, sy, z) === B.MYCELIUM) && Math.random() < 0.35) {
       const n = 1 + Math.floor(Math.random() * 3);
-      const kind = Math.random() < 0.5 ? 'pig' : 'cow';
+      const gb = w.getBlock(x, sy, z), kind = gb === B.MYCELIUM ? 'mooshroom' : Math.random() < 0.5 ? 'pig' : 'cow';
       for (let i = 0; i < n; i++) this.mobs.push(new Mob(kind, [x + 0.5 + Math.random() - 0.5, sy + 1, z + 0.5 + Math.random() - 0.5]));
       return;
     }
@@ -927,7 +933,8 @@ const Game = {
         const L = w.getLight(x, y, z), sky = L >> 4, blk = L & 15;
         const eff = Math.max(blk, isDay ? sky : sky - 12);
         if (eff <= 4 && anchors.every(a => Math.hypot(x - a[0], y - a[1], z - a[2]) > 20)) {
-          const r = Math.random(), type = r < 0.36 ? 'zombie' : r < 0.6 ? 'skeleton' : r < 0.79 ? 'spider' : r < 0.95 ? 'creeper' : 'enderman';
+          const r = Math.random(); let type = r < 0.36 ? 'zombie' : r < 0.6 ? 'skeleton' : r < 0.79 ? 'spider' : r < 0.95 ? 'creeper' : 'enderman';
+          if (y >= sy) { const cb = w.column(x, z).B; if (cb.noMobs) break; if (type === 'zombie' && cb.name === 'desert') type = 'husk'; if (type === 'skeleton' && cb.snowy) type = 'stray'; if (cb.name === 'swamp' && Math.random() < 0.08) type = 'witch'; }
           this.mobs.push(new Mob(type, [x + 0.5, y, z + 0.5])); break;
         }
       }
@@ -1074,8 +1081,9 @@ const Game = {
         this.updateFireballs(dt);
         this.updateExtra(dt);
         this.updateDeep(dt);
+        this.checkTraps(dt);
         if (this.dim !== 'end') this.growPlants(dt);
-        this.villageT = (this.villageT || 0) - dt; if (this.villageT <= 0) { this.villageT = 2; if (this.dim === 'overworld') this.spawnVillagers(); else if (this.dim === 'end') this.spawnCityShulkers(); }
+        this.villageT = (this.villageT || 0) - dt; if (this.villageT <= 0) { this.villageT = 2; if (this.dim === 'overworld') { this.spawnVillagers(); this.spawnOStructs(); } else if (this.dim === 'end') this.spawnCityShulkers(); }
       }
       if (this.net) this.netTick(dt);
       this.updateOrbs(dt);

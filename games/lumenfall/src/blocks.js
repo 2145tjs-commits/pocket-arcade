@@ -22,6 +22,14 @@ const B = {
   MOSSY_STONE_BRICKS: 114, IRON_BARS: 115, DRAGON_HEAD: 116, MAGENTA_GLASS: 117,
   SCULK: 118, SCULK_SENSOR: 119, SCULK_SHRIEKER: 120, SCULK_CATALYST: 121, DEEPSLATE_BRICKS: 122, DEEPSLATE_TILES: 123,
   REINFORCED_DEEPSLATE: 124, SOUL_LANTERN: 125, ENCHANTING_TABLE: 126, POLISHED_DEEPSLATE: 127, GRAY_WOOL: 128,
+  SPRUCE_LOG: 129, SPRUCE_LEAVES: 130, SPRUCE_PLANKS: 131, JUNGLE_LOG: 132, JUNGLE_LEAVES: 133, JUNGLE_PLANKS: 134,
+  ACACIA_LOG: 135, ACACIA_LEAVES: 136, ACACIA_PLANKS: 137, DARK_OAK_LOG: 138, DARK_OAK_LEAVES: 139, DARK_OAK_PLANKS: 140,
+  CHERRY_LOG: 141, CHERRY_LEAVES: 142, CHERRY_PLANKS: 143, PODZOL: 144, MYCELIUM: 145, RED_SAND: 146, TERRACOTTA: 147,
+  ORANGE_TERRACOTTA: 148, YELLOW_TERRACOTTA: 149, RED_TERRACOTTA: 150, WHITE_TERRACOTTA: 151, BROWN_TERRACOTTA: 152, BLUE_TERRACOTTA: 153,
+  ICE: 154, PACKED_ICE: 155, SNOW_BLOCK: 156, DEAD_BUSH: 157, FERN: 158, LILY_PAD: 159, RED_MUSHROOM: 160, BROWN_MUSHROOM: 161,
+  RED_MUSHROOM_BLOCK: 162, BROWN_MUSHROOM_BLOCK: 163, MUSHROOM_STEM: 164, MELON: 165, DANDELION: 166, BLUE_ORCHID: 167, CORNFLOWER: 168,
+  PINK_PETALS: 169, BONE_BLOCK: 170, CRYING_OBSIDIAN: 171, MOSS_BLOCK: 172, AZALEA_LEAVES: 173, GLOW_BERRIES: 174, DRIPSTONE_BLOCK: 175,
+  POINTED_DRIPSTONE: 176, PRESSURE_PLATE: 177, CHISELED_SANDSTONE: 178, SWEET_BERRY_BUSH: 179,
 };
 // Item ids for non-block items start at 256
 const I = {
@@ -37,6 +45,7 @@ const I = {
   BLAZE_POWDER: 323, GHAST_TEAR: 324, MAGMA_CREAM: 325, NETHERITE_SWORD: 326, NETHERITE_PICK: 327, NETHERITE_AXE: 328, NETHERITE_SHOVEL: 329,
   ENDER_PEARL: 330, EYE_OF_ENDER: 331, ELYTRA: 332, FIREWORK_ROCKET: 333, CHORUS_FRUIT: 334, POPPED_CHORUS: 335, SHULKER_SHELL: 336,
   BOOK: 337, LEATHER: 338, RAW_BEEF: 339, STEAK: 340, NETHER_STAR: 341, ECHO_SHARD: 342, ENCHANTED_GOLDEN_APPLE: 343, XP_BOTTLE: 344,
+  MELON_SLICE: 345, SWEET_BERRIES: 346, GLOW_BERRY: 347, CROSSBOW: 348, HEART_OF_THE_SEA: 349, MUSHROOM_STEW: 350,
 };
 
 // tile names → layer index in the texture array (filled by textures.js)
@@ -180,6 +189,42 @@ defBlock(B.REINFORCED_DEEPSLATE, { name: 'Reinforced Deepslate', tiles: ['reinfo
 defBlock(B.SOUL_LANTERN, { name: 'Soul Lantern', kind: 'skull', solid: false, opaque: false, tiles: 'soul_lantern', hardness: 3.5, tool: 'pick', light: 10, mat: MAT.TORCH, sound: 'stone' });
 defBlock(B.ENCHANTING_TABLE, { name: 'Enchanting Table', tiles: ['enchanting_top', 'enchanting_side', 'obsidian'], hardness: 25, tool: 'pick', tier: 1, light: 7 });
 defBlock(B.GRAY_WOOL, { name: 'Gray Wool', tiles: 'gray_wool', hardness: 0.8, sound: 'grass' });
+// ---------- more overworld biomes ----------
+for (const [w, nm, ash] of [['spruce', 'Spruce', 0], ['jungle', 'Jungle', 0], ['acacia', 'Acacia', 0], ['dark_oak', 'Dark Oak', 0], ['cherry', 'Cherry', 0]]) {
+  const U = w.toUpperCase();
+  defBlock(B[U + '_LOG'], { name: nm + ' Log', tiles: [w + '_log_top', w + '_log', w + '_log_top'], hardness: 3, tool: 'axe', sound: 'wood' });
+  defBlock(B[U + '_PLANKS'], { name: nm + ' Planks', tiles: w + '_planks', hardness: 3, tool: 'axe', sound: 'wood' });
+  defBlock(B[U + '_LEAVES'], { name: nm + ' Leaves', kind: 'cutout', opaque: false, tiles: w + '_leaves', hardness: 0.3, drop: null, mat: MAT.LEAVES, sound: 'grass', fixedTint: w === 'spruce' || w === 'cherry' });
+}
+defBlock(B.AZALEA_LEAVES, { name: 'Azalea Leaves', kind: 'cutout', opaque: false, tiles: 'azalea_leaves', hardness: 0.3, drop: null, mat: MAT.LEAVES, sound: 'grass', fixedTint: true });
+defBlock(B.PODZOL, { name: 'Podzol', tiles: ['podzol', 'podzol_side', 'dirt'], hardness: 0.75, tool: 'shovel', drop: B.DIRT, sound: 'gravel' });
+defBlock(B.MYCELIUM, { name: 'Mycelium', tiles: ['mycelium', 'mycelium_side', 'dirt'], hardness: 0.9, tool: 'shovel', drop: B.DIRT, sound: 'grass' });
+defBlock(B.RED_SAND, { name: 'Red Sand', tiles: 'red_sand', hardness: 0.75, tool: 'shovel', sound: 'sand' });
+for (const [k, nm] of [['TERRACOTTA', 'Terracotta'], ['ORANGE_TERRACOTTA', 'Orange Terracotta'], ['YELLOW_TERRACOTTA', 'Yellow Terracotta'], ['RED_TERRACOTTA', 'Red Terracotta'], ['WHITE_TERRACOTTA', 'White Terracotta'], ['BROWN_TERRACOTTA', 'Brown Terracotta'], ['BLUE_TERRACOTTA', 'Blue Terracotta']])
+  defBlock(B[k], { name: nm, tiles: k.toLowerCase(), hardness: 6.25, tool: 'pick', tier: 1 });
+defBlock(B.ICE, { name: 'Ice', kind: 'cutout', opaque: false, tiles: 'ice', hardness: 0.75, tool: 'pick', drop: null, mat: MAT.GLASS, sound: 'glass', slippery: true });
+defBlock(B.PACKED_ICE, { name: 'Packed Ice', tiles: 'packed_ice', hardness: 0.75, tool: 'pick', drop: null, sound: 'glass', slippery: true });
+defBlock(B.SNOW_BLOCK, { name: 'Snow Block', tiles: 'snow', hardness: 0.3, tool: 'shovel', sound: 'snow' });
+defBlock(B.DEAD_BUSH, { name: 'Dead Bush', kind: 'plant', solid: false, opaque: false, tiles: 'dead_bush', hardness: 0, drop: I.STICK, mat: MAT.FLOWER, sound: 'grass' });
+defBlock(B.FERN, { name: 'Fern', kind: 'plant', solid: false, opaque: false, tiles: 'fern', hardness: 0, drop: null, mat: MAT.PLANT, sound: 'grass' });
+defBlock(B.LILY_PAD, { name: 'Lily Pad', kind: 'flat', solid: false, opaque: false, tiles: 'lily_pad', hardness: 0, mat: MAT.FLOWER, sound: 'grass' });
+defBlock(B.RED_MUSHROOM, { name: 'Red Mushroom', kind: 'plant', solid: false, opaque: false, tiles: 'red_mushroom', hardness: 0, mat: MAT.FLOWER, sound: 'grass' });
+defBlock(B.BROWN_MUSHROOM, { name: 'Brown Mushroom', kind: 'plant', solid: false, opaque: false, tiles: 'brown_mushroom', hardness: 0, mat: MAT.FLOWER, sound: 'grass', light: 1 });
+defBlock(B.RED_MUSHROOM_BLOCK, { name: 'Red Mushroom Block', tiles: 'red_mushroom_block', hardness: 0.2, tool: 'axe', drop: B.RED_MUSHROOM, sound: 'wood' });
+defBlock(B.BROWN_MUSHROOM_BLOCK, { name: 'Brown Mushroom Block', tiles: 'brown_mushroom_block', hardness: 0.2, tool: 'axe', drop: B.BROWN_MUSHROOM, sound: 'wood' });
+defBlock(B.MUSHROOM_STEM, { name: 'Mushroom Stem', tiles: 'mushroom_stem', hardness: 0.2, tool: 'axe', drop: null, sound: 'wood' });
+defBlock(B.MELON, { name: 'Melon', tiles: ['melon_top', 'melon_side', 'melon_top'], hardness: 1, tool: 'axe', drop: I.MELON_SLICE, sound: 'wood' });
+for (const [k, nm, t] of [['DANDELION', 'Dandelion', 'dandelion'], ['BLUE_ORCHID', 'Blue Orchid', 'blue_orchid'], ['CORNFLOWER', 'Cornflower', 'cornflower'], ['PINK_PETALS', 'Pink Petals', 'pink_petals']])
+  defBlock(B[k], { name: nm, kind: 'plant', solid: false, opaque: false, tiles: t, hardness: 0, mat: MAT.FLOWER, sound: 'grass' });
+defBlock(B.SWEET_BERRY_BUSH, { name: 'Sweet Berry Bush', kind: 'plant', solid: false, opaque: false, tiles: 'sweet_berry_bush', hardness: 0, drop: I.SWEET_BERRIES, mat: MAT.FLOWER, sound: 'grass', prickly: true });
+defBlock(B.BONE_BLOCK, { name: 'Bone Block', tiles: ['bone_block_top', 'bone_block_side', 'bone_block_top'], hardness: 2, tool: 'pick', tier: 1 });
+defBlock(B.CRYING_OBSIDIAN, { name: 'Crying Obsidian', tiles: 'crying_obsidian', hardness: 125, tool: 'pick', tier: 4, light: 10 });
+defBlock(B.MOSS_BLOCK, { name: 'Moss Block', tiles: 'moss', hardness: 0.1, tool: 'hoe', sound: 'grass' });
+defBlock(B.GLOW_BERRIES, { name: 'Cave Vines', kind: 'plant', solid: false, opaque: false, tiles: 'glow_berries', hardness: 0, drop: I.GLOW_BERRY, light: 14, mat: MAT.FLOWER, sound: 'grass' });
+defBlock(B.DRIPSTONE_BLOCK, { name: 'Dripstone Block', tiles: 'dripstone', hardness: 1.5, tool: 'pick', tier: 1 });
+defBlock(B.POINTED_DRIPSTONE, { name: 'Pointed Dripstone', kind: 'plant', solid: false, opaque: false, tiles: 'pointed_dripstone', hardness: 1.5, tool: 'pick', mat: MAT.FLOWER, sound: 'stone' });
+defBlock(B.PRESSURE_PLATE, { name: 'Stone Pressure Plate', kind: 'flat', solid: false, opaque: false, tiles: 'pressure_plate', hardness: 0.5, tool: 'pick', mat: MAT.GENERIC });
+defBlock(B.CHISELED_SANDSTONE, { name: 'Chiseled Sandstone', tiles: ['sandstone_top', 'chiseled_sandstone', 'sandstone_top'], hardness: 0.8, tool: 'pick', tier: 1 });
 defBlock(B.HAY_BALE, { name: 'Hay Bale', tiles: ['hay_top', 'hay_side', 'hay_top'], hardness: 0.75, sound: 'grass' });
 
 // ---------- items ----------
@@ -249,6 +294,9 @@ defItem(I.RAW_BEEF, { name: 'Raw Beef', icon: 'raw_beef', food: 3, sat: 1.8 }); 
 defItem(I.NETHER_STAR, { name: 'Nether Star', icon: 'nether_star' }); defItem(I.ECHO_SHARD, { name: 'Echo Shard', icon: 'echo_shard' });
 defItem(I.ENCHANTED_GOLDEN_APPLE, { name: 'Enchanted Golden Apple', icon: 'enchanted_golden_apple', food: 4, sat: 9.6, heal: 20, glint: true });
 defItem(I.XP_BOTTLE, { name: "Bottle o' Enchanting", icon: 'xp_bottle', glint: true });
+defItem(I.MELON_SLICE, { name: 'Melon Slice', icon: 'melon_slice', food: 2, sat: 1.2 }); defItem(I.SWEET_BERRIES, { name: 'Sweet Berries', icon: 'sweet_berries', food: 2, sat: 0.4 });
+defItem(I.GLOW_BERRY, { name: 'Glow Berries', icon: 'glow_berry', food: 2, sat: 0.4 }); defItem(I.MUSHROOM_STEW, { name: 'Mushroom Stew', icon: 'mushroom_stew', food: 6, sat: 7.2, stack: 1 });
+defItem(I.CROSSBOW, { name: 'Crossbow', icon: 'crossbow', stack: 1, dur: 465, ranged: true, damage: 1, crossbow: true }); defItem(I.HEART_OF_THE_SEA, { name: 'Heart of the Sea', icon: 'heart_of_the_sea' });
 defItem(I.GOLDEN_APPLE, { name: 'Golden Apple', icon: 'golden_apple', food: 4, sat: 9.6, heal: 4 });
 defItem(I.NETHER_QUARTZ, { name: 'Nether Quartz', icon: 'nether_quartz' }); defItem(I.GOLD_NUGGET, { name: 'Gold Nugget', icon: 'gold_nugget' });
 defItem(I.NETHERITE_SCRAP, { name: 'Netherite Scrap', icon: 'netherite_scrap' }); defItem(I.NETHERITE_INGOT, { name: 'Netherite Ingot', icon: 'netherite_ingot' });
@@ -261,6 +309,14 @@ const ORE_DROPS = { [B.NETHER_GOLD_ORE]: [2, 6], [B.COPPER_ORE]: [2, 5], [B.DEEP
 // ---------- recipes ----------
 // station: null (hand), 'table' or 'furnace' — the station must be within 4 blocks
 const RECIPES = [
+  { out: B.SPRUCE_PLANKS, n: 4, in: [[B.SPRUCE_LOG, 1]] }, { out: B.JUNGLE_PLANKS, n: 4, in: [[B.JUNGLE_LOG, 1]] }, { out: B.ACACIA_PLANKS, n: 4, in: [[B.ACACIA_LOG, 1]] },
+  { out: B.DARK_OAK_PLANKS, n: 4, in: [[B.DARK_OAK_LOG, 1]] }, { out: B.CHERRY_PLANKS, n: 4, in: [[B.CHERRY_LOG, 1]] },
+  { out: B.SNOW_BLOCK, n: 1, in: [[B.SNOW, 1]] }, { out: I.MUSHROOM_STEW, n: 1, in: [[B.RED_MUSHROOM, 1], [B.BROWN_MUSHROOM, 1]] },
+  { out: B.PACKED_ICE, n: 1, in: [[B.ICE, 9]], station: 'table' }, { out: B.MELON, n: 1, in: [[I.MELON_SLICE, 9]], station: 'table' },
+  { out: B.TERRACOTTA, n: 1, in: [[B.CLAY, 1], [I.COAL, 1]], station: 'furnace', label: 'Fire Terracotta' },
+  { out: I.CROSSBOW, n: 1, in: [[I.STICK, 3], [I.STRING, 2], [I.IRON_INGOT, 1]], station: 'table' },
+  { out: B.CHISELED_SANDSTONE, n: 1, in: [[B.SANDSTONE, 2]], station: 'table' },
+  { out: B.PRESSURE_PLATE, n: 1, in: [[B.STONE, 2]], station: 'table' },
   { out: I.BOOK, n: 1, in: [[I.PAPER, 3], [I.LEATHER, 1]] },
   { out: B.ENCHANTING_TABLE, n: 1, in: [[I.BOOK, 1], [I.DIAMOND, 2], [B.OBSIDIAN, 4]], station: 'table' },
   { out: I.STEAK, n: 1, in: [[I.RAW_BEEF, 1], [I.COAL, 1]], station: 'furnace', label: 'Cook Steak' },

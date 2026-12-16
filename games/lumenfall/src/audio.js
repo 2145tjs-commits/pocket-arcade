@@ -136,6 +136,10 @@ const AUDIO = {
       case 'wardenEmerge': this.tone(50, 80, 3, 'sawtooth', 0.12 * g); this.burst(3, 260, 'lowpass', 0.35 * g); break;
       case 'sculkClick': this.burst(0.06, 2600, 'bandpass', 0.25 * g, 6); this.tone(1800, 2400, 0.08, 'sine', 0.05 * g); break;
       case 'shriek': for (let i = 0; i < 6; i++) this.tone(800 + Math.random() * 1200, 400 + Math.random() * 600, 1.6, 'sawtooth', 0.04 * g, i * 0.05); this.burst(1.5, 1800, 'bandpass', 0.15 * g, 0.6); break;
+      case 'witch': for (let i = 0; i < 3; i++) this.tone(500 + i * 120, 700 - i * 60, 0.12, 'square', 0.04 * g, i * 0.11); break;
+      case 'witchHurt': this.tone(700, 350, 0.25, 'square', 0.08 * g); break;
+      case 'witchThrow': this.burst(0.2, 1400, 'bandpass', 0.15 * g, 1.2); this.tone(900, 600, 0.15, 'sine', 0.04 * g); break;
+      case 'pillager': this.tone(180, 140, 0.4, 'sawtooth', 0.06 * g); this.tone(240, 160, 0.3, 'square', 0.03 * g, 0.12); break;
       case 'portal': for (let i = 0; i < 4; i++) this.tone(180 + i * 60, 90 + i * 40, 1.4, 'sawtooth', 0.04 * g, i * 0.05); this.burst(1.5, 600, 'bandpass', 0.1 * g, 3); break;
       case 'portalTrigger': this.tone(110, 330, 3.5, 'sawtooth', 0.05 * g); this.tone(165, 495, 3.5, 'triangle', 0.04 * g); break;
       case 'travel': this.tone(600, 80, 1.2, 'sawtooth', 0.08); this.burst(1, 900, 'bandpass', 0.15, 2); break;

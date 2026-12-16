@@ -580,13 +580,20 @@ Object.assign(Game, {
         continue;
       }
       // ender pearls fly like snowballs and teleport you where they land
-      t.vel[1] -= 12 * dt;
+      t.vel[1] -= (t.grav || 12) * dt;
       const step = t.vel.map((v) => v * dt), len = Math.hypot(...step), dir = step.map((v) => v / (len || 1));
       let hit = null;
+      if (t.kind === 'potion' && t.age > 0.15 && !p.dead && Math.hypot(p.pos[0] - t.pos[0], p.pos[1] + 0.9 - t.pos[1], p.pos[2] - t.pos[2]) < 1.1) hit = t.pos.slice();
       for (let d = 0; d <= len; d += 0.2) { const q = [t.pos[0] + dir[0] * d, t.pos[1] + dir[1] * d, t.pos[2] + dir[2] * d]; if (w.isSolid(Math.floor(q[0]), Math.floor(q[1]), Math.floor(q[2])) || w.getBlock(Math.floor(q[0]), Math.floor(q[1]), Math.floor(q[2])) === B.WATER) { hit = [q[0] - dir[0] * 0.3, q[1] - dir[1] * 0.3, q[2] - dir[2] * 0.3]; break; } }
-      if (!hit) for (const m of this.mobs) { if (m.dead) continue; const tt = m.rayHit(t.pos, dir, len); if (tt >= 0) { hit = [t.pos[0] + dir[0] * tt, t.pos[1] + dir[1] * tt, t.pos[2] + dir[2] * tt]; m.damage(0.01, t.pos); break; } }
+      if (!hit && t.kind !== 'potion') for (const m of this.mobs) { if (m.dead) continue; const tt = m.rayHit(t.pos, dir, len); if (tt >= 0) { hit = [t.pos[0] + dir[0] * tt, t.pos[1] + dir[1] * tt, t.pos[2] + dir[2] * tt]; m.damage(0.01, t.pos); break; } }
       if (hit || t.pos[1] < -20 || t.age > 20) {
         t.gone = true;
+        if (t.kind === 'potion') { // a witch's splash potion
+          const at = hit || t.pos, col = t.effect === 'harm' ? [0.6, 0.1, 0.2] : t.effect === 'poison' ? [0.3, 0.6, 0.2] : [0.4, 0.5, 0.7];
+          AUDIO.play('glass', at); for (let q = 0; q < 16; q++) this.sparks.push({ pos: at.slice(), vel: [(Math.random() - 0.5) * 5, Math.random() * 3, (Math.random() - 0.5) * 5], t: 0, life: 0.8, col, g: 6 });
+          for (const q of [p, ...[...this.remotes.values()].filter((r) => r.pos && !r.dead)]) { if (q.dead || Math.hypot(q.pos[0] - at[0], q.pos[1] + 0.8 - at[1], q.pos[2] - at[2]) > 4) continue; if (t.effect === 'harm') { q.invuln = 0; q.hurt(6, 'was killed by magic', null); } else if (q === p) { if (t.effect === 'poison') p.poisonT = 5; else p.slowT = 10; } }
+          continue;
+        }
         if (t.kind === 'xp') { AUDIO.play('glass', t.pos); this.giveXp(3 + Math.floor(Math.random() * 9), hit || t.pos); for (let q = 0; q < 12; q++) this.sparks.push({ pos: t.pos.slice(), vel: [(Math.random() - 0.5) * 3, Math.random() * 3, (Math.random() - 0.5) * 3], t: 0, life: 0.7, col: [0.4, 0.6, 1], g: 6 }); continue; }
         if (hit && !p.dead) {
           const y = findFloor(w, Math.floor(hit[0]), hit[1] + 1, Math.floor(hit[2]), 2, 3);

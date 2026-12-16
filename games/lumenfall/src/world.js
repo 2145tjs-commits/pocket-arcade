@@ -49,7 +49,7 @@ class World {
     this.nCont = new Noise(seed); this.nDetail = new Noise(seed + 1); this.nRidge = new Noise(seed + 2);
     this.nTemp = new Noise(seed + 3); this.nMoist = new Noise(seed + 4); this.nCave1 = new Noise(seed + 5);
     this.nCave2 = new Noise(seed + 6); this.nCave3 = new Noise(seed + 7); this.nFloor = new Noise(seed + 8);
-    this.nRav = new Noise(seed + 9); this.nRav2 = new Noise(seed + 10); this.nCave4 = new Noise(seed + 11);
+    this.nRav = new Noise(seed + 9); this.nRav2 = new Noise(seed + 10); this.nCave4 = new Noise(seed + 11); this.nWeird = new Noise(seed + 12);
     this.lootTags = new Map(); this.containers = new Map(); this.structCache = new Map();
     this.lightQueue = new Int32Array(1 << 21);
     this.regionB = new Uint8Array(48 * 48 * WH); this.regionS = new Uint8Array(48 * 48 * WH); this.regionL = new Uint8Array(48 * 48 * WH);
@@ -68,13 +68,16 @@ class World {
     const mountains = Math.pow(clamp(r, 0, 1), 3) * 44 * smoothstep(0.08, 0.45, c);
     let h = SEA - 3 + c * 28 + hills + mountains + this.nDetail.n2(x / 11, z / 11) * 1.3;
     h = clamp(Math.floor(h), 4, WH - 10);
-    const temp = this.nTemp.fbm2(x / 450, z / 450, 2) * 1.5 - Math.max(0, h - SEA) * 0.012;
-    const moist = this.nMoist.fbm2(x / 260, z / 260, 2) * 1.5;
-    let biome = 'plains';
-    if (temp > 0.22 && h > SEA + 1) biome = 'desert';
-    else if (temp < -0.4 || h > SEA + 36) biome = 'snow';
-    else if (moist > 0.12) biome = moist > 0.38 ? 'birch' : 'forest';
-    return { h, biome, temp, moist };
+    const temp = this.nTemp.fbm2(x / 450, z / 450, 2) * 4.35 - Math.max(0, h - SEA) * 0.012;
+    const moist = this.nMoist.fbm2(x / 260, z / 260, 2) * 4.35;
+    const weird = this.nWeird.fbm2(x / 200, z / 200, 2) * 4.3;
+    // mushroom islands rise out of the open ocean
+    const mush = c < -0.05 ? this.nWeird.n2(x / 110 + 300, z / 110 - 200) : 0;
+    if (mush > 0.3) { const k = smoothstep(0.3, 0.4, mush); h = Math.round(h * (1 - k) + (SEA + 2 + (mush - 0.4) * 25 + this.nDetail.n2(x / 9, z / 9) * 1.5) * k); }
+    let biome = mush > 0.34 && h >= SEA ? 'mushroom_fields' : this.pickBiome(x, z, h, c, temp, moist, weird);
+    if (biome === 'swamp') h = Math.round(SEA + (h - SEA) * 0.3 + this.nDetail.n2(x / 7, z / 7) * 0.8);
+    else if (biome === 'badlands') { const t = clamp(this.nDetail.fbm2(x / 45 + 50, z / 45, 2) * 2.2, 0, 1); h = Math.min(WH - 12, h + Math.floor(t * 18 / 4) * 4); }
+    return { h, biome, temp, moist, B: BIOMES[biome] };
   }
 
   generate(ch) {
@@ -88,22 +91,22 @@ class World {
     for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
       const wx = bx + x, wz = bz + z, col = this.column(wx, wz); cols[z * CS + x] = col;
       const h = col.h, beach = h <= SEA + 1 && h >= SEA - 3, under = h < SEA;
-      let top = B.GRASS, fill = B.DIRT;
-      if (col.biome === 'desert') { top = B.SAND; fill = B.SAND; }
-      else if (col.biome === 'snow') top = B.SNOW;
-      if (beach && col.biome !== 'snow') { top = B.SAND; fill = B.SAND; }
+      const BI = col.B;
+      let top = BI.top || B.GRASS, fill = BI.fill || B.DIRT;
+      if (beach && !BI.snowy && top !== B.STONE) { top = BI.bands ? B.RED_SAND : B.SAND; fill = top; }
+      if (beach && BI.snowy) { top = B.SNOW_BLOCK; fill = B.SAND; }
       if (under) {
         const f = this.nFloor.n2(wx / 18, wz / 18);
         if (h < SEA - 6) { top = f > 0.25 ? B.CLAY : f < -0.2 ? B.GRAVEL : B.SAND; fill = top === B.CLAY ? B.CLAY : B.SAND; }
-        else { top = B.SAND; fill = B.SAND; }
+        else { top = BI.clay ? (f > 0 ? B.CLAY : B.DIRT) : B.SAND; fill = top === B.DIRT ? B.DIRT : B.SAND; }
       }
       for (let y = 0; y < WH; y++) {
         let id = B.AIR;
         if (y === 0 || (y <= 2 && hash3i(wx, y, wz, seed) < 0.5)) id = B.BEDROCK;
         else if (y < h - 3) {
           const deep = y < 14 || (y < 19 && hash3i(wx, y, wz, seed + 30) < (19 - y) / 5); // deepslate below, dithered edge
-          id = col.biome === 'desert' && y > h - 9 ? B.SANDSTONE : deep ? B.DEEPSLATE : B.STONE;
-          if (id !== B.SANDSTONE) {
+          id = col.biome === 'desert' && y > h - 9 ? B.SANDSTONE : BI.bands && y > h - 20 && y > SEA - 4 ? this.bandAt(wx, y, wz) : deep ? B.DEEPSLATE : B.STONE;
+          if (id === B.STONE || id === B.DEEPSLATE) {
             if (y < 24 && this.nCave4.n3(wx / 40, y / 20, wz / 40) > 0.55) id = B.TUFF; // tuff blobs deep down
             for (const [ore, dOre, off, cell, rate, dens] of ORE_LAYERS) {
               const d = dens(y); if (!d) continue;
@@ -112,9 +115,9 @@ class World {
             if (y > 46 && h > SEA + 22 && hash3i(wx, y, wz, seed + 35) < 0.0012) id = B.EMERALD_ORE; // emeralds: single blocks inside mountains
           }
         }
-        else if (y < h) id = fill;
+        else if (y < h) id = BI.bands && !under && !beach ? (y > h - 2 ? fill : this.bandAt(wx, y, wz)) : fill;
         else if (y === h) id = top;
-        else if (y <= SEA) id = B.WATER;
+        else if (y <= SEA) id = y === SEA && BI.frozen ? B.ICE : B.WATER;
         bl[idx3(x, y, z)] = id;
       }
       // caves: spaghetti tunnels, big cheese caverns deep down, and the odd ravine; the lowest air fills with lava
@@ -127,55 +130,40 @@ class World {
         if (!carve && rvOn && y >= rvFloor) carve = rv < 0.005 + (y - rvFloor) / Math.max(8, h - rvFloor) * 0.016;
         if (carve) { const i = idx3(x, y, z); if (bl[i] !== B.BEDROCK) bl[i] = y <= 6 ? B.LAVA : B.AIR; }
       }
+      this.decorateCaves(ch, bl, x, z, wx, wz, h);
     }
-    // trees (deterministic per column, so they can cross chunk borders)
-    for (let tz = -3; tz < CS + 3; tz++) for (let tx = -3; tx < CS + 3; tx++) {
+    ch.biomes = new Uint8Array(CS * CS); for (let i = 0; i < CS * CS; i++) ch.biomes[i] = cols[i].B.tint;
+    // trees and big features (deterministic per column, so they can cross chunk borders)
+    const put = (x, y, z, id, force) => {
+      const lx = x - bx, lz = z - bz; if (lx < 0 || lz < 0 || lx >= CS || lz >= CS || y <= 0 || y >= WH) return;
+      const i = idx3(lx, y, lz), cur = bl[i];
+      if (force ? cur !== B.BEDROCK : (cur === B.AIR || cur === B.TALL_GRASS || cur === B.SNOW_BLOCK && id === B.PACKED_ICE)) bl[i] = id;
+    };
+    for (let tz = -6; tz < CS + 6; tz++) for (let tx = -6; tx < CS + 6; tx++) {
       const wx = bx + tx, wz = bz + tz, rr = hash3i(wx, 7, wz, seed + 99);
-      if (rr > 0.03) continue;
-      const col = (tx >= 0 && tz >= 0 && tx < CS && tz < CS) ? cols[tz * CS + tx] : this.column(wx, wz);
-      const dens = col.biome === 'forest' ? 0.03 : col.biome === 'birch' ? 0.026 : col.biome === 'plains' ? 0.0035 : col.biome === 'snow' ? 0.006 : 0;
-      if (rr > dens || col.h <= SEA + 1) continue;
-      // check ground of the tree is grass/snow (for in-chunk only; outside assume ok)
-      const birch = col.biome === 'birch' || (col.biome === 'forest' && hash3i(wx, 3, wz, seed) < 0.2);
-      const log = birch ? B.BIRCH_LOG : B.LOG, leaf = birch ? B.BIRCH_LEAVES : B.LEAVES;
-      const th = 4 + Math.floor(hash3i(wx, 9, wz, seed) * 3) + (birch ? 1 : 0), base = col.h + 1;
-      if (base + th + 2 >= WH) continue;
-      for (let ly = base + th - 3; ly <= base + th; ly++) {
-        const rad = ly >= base + th - 1 ? 1 : 2;
-        for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
-          if (Math.abs(dx) === rad && Math.abs(dz) === rad && (rad === 1 ? ly === base + th : hash3i(wx + dx, ly, wz + dz, seed) < 0.5)) continue;
-          const x = tx + dx, z = tz + dz; if (x < 0 || z < 0 || x >= CS || z >= CS) continue;
-          const i = idx3(x, ly, z); if (bl[i] === B.AIR) bl[i] = leaf;
-        }
-      }
-      if (tx >= 0 && tz >= 0 && tx < CS && tz < CS) {
-        const gi = idx3(tx, col.h, tz); if (bl[gi] !== B.GRASS && bl[gi] !== B.SNOW) {
-          // ground was carved or not grass: remove leaves we placed? keep simple: still plant if solid
-          if (!IS_SOLID[bl[gi]]) continue;
-        }
-        bl[gi] = B.DIRT;
-        for (let y = base; y < base + th; y++) bl[idx3(tx, y, tz)] = log;
-      }
+      if (rr > 0.07) continue;
+      const inside = tx >= 0 && tz >= 0 && tx < CS && tz < CS, col = inside ? cols[tz * CS + tx] : this.column(wx, wz), BI = col.B;
+      if (!BI.dens || rr > BI.dens || !BI.trees || col.h < (BI.wetTrees ? SEA - 2 : SEA + 1)) continue;
+      let pick = hash3i(wx, 3, wz, seed) * BI.trees.reduce((a, t) => a + t[1], 0), kind = BI.trees[0][0];
+      for (const [k, wgt] of BI.trees) { pick -= wgt; if (pick <= 0) { kind = k; break; } }
+      if (inside && kind !== 'ice_spike') { const g = bl[idx3(tx, col.h, tz)]; if (!TREE_GROUND.has(g) && !(BI.wetTrees && (g === B.CLAY || g === B.DIRT || g === B.SAND))) continue; if (g !== B.MYCELIUM && g !== B.PODZOL) bl[idx3(tx, col.h, tz)] = B.DIRT; }
+      this.placeTree(kind, wx, wz, col.h + 1, put, seed);
     }
     // ground plants
     for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
       const col = cols[z * CS + x], y = col.h + 1; if (y >= WH) continue;
       const ground = bl[idx3(x, col.h, z)];
-      if (ground === B.SAND && col.biome === 'desert' && bl[idx3(x, y, z)] === B.AIR && hash3i(bx + x, 2, bz + z, seed + 6) < 0.004) { // cactus
-        const ht = 1 + Math.floor(hash3i(bx + x, 3, bz + z, seed + 6) * 3);
-        for (let k = 0; k < ht && y + k < WH; k++) bl[idx3(x, y + k, z)] = B.CACTUS;
-        continue;
-      }
       if ((ground === B.GRASS || ground === B.SAND) && y === SEA + 1 && bl[idx3(x, y, z)] === B.AIR && hash3i(bx + x, 4, bz + z, seed + 7) < 0.12) { // sugar cane at the waterline
         const wet = (xx, zz) => xx >= 0 && zz >= 0 && xx < CS && zz < CS && bl[idx3(xx, SEA, zz)] === B.WATER;
         if (wet(x + 1, z) || wet(x - 1, z) || wet(x, z + 1) || wet(x, z - 1)) { const ht = 1 + Math.floor(hash3i(bx + x, 5, bz + z, seed + 7) * 3); for (let k = 0; k < ht; k++) bl[idx3(x, y + k, z)] = B.SUGAR_CANE; continue; }
       }
-      if (ground !== B.GRASS || bl[idx3(x, y, z)] !== B.AIR) continue;
-      const r = hash3i(bx + x, 1, bz + z, seed + 5);
-      if (r > 0.9985 && col.biome === 'plains') { bl[idx3(x, y, z)] = B.PUMPKIN; continue; }
-      const grassy = col.biome === 'plains' ? 0.12 : 0.06;
-      if (r < grassy) bl[idx3(x, y, z)] = B.TALL_GRASS;
-      else if (r < grassy + 0.012) bl[idx3(x, y, z)] = B.FLOWER;
+      const BI = col.B, r = hash3i(bx + x, 1, bz + z, seed + 5);
+      if (BI.lily && col.h < SEA && bl[idx3(x, SEA, z)] === B.WATER && bl[idx3(x, SEA + 1, z)] === B.AIR && r < BI.lily) { bl[idx3(x, SEA + 1, z)] = B.LILY_PAD; continue; }
+      if (bl[idx3(x, y, z)] !== B.AIR) continue;
+      if (BI.sand) { if (ground === B.SAND || ground === B.RED_SAND || (ground >= B.TERRACOTTA && ground <= B.BROWN_TERRACOTTA)) { if (BI.cactus && r < BI.cactus && ground !== B.TERRACOTTA) { const ht = 1 + Math.floor(hash3i(bx + x, 3, bz + z, seed + 6) * 3); for (let k = 0; k < ht && y + k < WH; k++) bl[idx3(x, y + k, z)] = B.CACTUS; } else if (r > 0.5 && r < 0.5 + BI.plants[0][1]) bl[idx3(x, y, z)] = BI.plants[0][0]; } continue; }
+      if (!GRASSY.has(ground)) continue;
+      if (BI.pumpkins && r > 0.9985) { bl[idx3(x, y, z)] = B.PUMPKIN; continue; }
+      let acc = 0; for (const [id, p] of BI.plants) { acc += p; if (r < acc) { if ((id === B.RED_MUSHROOM || id === B.BROWN_MUSHROOM) || ground !== B.MYCELIUM) bl[idx3(x, y, z)] = id; break; } }
     }
     if (this.genStructures) this.genStructures(ch, cols);
     // player edits
@@ -262,10 +250,11 @@ class World {
     const opaque = new MeshWriter(this.scratch), water = new MeshWriter(this.scratchW);
     const pb = (x, y, z) => y < 0 ? B.BEDROCK : y >= WH ? B.AIR : PB[(y * P + z + 1) * P + x + 1];
     const pl = (x, y, z) => y < 0 ? 0 : y >= WH ? 0xF0 : PL[(y * P + z + 1) * P + x + 1];
-    const bx = ch.cx * CS, bz = ch.cz * CS;
+    const bx = ch.cx * CS, bz = ch.cz * CS, biomes = ch.biomes;
     for (let y = 0; y < WH; y++) for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
       const id = PB[(y * P + z + 1) * P + x + 1]; if (id === B.AIR) continue;
       const def = BLOCKS[id];
+      opaque.tint = def.fixedTint ? 31 : biomes ? biomes[z * CS + x] : 0;
       if (def.kind === 'plant' || def.kind === 'torch') {
         const h = hash3i(bx + x, y, bz + z, 3), ox = def.kind === 'plant' ? (h - 0.5) * 0.3 : 0, oz = def.kind === 'plant' ? (hash3i(bx + x, y, bz + z, 4) - 0.5) * 0.3 : 0;
         const l = pl(x, y, z), tile = TILE[def.tiles[1]];
@@ -404,12 +393,12 @@ class World {
 // ---------------- mesh building helpers ----------------
 // vertex: float32 x,y,z | u8 face, tile, mat, corner | u8 sky, block, ao, flags  (20 bytes)
 class MeshWriter {
-  constructor(buf) { this.buf = buf; this.f = new Float32Array(buf); this.u = new Uint8Array(buf); this.n = 0; this.ind = []; this.cap = buf.byteLength / 20; }
+  constructor(buf) { this.buf = buf; this.f = new Float32Array(buf); this.u = new Uint8Array(buf); this.n = 0; this.ind = []; this.cap = buf.byteLength / 20; this.tint = 0; }
   vert(x, y, z, face, tile, mat, corner, sky, blk, ao, flags) {
     if (this.n >= this.cap) return false;
     const o = this.n * 5; this.f[o] = x; this.f[o + 1] = y; this.f[o + 2] = z;
     const b = o * 4 + 12; this.u[b] = face; this.u[b + 1] = tile; this.u[b + 2] = mat; this.u[b + 3] = corner;
-    this.u[b + 4] = sky; this.u[b + 5] = blk; this.u[b + 6] = ao; this.u[b + 7] = flags; this.n++; return true;
+    this.u[b + 4] = sky; this.u[b + 5] = blk; this.u[b + 6] = ao; this.u[b + 7] = (flags & 7) | (this.tint << 3); this.n++; return true;
   }
   quad(flip) { const b = this.n - 4; if (flip) this.ind.push(b + 1, b + 2, b + 3, b + 1, b + 3, b); else this.ind.push(b, b + 1, b + 2, b, b + 2, b + 3); }
   box(x0, y0, z0, x1, y1, z1, tile, mat, sky, blk) {

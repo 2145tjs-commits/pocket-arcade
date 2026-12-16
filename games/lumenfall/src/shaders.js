@@ -357,14 +357,21 @@ GLSL.terrainGFS = `
 uniform sampler2DArray uBlockTex;uniform int uHand;
 in vec2 vUV;in vec3 vPlayer;in vec3 vLight;flat in int vTile,vMat,vFlags;flat in vec3 vN,vT,vB;
 layout(location=0) out vec4 oAlb;layout(location=1) out vec4 oNrm;layout(location=2) out vec4 oLight;
-vec3 biomeTint(vec3 wp){float n=valueNoise(wp.xz/110.)*0.7+valueNoise(wp.xz/31.)*0.3;return mix(vec3(0.36,0.66,0.24),vec3(0.58,0.68,0.27),n);}
+const vec3 BTINT[14]=vec3[14](vec3(0.),vec3(0.33,0.60,0.21),vec3(0.46,0.66,0.30),vec3(0.27,0.47,0.17),vec3(0.36,0.42,0.22),vec3(0.26,0.76,0.13),vec3(0.70,0.66,0.27),vec3(0.62,0.54,0.31),vec3(0.72,0.67,0.29),vec3(0.38,0.58,0.40),vec3(0.50,0.64,0.56),vec3(0.42,0.72,0.32),vec3(0.33,0.70,0.24),vec3(0.46,0.60,0.45));
+vec3 biomeTint(vec3 wp,int t){
+  float n=valueNoise(wp.xz/110.)*0.7+valueNoise(wp.xz/31.)*0.3;
+  if(t==31)return vec3(0.8);
+  if(t<=0||t>13)return mix(vec3(0.36,0.66,0.24),vec3(0.58,0.68,0.27),n);
+  return BTINT[t]*(0.9+0.2*n);
+}
 void main(){
   vec4 tex=texture(uBlockTex,vec3(vUV,float(vTile)));
   if((vFlags&2)!=0&&tex.a<0.5)discard;
   vec3 alb=tex.rgb;
   vec3 wp=vPlayer+uCamPos;
-  if(vMat==MAT_GRASS||vMat==MAT_PLANT)alb*=biomeTint(wp)*1.25;
-  else if(vMat==MAT_LEAVES)alb*=biomeTint(wp)*vec3(0.92,1.02,0.9);
+  int bt=vFlags>>3;
+  if(vMat==MAT_GRASS||vMat==MAT_PLANT)alb*=biomeTint(wp,bt)*1.25;
+  else if(vMat==MAT_LEAVES)alb*=bt==31?vec3(1.):biomeTint(wp,bt)*vec3(0.92,1.02,0.9);
   vec3 n=normalize(vN);
   bool cut=(vFlags&2)!=0;
   float smooth_=cut?(vMat==MAT_GLASS?0.95:0.25):tex.a;

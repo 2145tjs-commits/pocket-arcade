@@ -25,6 +25,14 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.32 - Lumenfall 2.0: biomes and structures
+- 24 Overworld biomes chosen from temperature, moisture, height and weirdness: plains, sunflower plains, meadow, forest, flower forest, birch forest, dark forest, swamp, jungle, savanna, desert, badlands, taiga, old growth taiga, snowy plains, snowy taiga, ice spikes, cherry grove, stony peaks, snowy peaks, mushroom fields, and ocean, warm ocean and frozen ocean.
+- Each biome has its own grass and leaf colour, trees (spruce, pine, giant spruce, jungle and giant jungle, acacia, dark oak, swamp oak, cherry, huge mushrooms) and plants (ferns, dead bushes, lily pads, melons, mushrooms, berries and new flowers). Badlands have red sand and terracotta bands; snowy water freezes over.
+- Underground biomes: lush caves (moss, azalea, glow berries) and dripstone caves.
+- New structures on Minecraft's grids: desert pyramids (with the TNT trap), jungle temples (with a dart trap), igloos (sometimes with a basement), swamp huts with a witch, pillager outposts, shipwrecks and ruined portals. Dungeons with monster spawners, desert wells and fossils.
+- New mobs: witches (splash potions), pillagers (crossbows), husks in deserts, strays in the snow (slowness arrows), mooshrooms. Villages now come in savanna, taiga and snowy styles.
+- New woods, terracotta, ice, mushroom, moss, dripstone and other blocks, crossbows, melons, berries and mushroom stew. Any kind of planks works in recipes.
+
 v12.31 - Lumenfall 1.9: the Wither, the Warden, enchanting
 - Experience: mobs, ores, spawners and sculk drop XP orbs that fly to you, with Minecraft's level curve and an XP bar. Dying drops some of it.
 - Enchanting tables (book + 2 diamonds + 4 obsidian, books from paper and leather). Bookshelves raise the levels up to 30. Sharpness, Knockback, Fire Aspect, Looting, Efficiency, Fortune, Silk Touch, Unbreaking, Power, Punch, Flame and Infinity all work.

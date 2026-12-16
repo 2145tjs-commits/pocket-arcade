@@ -105,7 +105,7 @@ class Player {
     const y0 = this.pos[1];
     if (this.gliding) this.glide(world, dt);
     else {
-    const sp = this.flying ? (this.sprinting ? 21 : 10.9) : this.inWater ? 2.4 : this.sneaking ? 1.3 : this.sprinting ? 5.6 : 4.3;
+    const sp = (this.flying ? (this.sprinting ? 21 : 10.9) : this.inWater ? 2.4 : this.sneaking ? 1.3 : this.sprinting ? 5.6 : 4.3) * (this.slowT > 0 && !this.flying ? 0.85 : 1);
     const f = [-Math.sin(this.yaw), -Math.cos(this.yaw)], r = [Math.cos(this.yaw), -Math.sin(this.yaw)];
     let mx = f[0] * input.fwd + r[0] * input.strafe, mz = f[1] * input.fwd + r[1] * input.strafe;
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
@@ -155,6 +155,8 @@ class Player {
     } else { this.air = Math.min(15, this.air + dt * 5); this.drownTimer = 0; }
     if (this.pos[1] < -20) { this.invuln = 0; this.hurt(4, 'fell out of the world'); }
     // the Wither effect, magma blocks, soul sand
+    if (this.slowT > 0) this.slowT -= dt;
+    if (this.poisonT > 0) { this.poisonT -= dt; this.poisonTick = (this.poisonTick || 1.25) - dt; if (this.poisonTick <= 0) { this.poisonTick = 1.25; if (this.health > 1) { this.invuln = 0; this.hurt(1, 'was poisoned', null); } } }
     if (this.witherT > 0) { this.witherT -= dt; this.witherTick = (this.witherTick || 2) - dt; if (this.witherTick <= 0) { this.witherTick = 2; this.invuln = 0; this.hurt(1, 'withered away', null); } }
     const under = world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.05), Math.floor(this.pos[2]));
     if (under === B.MAGMA_BLOCK && this.onGround && !this.sneaking) this.hurt(1, 'discovered the floor was lava', null);
@@ -354,15 +356,17 @@ class Mob {
     if (hunting) {
       const ux = dx / (dist || 1), uz = dz / (dist || 1);
       mx = ux; mz = uz;
-      if (this.type === 'skeleton') { // keep at bow range, circle, shoot
+      if (this.type === 'skeleton' || this.T.ranged) { // keep at bow range, circle, shoot
         const sees = dist < 18 && clearLine(world, eye, pe);
         if (sees && dist < 6) { mx = -ux; mz = -uz; } else if (sees && dist < 12) { mx = -uz * this.strafe * 0.7; mz = ux * this.strafe * 0.7; if (Math.random() < dt * 0.3) this.strafe *= -1; }
         this.shootCd -= dt;
-        if (sees && this.shootCd <= 0 && typeof Game !== 'undefined') {
+        if (sees && this.shootCd <= 0 && typeof Game !== 'undefined' && this.T.shoot) { this.T.shoot.call(this, player, eye); this.bodyYaw = Math.atan2(ux, uz); }
+        else if (sees && this.shootCd <= 0 && typeof Game !== 'undefined') {
           this.shootCd = 1.6 + Math.random() * 1.2;
           const tgt = [player.pos[0] - eye[0], player.pos[1] + 1.1 - eye[1], player.pos[2] - eye[2]], tl = Math.hypot(...tgt), speed = 20, tt = tl / speed;
           const v = [tgt[0] / tl * speed + (Math.random() - 0.5) * 1.4, tgt[1] / tl * speed + 10 * tt + (Math.random() - 0.5) * 1.2, tgt[2] / tl * speed + (Math.random() - 0.5) * 1.4];
-          Game.fireArrow([eye[0] + ux * 0.5, eye[1] - 0.15, eye[2] + uz * 0.5], v, 'mob', 3 + Math.floor(Math.random() * 2));
+          Game.fireArrow([eye[0] + ux * 0.5, eye[1] - 0.15, eye[2] + uz * 0.5], v, 'mob', this.T.arrowDmg || 3 + Math.floor(Math.random() * 2));
+          if (this.type === 'stray') { const la = Game.arrows[Game.arrows.length - 1]; if (la) la.slow = true; }
           this.bodyYaw = Math.atan2(ux, uz);
         }
       } else if (this.type === 'creeper') { // sneak up, hiss, explode
@@ -385,7 +389,7 @@ class Mob {
         if (dist < reach && Math.abs(dy) < 1.8 && this.attackCd <= 0) {
           this.attackCd = this.type === 'spider' ? 0.9 : 1.1;
           const why = { enderman: 'was slain by an enderman', silverfish: 'was slain by a silverfish', spider: 'was slain by a spider', zombified_piglin: 'was slain by a zombified piglin', wither_skeleton: 'was slain by a wither skeleton', blaze: 'was slain by a blaze' }[this.type] || 'was slain by a zombie';
-          if (player.hurt(this.T.dmg, why, [mx * 5, 0, mz * 5]) && this.type === 'wither_skeleton') player.witherT = 10; // the Wither effect
+          if (player.hurt(this.T.dmg, why, [mx * 5, 0, mz * 5])) { if (this.type === 'wither_skeleton') player.witherT = 10; if (this.type === 'husk') player.food = Math.max(0, player.food - 1); } // the Wither effect; husks make you hungry
         }
       }
       this.soundT -= dt; if (this.soundT < 0) { this.soundT = 5 + Math.random() * 8; if (IDLE_SOUND[this.type]) AUDIO.play(IDLE_SOUND[this.type], this.pos); }

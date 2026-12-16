@@ -49,6 +49,7 @@ World.prototype.mineshaftLayout = function (rx, rz) {
   this.structCache.set(key, L); return L;
 };
 
+const VILLAGE_BIOMES = new Set(['plains', 'sunflower_plains', 'meadow', 'desert', 'savanna', 'taiga', 'snowy_plains']);
 World.prototype.villageLayout = function (rx, rz) {
   const key = 'v' + rx + ',' + rz; if (this.structCache.has(key)) return this.structCache.get(key);
   const R = regionRng(this.seed, rx, rz, 777); let V = null;
@@ -56,10 +57,10 @@ World.prototype.villageLayout = function (rx, rz) {
     const span = (VIL_SPACING - VIL_SEP) * 16;
     const cx = rx * VIL_REGION + Math.floor(R() * span) + 8, cz = rz * VIL_REGION + Math.floor(R() * span) + 8;
     const c = this.column(cx, cz);
-    let flat = c.h > SEA + 1 && c.biome !== 'forest' && c.biome !== 'birch';
+    let flat = c.h > SEA + 1 && VILLAGE_BIOMES.has(c.biome);
     for (const [ox, oz] of [[16, 0], [-16, 0], [0, 16], [0, -16]]) { const q = this.column(cx + ox, cz + oz); if (Math.abs(q.h - c.h) > 5 || q.h <= SEA) flat = false; }
     if (flat) {
-      const style = c.biome === 'desert' ? 'desert' : c.biome === 'snow' ? 'snow' : 'plains';
+      const style = c.biome === 'desert' ? 'desert' : c.B.snowy ? 'snow' : c.biome === 'savanna' ? 'savanna' : c.biome === 'taiga' ? 'taiga' : 'plains';
       const roads = [], parts = [{ type: 'well', x: cx - 2, z: cz - 2, w: 4, d: 4, face: 0 }];
       const arms = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(() => R() < 0.85);
       if (arms.length < 2) arms.push([1, 0], [-1, 0]);
@@ -135,6 +136,9 @@ World.prototype.genStructures = function (ch, cols) {
     const V = this.villageLayout(vrx + dx, vrz + dz); if (!V) continue;
     if (V.cx + 60 < bx || V.cx - 60 >= bx + CS || V.cz + 60 < bz || V.cz - 60 >= bz + CS) continue;
     const P = V.style === 'desert' ? { wall: B.SANDSTONE, post: B.SANDSTONE, floor: B.SANDSTONE, roof: B.SANDSTONE, base: B.SANDSTONE }
+      : V.style === 'savanna' ? { wall: B.ACACIA_PLANKS, post: B.ACACIA_LOG, floor: B.TERRACOTTA, roof: B.ACACIA_PLANKS, base: B.COBBLE }
+      : V.style === 'taiga' ? { wall: B.SPRUCE_PLANKS, post: B.SPRUCE_LOG, floor: B.COBBLE, roof: B.SPRUCE_PLANKS, base: B.MOSSY_COBBLE }
+      : V.style === 'snow' ? { wall: B.SPRUCE_PLANKS, post: B.SPRUCE_LOG, floor: B.SNOW_BLOCK, roof: B.SPRUCE_PLANKS, base: B.SNOW_BLOCK }
       : { wall: B.PLANKS, post: B.LOG, floor: V.abandoned ? B.MOSSY_COBBLE : B.COBBLE, roof: B.PLANKS, base: V.abandoned ? B.MOSSY_COBBLE : B.COBBLE };
     const TORCH = V.abandoned ? B.COBWEB : B.TORCH;
     const clearAbove = (x, y0, z, n) => { for (let y = y0; y < y0 + n && y < WH; y++) set(x, y, z, B.AIR); };
