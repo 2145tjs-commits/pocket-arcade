@@ -21,12 +21,12 @@ const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(sett
 const canvas = $('view'), hud = $('hud'), hctx = hud.getContext('2d');
 const renderer = device({ canvas, antialias: true, powerPreference: 'high-performance' },'pitch');
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.88;
 renderer.setScissorTest(true);
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xb9c8d6, 180, 620);
-scene.add(new THREE.HemisphereLight(0xdcebff, 0x3a5a34, 4.5)); // kept low so the overhead light's shadows read clearly
-const sun = new THREE.DirectionalLight(0xfff6e8, 5.0); sun.position.set(0, 120, 0); scene.add(sun); scene.add(sun.target);
+scene.fog = new THREE.Fog(0x8796a6, 180, 620);
+scene.add(new THREE.HemisphereLight(0xdcebff, 0x3a5a34, 3.5)); // kept low so the overhead light's shadows read clearly
+const sun = new THREE.DirectionalLight(0xfff6e8, 4.3); sun.position.set(0, 120, 0); scene.add(sun); scene.add(sun.target);
 // reflections: a soft studio-like environment the car paint, ball and floor reflect (three.js RoomEnvironment, open source)
 // reflections go on the cars, ball and goals only: on the pitch they filled in every shadow
 let envTex; if(!renderer.software){ const pm = new THREE.PMREMGenerator(renderer); envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
@@ -50,9 +50,9 @@ function canvasTex(w, h, draw, repeat) {
 // a bright daytime sky with soft clouds, seen through the stadium's open roof
 {
   const tex = canvasTex(256, 1024, (g, w, h) => {
-    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#2f6fbf'); gr.addColorStop(0.32, '#5d98d6'); gr.addColorStop(0.47, '#a9cbe9'); gr.addColorStop(0.5, '#dfeaf2'); gr.addColorStop(0.56, '#c9d6df'); gr.addColorStop(1, '#6d7a86');
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#1d4f91'); gr.addColorStop(0.32, '#3f74b0'); gr.addColorStop(0.47, '#7fa3c4'); gr.addColorStop(0.5, '#aebfcd'); gr.addColorStop(0.56, '#98a7b3'); gr.addColorStop(1, '#4d5862');
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    for (let k = 0; k < 70; k++) { const x = Math.random() * w, y = h * (0.12 + Math.random() * 0.34), rx = 20 + Math.random() * 60, ry = 4 + Math.random() * 9; const cg = g.createRadialGradient(x, y, 0, x, y, rx); cg.addColorStop(0, 'rgba(255,255,255,0.32)'); cg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = cg; g.save(); g.translate(x, y); g.scale(1, ry / rx); g.beginPath(); g.arc(0, 0, rx, 0, 7); g.fill(); g.restore(); }
+    for (let k = 0; k < 70; k++) { const x = Math.random() * w, y = h * (0.12 + Math.random() * 0.34), rx = 20 + Math.random() * 60, ry = 4 + Math.random() * 9; const cg = g.createRadialGradient(x, y, 0, x, y, rx); cg.addColorStop(0, 'rgba(235,240,248,0.26)'); cg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = cg; g.save(); g.translate(x, y); g.scale(1, ry / rx); g.beginPath(); g.arc(0, 0, rx, 0, 7); g.fill(); g.restore(); }
   });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false }));
   scene.add(sky);
