@@ -401,7 +401,7 @@ void main(){
 `;
 GLSL.entityShadowFS = `void main(){}`;
 GLSL.entityGFS = `
-uniform vec3 uColor;uniform vec3 uColor2;uniform vec2 uEntLight;uniform int uFace;uniform float uHurt;uniform int uMat;uniform vec3 uTexScale;
+uniform vec3 uColor;uniform vec3 uColor2;uniform vec2 uEntLight;uniform int uFace;uniform float uHurt;uniform int uMat;uniform vec3 uTexScale;uniform float uEmis;
 in vec3 vPlayer;in vec3 vN;in vec3 vObj;
 layout(location=0) out vec4 oAlb;layout(location=1) out vec4 oNrm;layout(location=2) out vec4 oLight;
 void main(){
@@ -430,13 +430,18 @@ void main(){
     if(fi.y==4&&(fi.x==2||fi.x==5))c=uColor2;
     if(fi.y==5&&fi.x>=1&&fi.x<=6)c*=0.7;
   }
+  if(uFace==6&&vObj.z>0.499){ // enderman and dragon: a strip of glowing purple eyes
+    vec2 f=(vObj.xy+0.5)*8.;ivec2 fi=ivec2(f);
+    if(fi.y==4&&(fi.x==1||fi.x==2||fi.x==5||fi.x==6))c=uColor2*1.6;
+    if(fi.y==3&&(fi.x==2||fi.x==5))c=uColor2*0.7;
+  }
   if(uFace==4&&vObj.z>0.499){ // spider: eight red eyes
     vec2 f=(vObj.xy+0.5)*8.;ivec2 fi=ivec2(f);
     if((fi.y==4&&(fi.x==1||fi.x==2||fi.x==5||fi.x==6))||(fi.y==5&&(fi.x==3||fi.x==4))||(fi.y==3&&(fi.x==2||fi.x==5)))c=uColor2;
   }
   c=mix(c,vec3(1.,0.15,0.1),uHurt*0.6);
   oAlb=vec4(c,float(uMat)/255.);
-  oNrm=vec4(octEncode(normalize(vN)),0.25,0.);
+  oNrm=vec4(octEncode(normalize(vN)),0.25,uEmis*2.);
   oLight=vec4(uEntLight,1.,0.);
 }
 `;

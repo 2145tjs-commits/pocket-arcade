@@ -44,7 +44,7 @@ function rotY(v, yaw) { const c = Math.cos(yaw), s = Math.sin(yaw); return [v[0]
 
 // ---------- inventory ----------
 class Inventory {
-  constructor() { this.slots = new Array(36).fill(null); }
+  constructor() { this.slots = new Array(37).fill(null); } // slot 36 is the chest slot (elytra)
   add(id, n, dur) {
     const it = ITEMS[id], max = it ? it.stack : 64;
     if (max > 1) for (const s of this.slots) if (s && s.id === id && s.count < max) { const k = Math.min(n, max - s.count); s.count += k; n -= k; if (!n) return 0; }
@@ -98,6 +98,13 @@ class Player {
     // movement intent
     if (!this.creative) this.flying = false;
     if (this.flying) { this.sneaking = false; this.sprinting = !!input.sprint && input.fwd > 0; }
+    const jumpEdge = !!input.jump && !this._jumpPrev; this._jumpPrev = !!input.jump;
+    const ely = this.inv.slots[36], hasEly = ely && ely.id === I.ELYTRA && ely.dur > 1;
+    if (this.gliding && (this.onGround || this.inWater || this.flying || !hasEly)) { this.gliding = false; this.boostT = 0; }
+    if (jumpEdge && hasEly && !this.gliding && !this.onGround && !this.inWater && !this.flying && this.vel[1] < 0) { this.gliding = true; AUDIO.play('elytra'); }
+    const y0 = this.pos[1];
+    if (this.gliding) this.glide(world, dt);
+    else {
     const sp = this.flying ? (this.sprinting ? 21 : 10.9) : this.inWater ? 2.4 : this.sneaking ? 1.3 : this.sprinting ? 5.6 : 4.3;
     const f = [-Math.sin(this.yaw), -Math.cos(this.yaw)], r = [Math.cos(this.yaw), -Math.sin(this.yaw)];
     let mx = f[0] * input.fwd + r[0] * input.strafe, mz = f[1] * input.fwd + r[1] * input.strafe;
@@ -117,9 +124,10 @@ class Player {
       this.vel[1] -= 28 * dt; this.vel[1] = Math.max(this.vel[1], -60);
       if (input.jump && this.onGround) { this.vel[1] = 8.6; this.addExhaustion(this.sprinting ? 0.2 : 0.05); if (this.sprinting) { this.vel[0] += f[0] * 1.2; this.vel[2] += f[1] * 1.2; } }
     }
-    const y0 = this.pos[1];
+    if (this.levT > 0) { this.levT -= dt; this.vel[1] += (1.8 - this.vel[1]) * Math.min(1, dt * 6); }
     const sub = Math.max(1, Math.ceil(Math.hypot(...this.vel) * dt / 0.4));
     for (let i = 0; i < sub; i++) physicsStep(world, this, dt / sub, this.sneaking);
+    }
     if (this.flying && this.onGround && input.sneak) this.flying = false; // touch down
     if (this.flying) this.onGround = false;
     if (this.creative) { this.food = 20; this.health = 20; this.air = 15; this.fallStart = null; }
@@ -162,6 +170,30 @@ class Player {
     for (const [ox, oz] of [[cr, 0], [-cr, 0], [0, cr], [0, -cr]]) for (const oy of [0.1, 1]) if (world.getBlock(Math.floor(this.pos[0] + ox), Math.floor(this.pos[1] + oy), Math.floor(this.pos[2] + oz)) === B.CACTUS) { this.hurt(1, 'was pricked to death', null); break; }
     if (world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.05), Math.floor(this.pos[2])) === B.CACTUS) this.hurt(1, 'was pricked to death', null);
   }
+  // elytra flight, with Minecraft's glide maths run at 20 ticks a second
+  glide(world, dt) {
+    this.glideAcc = (this.glideAcc || 0) + dt;
+    const v = this.vel.map((c) => c / 20);
+    while (this.glideAcc >= 0.05) {
+      this.glideAcc -= 0.05;
+      const look = this.forward, hl = Math.hypot(look[0], look[2]), cp = Math.cos(this.pitch), sq = cp * cp, hs = Math.hypot(v[0], v[2]), mcPitch = -this.pitch;
+      v[1] += -0.08 + sq * 0.06;
+      if (v[1] < 0 && hl > 0) { const ya = v[1] * -0.1 * sq; v[1] += ya; v[0] += look[0] / hl * ya; v[2] += look[2] / hl * ya; }
+      if (mcPitch < 0 && hl > 0) { const ya = hs * -Math.sin(mcPitch) * 0.04; v[1] += ya * 3.2; v[0] -= look[0] / hl * ya; v[2] -= look[2] / hl * ya; }
+      if (hl > 0) { v[0] += (look[0] / hl * hs - v[0]) * 0.1; v[2] += (look[2] / hl * hs - v[2]) * 0.1; }
+      v[0] *= 0.99; v[1] *= 0.98; v[2] *= 0.99;
+      if (this.boostT > 0) { this.boostT -= 0.05; for (let i = 0; i < 3; i++) v[i] += look[i] * 0.1 + (look[i] * 1.5 - v[i]) * 0.5; }
+    }
+    this.vel = v.map((c) => c * 20);
+    const before = Math.hypot(this.vel[0], this.vel[2]);
+    const sub = Math.max(1, Math.ceil(Math.hypot(...this.vel) * dt / 0.4));
+    for (let i = 0; i < sub; i++) physicsStep(world, this, dt / sub, false);
+    if (this.hitWall) { const dmg = (before - Math.hypot(this.vel[0], this.vel[2])) / 20 * 10 - 3; if (dmg > 0) { this.invuln = 0; this.hurt(Math.floor(dmg), 'experienced kinetic energy', null); } }
+    if (this.vel[1] > -10) this.fallStart = this.pos[1] + 1; // a gentle glide never builds up a deadly fall
+    // the elytra wears out one point a second
+    this.elyT = (this.elyT || 0) + dt; const el = this.inv.slots[36];
+    if (this.elyT >= 1 && el) { this.elyT -= 1; if (!this.creative) el.dur = Math.max(1, el.dur - 1); if (el.dur <= 1) UI.toast('Your elytra is worn out.'); }
+  }
   eat(item) {
     if (this.food >= 20 && !item.poison) return false;
     this.food = Math.min(20, this.food + item.food); this.saturation = Math.min(this.food, this.saturation + item.sat);
@@ -183,10 +215,16 @@ const MOB_TYPES = {
   wither_skeleton: { hp: 20, hw: 0.35, h: 2.4, speed: 2.6, hostile: true, dmg: 8, fireproof: true },
   magma_cube: { hp: 16, hw: 1.0, h: 2.0, speed: 2.2, hostile: true, fireproof: true },
   iron_golem: { hp: 100, hw: 0.7, h: 2.7, speed: 1.7, hostile: false, dmg: 15 },
+  enderman: { hp: 40, hw: 0.3, h: 2.9, speed: 3.2, hostile: false, dmg: 7 },
+  silverfish: { hp: 8, hw: 0.2, h: 0.3, speed: 2.8, hostile: true, dmg: 1 },
+  shulker: { hp: 30, hw: 0.5, h: 1, speed: 0, hostile: true },
+  ender_dragon: { hp: 200, hw: 3.2, h: 3.4, speed: 0, hostile: true, boss: true, fireproof: true },
+  end_crystal: { hp: 1, hw: 0.9, h: 2.2, speed: 0, hostile: false },
 };
-const MOB_LIST = ['pig', 'zombie', 'skeleton', 'creeper', 'spider', 'villager', 'zombified_piglin', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'iron_golem'];
+const MOB_LIST = ['pig', 'zombie', 'skeleton', 'creeper', 'spider', 'villager', 'zombified_piglin', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'iron_golem', 'enderman', 'silverfish', 'shulker', 'ender_dragon', 'end_crystal'];
 const HURT_SOUND = { pig: 'pig', zombie: 'zombieHurt', skeleton: 'skeletonHurt', creeper: 'creeperHurt', spider: 'spiderHurt', villager: 'villagerHurt',
-  zombified_piglin: 'piglinHurt', ghast: 'ghastHurt', blaze: 'blazeHurt', wither_skeleton: 'skeletonHurt', magma_cube: 'slime', iron_golem: 'golemHurt' };
+  zombified_piglin: 'piglinHurt', ghast: 'ghastHurt', blaze: 'blazeHurt', wither_skeleton: 'skeletonHurt', magma_cube: 'slime', iron_golem: 'golemHurt',
+  enderman: 'endermanHurt', silverfish: 'silverfish', shulker: 'shulkerHurt', ender_dragon: 'dragonHurt', end_crystal: 'glass' };
 // villager jobs: robe colour, and what they trade ([give id, n] -> [get id, n])
 const PROFESSIONS = {
   farmer: { name: 'Farmer', robe: [0.55, 0.42, 0.24], trim: [0.85, 0.75, 0.4], trades: [[[I.WHEAT, 20], [I.EMERALD, 1]], [[I.EMERALD, 1], [I.BREAD, 6]], [[I.EMERALD, 1], [I.APPLE, 4]], [[B.PUMPKIN, 6], [I.EMERALD, 1]]] },
@@ -196,7 +234,7 @@ const PROFESSIONS = {
   butcher: { name: 'Butcher', robe: [0.9, 0.88, 0.85], trim: [0.7, 0.12, 0.1], trades: [[[I.RAW_PORK, 7], [I.EMERALD, 1]], [[I.EMERALD, 1], [I.COOKED_PORK, 5]], [[I.COAL, 15], [I.EMERALD, 1]]] },
 };
 const PROF_LIST = Object.keys(PROFESSIONS);
-const IDLE_SOUND = { zombie: 'zombie', skeleton: 'skeleton', spider: 'spider', villager: 'villager', zombified_piglin: 'piglin', ghast: 'ghast', blaze: 'blaze', wither_skeleton: 'skeleton' };
+const IDLE_SOUND = { zombie: 'zombie', skeleton: 'skeleton', spider: 'spider', villager: 'villager', zombified_piglin: 'piglin', ghast: 'ghast', blaze: 'blaze', wither_skeleton: 'skeleton', enderman: 'enderman', silverfish: 'silverfish' };
 // line of sight between two points (solid blocks only)
 function clearLine(world, a, b) {
   const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d), n = Math.ceil(L / 0.4);
@@ -275,7 +313,9 @@ class Mob {
     const L = world.getLight(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 1.5), Math.floor(this.pos[2])); this.light = [(L >> 4) / 15, (L & 15) / 15];
   }
   damage(n, from) {
+    if (this.T.onDamage) return this.T.onDamage.call(this, n, from);
     if (this.dead || this.hurtT > 0.35) return false;
+    if (this.type === 'enderman') { this.anger = 30; if (Math.random() < 0.35 && typeof Game !== 'undefined') teleportMob(this, Game.world, 16); }
     this.hp -= n; this.hurtT = 0.5;
     if (from) { const dx = this.pos[0] - from[0], dz = this.pos[2] - from[2], l = Math.hypot(dx, dz) || 1; this.vel[0] = dx / l * 6; this.vel[2] = dz / l * 6; this.vel[1] = 5; }
     if (this.type === 'pig') this.fleeT = 5;
@@ -291,6 +331,12 @@ class Mob {
     for (const q of players) { if (q.dead || q.creative) continue; const d = Math.hypot(q.pos[0] - this.pos[0], q.pos[2] - this.pos[2]); if (d < best) { best = d; player = q; } }
     this.hurtT = Math.max(0, this.hurtT - dt); this.attackCd = Math.max(0, this.attackCd - dt);
     if (this.dead) { this.deathT += dt; return; }
+    if (this.T.custom) { this.T.custom.call(this, world, dt, player, players); return; }
+    if (this.type === 'enderman' && this.anger <= 0 && !player.dead && !player.creative) { // looking an enderman in the eye makes it angry
+      const e = player.eyePos, hd = [this.pos[0] - e[0], this.pos[1] + 2.6 - e[1], this.pos[2] - e[2]], d = Math.hypot(...hd), f = player.forward;
+      if (d < 64 && (hd[0] * f[0] + hd[1] * f[1] + hd[2] * f[2]) / d > 1 - 0.025 / d && clearLine(world, e, [this.pos[0], this.pos[1] + 2.6, this.pos[2]])) { this.anger = 30; AUDIO.play('endermanScream', this.pos); this.stareTp = true; }
+    }
+    if (this.stareTp && this.anger > 0 && typeof Game !== 'undefined') { this.stareTp = false; const sv = this.pos.slice(); this.pos = [player.pos[0], player.pos[1], player.pos[2]]; if (!teleportMob(this, world, 3)) this.pos = sv; }
     if (this.T.flies) { this.updateGhast(world, dt, player); return; }
     if (this.type === 'iron_golem') { this.updateGolem(world, dt, players); return; }
     if (this.type === 'magma_cube') { this.updateCube(world, dt, player); return; }
@@ -337,7 +383,7 @@ class Mob {
         if (this.type === 'spider' && dist < 4 && dist > 1.8 && this.onGround && Math.random() < dt * 1.5) { this.vel[0] = ux * 7; this.vel[2] = uz * 7; this.vel[1] = 6; } // pounce
         if (dist < reach && Math.abs(dy) < 1.8 && this.attackCd <= 0) {
           this.attackCd = this.type === 'spider' ? 0.9 : 1.1;
-          const why = { spider: 'was slain by a spider', zombified_piglin: 'was slain by a zombified piglin', wither_skeleton: 'was slain by a wither skeleton', blaze: 'was slain by a blaze' }[this.type] || 'was slain by a zombie';
+          const why = { enderman: 'was slain by an enderman', silverfish: 'was slain by a silverfish', spider: 'was slain by a spider', zombified_piglin: 'was slain by a zombified piglin', wither_skeleton: 'was slain by a wither skeleton', blaze: 'was slain by a blaze' }[this.type] || 'was slain by a zombie';
           if (player.hurt(this.T.dmg, why, [mx * 5, 0, mz * 5]) && this.type === 'wither_skeleton') player.witherT = 10; // the Wither effect
         }
       }
@@ -375,6 +421,7 @@ class Mob {
     }
   }
   parts(cam) {
+    if (this.T.render) return this.T.render.call(this, cam);
     const P = this.pos, yaw = this.bodyYaw, sw = Math.sin(this.walk * 5) * 0.7 * Math.min(1, Math.hypot(this.vel[0], this.vel[2]) / 1.5);
     const death = this.dead ? Math.min(1, this.deathT * 3) * Math.PI / 2 : 0;
     const out = [];
@@ -603,6 +650,7 @@ class Fireball {
   constructor(pos, vel, owner, big) { this.pos = pos.slice(); this.vel = vel.slice(); this.owner = owner; this.big = big; this.age = 0; this.light = [1, 1]; this.uid = Fireball.next = (Fireball.next || 0) + 1; }
   parts(cam) {
     const P = [this.pos[0] - cam[0], this.pos[1] - cam[1], this.pos[2] - cam[2]], s = this.big ? 1 : 0.3, a = this.age * 6;
-    return [{ m: M4.model(P[0], P[1], P[2], a, a * 0.7, s, s, s), color: [1, 0.55, 0.12], tex: [4, 4, 4] }, { m: M4.model(P[0], P[1], P[2], -a, a, s * 0.7, s * 0.7, s * 0.7), color: [1, 0.9, 0.4] }];
+    const shul = this.owner === 'shulker', c1 = shul ? [0.95, 0.92, 0.85] : this.owner === 'ender_dragon' ? [0.8, 0.3, 0.9] : [1, 0.55, 0.12], c2 = shul ? [0.8, 0.6, 0.85] : this.owner === 'ender_dragon' ? [0.95, 0.6, 1] : [1, 0.9, 0.4];
+    return [{ m: M4.model(P[0], P[1], P[2], a, a * 0.7, s, s, s), color: c1, tex: [4, 4, 4], emis: 0.8 }, { m: M4.model(P[0], P[1], P[2], -a, a, s * 0.7, s * 0.7, s * 0.7), color: c2, emis: 1 }];
   }
 }

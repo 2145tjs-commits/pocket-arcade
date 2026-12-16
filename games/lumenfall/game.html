@@ -94,6 +94,10 @@ button.primary:hover{background:#ff9172}
 #modeTag{top:calc(max(14px,env(safe-area-inset-top)) + 34px)}#netHud[hidden]+#modeTag{top:max(14px,env(safe-area-inset-top))}
 #tags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 #flash{position:absolute;inset:0;pointer-events:none;background:#fff8e8;opacity:0}
+#bossBar{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:min(420px,70vw);text-align:center;pointer-events:none;font:600 13px/1.2 system-ui,sans-serif;color:#f4e8ff;text-shadow:0 1px 2px #000}
+#bossBar .bossTrack{height:8px;margin-top:5px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);border-radius:2px;overflow:hidden}
+#bossFill{height:100%;width:100%;background:linear-gradient(#e070ff,#9a2fc0)}
+#elySlot{display:flex;align-items:center;gap:8px;margin-top:10px}
 #portalFx{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle,rgba(160,60,255,.25),rgba(90,20,170,.85));opacity:0}
 .tag{position:absolute;left:0;top:0;background:rgba(0,0,0,.45);color:#fff;font-size:13px;padding:2px 8px;border-radius:6px;white-space:nowrap;will-change:transform}
 #chatLog{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:150px;display:grid;gap:3px;max-width:min(520px,70vw);pointer-events:none}
@@ -139,6 +143,7 @@ button.primary:hover{background:#ff9172}
   <div id="tags"></div>
   <div id="flash"></div>
   <div id="portalFx"></div>
+  <div id="bossBar" hidden><div class="bossName">Ender Dragon</div><div class="bossTrack"><div id="bossFill"></div></div></div>
   <div id="chatLog"></div>
   <input id="chatIn" maxlength="160" placeholder="Say something, Enter to send" autocomplete="off" hidden>
   <div id="debug" hidden></div>
@@ -252,7 +257,7 @@ button.primary:hover{background:#ff9172}
 
 <section id="inventory" class="screen" hidden>
   <div class="panel">
-    <div><h3>Inventory</h3><div id="invGrid"></div><div id="invHotbar"></div><p class="small" style="margin:10px 0 0">Click to move stacks · right click splits · shift-click to quick move</p></div>
+    <div><h3>Inventory</h3><div id="invGrid"></div><div id="invHotbar"></div><div id="elySlot"><div class="slot" data-i="36" title="Chest slot: put an elytra here to glide"></div><span class="small">Elytra</span></div><p class="small" style="margin:10px 0 0">Click to move stacks · right click splits · shift-click to quick move</p></div>
     <div id="chestCol" hidden><div class="rhead"><h3 style="margin:0" id="chestTitle">Chest</h3></div><div id="chestGrid"></div><p class="small" style="margin:8px 0 0">Shift-click moves items between the chest and your inventory</p></div>
     <div id="creativeCol" hidden><div class="rhead"><h3 style="margin:0">Creative items</h3></div><div id="creativeGrid"></div><p class="small" style="margin:8px 0 0">Click to pick up a stack · shift-click sends it to the hotbar · click here while holding something to throw it away</p></div>
     <div id="craftCol"><div class="rhead"><h3 style="margin:0">Crafting</h3><label><input type="checkbox" id="recipeFilter">Only what I can make</label></div><div id="stationInfo"></div><div id="recipes"></div><p class="small" style="margin:8px 0 0">Shift-click a recipe to craft as many as you can.</p></div>
@@ -278,6 +283,7 @@ button.primary:hover{background:#ff9172}
 <script src="src/net.js"></script>
 <script src="src/game.js"></script>
 <script src="src/dims.js"></script>
+<script src="src/end.js"></script>
 <script src="src/online.js"></script>
 </body>
 </html>

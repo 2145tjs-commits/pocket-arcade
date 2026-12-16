@@ -219,7 +219,7 @@ Object.assign(Game, {
     net.sendT -= dt;
     if (net.sendT <= 0) {
       net.sendT = 1 / 15;
-      const st = { t: 'p', p: [r2(p.pos[0]), r2(p.pos[1]), r2(p.pos[2])], y: r2(p.yaw), pi: r2(p.pitch), s: p.sneaking ? 1 : 0, sw: r2(this.swing), d: p.dead || this.state === 'dead' ? 1 : 0, c: p.creative ? 1 : 0, f: p.inv.slots.every(Boolean) ? 1 : 0 };
+      const st = { t: 'p', p: [r2(p.pos[0]), r2(p.pos[1]), r2(p.pos[2])], y: r2(p.yaw), pi: r2(p.pitch), s: p.sneaking ? 1 : 0, sw: r2(this.swing), d: p.dead || this.state === 'dead' ? 1 : 0, c: p.creative ? 1 : 0, f: p.inv.slots.slice(0, 36).every(Boolean) ? 1 : 0 };
       if (net.role === 'host') { st.id = 0; this.broadcast(st, true); } else net.host.send(st, true);
     }
     if (net.role !== 'host' || !net.peers.size) return;

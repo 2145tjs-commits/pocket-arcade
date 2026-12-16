@@ -25,6 +25,15 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.30 - Lumenfall 1.8: the End
+- Strongholds: three in the first ring, 1280 to 2816 blocks from the centre, with stone-brick corridors, libraries, store rooms, prison cells, a silverfish spawner and the end portal room.
+- Eyes of ender (ender pearl + blaze powder) fly toward the nearest stronghold. Fill all twelve frames to open the portal.
+- The End: the main island, ten obsidian pillars topped with end crystals (two caged), endermen, and the Ender Dragon with circling, strafing fireballs, charges, perching and dragon's breath. Crystals heal it. Kill it to open the exit portal, get the dragon egg and a gateway.
+- Gateways lead to the outer islands, with chorus trees and end cities (one attempt per 20x20 chunks, at least 11 chunks apart, only in midlands and highlands). Each bridge has a 1 in 8 chance of an end ship, at most one per city. Ships carry an elytra, a dragon head and loot; shulkers guard the towers.
+- Elytra: put one in the new chest slot (or right-click it), jump and press Space again to glide with Minecraft's flight maths. Firework rockets (paper + gunpowder) boost you in flight, or light up the sky from the ground.
+- Ender pearls teleport you where they land. Chorus fruit teleports you nearby. Endermen get angry if you look them in the eye.
+- New blocks: end stone, end stone bricks, purpur, end rods, end portal frames, dragon egg, dragon head, chorus plants, stone brick variants, iron bars, magenta glass.
+
 v12.29 - Lumenfall 1.7: the Nether
 - Light an obsidian frame with flint and steel and stand in the portal to travel to the Nether (8 blocks there are 64 here). A matching portal is found or built on the other side.
 - Netherrack, soul sand and soul soil, crimson forests with nylium, stems and shroomlights, basalt, blackstone, magma blocks, glowstone, a lava sea at the bottom, nether quartz, nether gold and ancient debris.

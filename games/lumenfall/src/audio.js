@@ -55,7 +55,7 @@ const AUDIO = {
     if (def && def.sound === 'glass') for (let i = 0; i < 5; i++) this.tone(2000 + Math.random() * 3000, 1500, 0.2, 'sine', 0.05, i * 0.03);
   },
   play(name, pos) {
-    if (!this.ctx) return; const g = this.gainFor(pos, name === 'explode' ? 70 : 24); if (g <= 0) return;
+    if (!this.ctx) return; const g = this.gainFor(pos, name === 'explode' ? 70 : /^(dragon|firework|endPortal)/.test(name) ? 140 : 24); if (g <= 0) return;
     switch (name) {
       case 'place': this.burst(0.1, 700, 'bandpass', 0.3 * g, 1.2); break;
       case 'hurt': this.tone(320, 160, 0.22, 'sawtooth', 0.18 * g); this.burst(0.08, 600, 'lowpass', 0.25 * g); break;
@@ -86,6 +86,34 @@ const AUDIO = {
       case 'bucket': this.burst(0.25, 900, 'bandpass', 0.18 * g, 0.8); this.tone(400, 250, 0.15, 'sine', 0.06 * g); break;
       case 'lavaPop': this.burst(0.12, 300, 'lowpass', 0.2 * g); this.tone(160, 90, 0.1, 'sine', 0.08 * g); break;
       case 'chest': this.burst(0.2, 500, 'bandpass', 0.2 * g, 2); this.tone(180, 140, 0.18, 'square', 0.03 * g); break;
+      case 'glass': for (let i = 0; i < 5; i++) this.tone(2400 + Math.random() * 1600, 1800, 0.12, 'triangle', 0.06 * g, i * 0.03); this.burst(0.15, 4000, 'highpass', 0.15 * g); break;
+      case 'elytra': this.burst(0.6, 500, 'bandpass', 0.18, 0.7); break;
+      case 'elytraEquip': this.burst(0.25, 900, 'bandpass', 0.2, 1.5); this.tone(300, 420, 0.2, 'triangle', 0.05); break;
+      case 'enderTp': this.tone(900, 140, 0.45, 'sine', 0.14 * g); this.tone(1400, 220, 0.4, 'triangle', 0.06 * g, 0.03); break;
+      case 'enderman': this.tone(140, 90, 0.9, 'sawtooth', 0.04 * g); this.tone(70, 60, 1.1, 'sine', 0.08 * g); break;
+      case 'endermanHurt': this.tone(500, 160, 0.3, 'sawtooth', 0.12 * g); this.tone(900, 300, 0.25, 'square', 0.04 * g); break;
+      case 'endermanScream': for (let i = 0; i < 5; i++) this.tone(600 + Math.random() * 900, 300 + Math.random() * 400, 0.35, 'sawtooth', 0.05 * g, i * 0.05); break;
+      case 'silverfish': this.burst(0.12, 3500, 'bandpass', 0.15 * g, 4); this.tone(1800, 1300, 0.1, 'square', 0.03 * g); break;
+      case 'shulkerShoot': this.tone(500, 900, 0.18, 'square', 0.06 * g); break;
+      case 'shulkerHurt': this.tone(300, 180, 0.2, 'square', 0.1 * g); break;
+      case 'shulkerClosed': this.burst(0.08, 900, 'bandpass', 0.25 * g, 3); this.tone(220, 200, 0.08, 'square', 0.05 * g); break;
+      case 'shulkerHit': this.burst(0.15, 1500, 'bandpass', 0.2 * g, 2); break;
+      case 'dragonGrowl': this.tone(90, 60, 1.6, 'sawtooth', 0.12 * g); this.tone(140, 80, 1.4, 'square', 0.04 * g, 0.1); this.burst(1.2, 300, 'lowpass', 0.2 * g); break;
+      case 'dragonRoar': this.tone(220, 70, 2.2, 'sawtooth', 0.18 * g); this.tone(330, 110, 2, 'square', 0.06 * g); this.burst(2, 600, 'bandpass', 0.25 * g, 0.5); break;
+      case 'dragonHurt': this.tone(400, 120, 0.6, 'sawtooth', 0.16 * g); this.burst(0.4, 900, 'bandpass', 0.2 * g); break;
+      case 'dragonDeath': for (let i = 0; i < 6; i++) this.tone(300 - i * 30, 40, 1.4, 'sawtooth', 0.12 * g, i * 0.6); break;
+      case 'dragonFlap': this.burst(0.5, 220, 'lowpass', 0.5 * g, 0.7); break;
+      case 'dragonShoot': this.burst(0.6, 600, 'bandpass', 0.35 * g, 0.6); this.tone(160, 80, 0.5, 'sawtooth', 0.08 * g); break;
+      case 'dragonBreath': this.burst(1.2, 1100, 'bandpass', 0.18 * g, 0.5); break;
+      case 'eyeThrow': this.tone(500, 1200, 0.5, 'sine', 0.08 * g); break;
+      case 'eyeDrop': this.tone(900, 500, 0.2, 'triangle', 0.08 * g); break;
+      case 'eyePlace': this.burst(0.1, 600, 'bandpass', 0.3 * g); this.tone(700, 1050, 0.3, 'sine', 0.08 * g); break;
+      case 'endPortalOpen': for (let i = 0; i < 4; i++) this.tone(196 * (1 + i * 0.5), 196 * (1 + i * 0.5) * 1.01, 3.5, 'sine', 0.08 * g, i * 0.2); this.burst(2.5, 400, 'lowpass', 0.3 * g); break;
+      case 'pearlThrow': this.burst(0.25, 1400, 'bandpass', 0.15 * g, 1.2); break;
+      case 'fireworkLaunch': this.burst(0.8, 2500, 'bandpass', 0.25 * g, 0.6); this.tone(300, 1400, 0.7, 'sine', 0.04 * g); break;
+      case 'fireworkBlast': this.burst(0.4, 500, 'lowpass', 0.6 * g); this.burst(0.15, 2000, 'highpass', 0.3 * g); break;
+      case 'fireworkLarge': this.burst(0.9, 260, 'lowpass', 0.8 * g); this.burst(0.25, 1600, 'bandpass', 0.3 * g); break;
+      case 'fireworkTwinkle': for (let i = 0; i < 12; i++) this.burst(0.05, 3000 + Math.random() * 3000, 'bandpass', 0.12 * g, 6, i * 0.06 + Math.random() * 0.05); break;
       case 'portal': for (let i = 0; i < 4; i++) this.tone(180 + i * 60, 90 + i * 40, 1.4, 'sawtooth', 0.04 * g, i * 0.05); this.burst(1.5, 600, 'bandpass', 0.1 * g, 3); break;
       case 'portalTrigger': this.tone(110, 330, 3.5, 'sawtooth', 0.05 * g); this.tone(165, 495, 3.5, 'triangle', 0.04 * g); break;
       case 'travel': this.tone(600, 80, 1.2, 'sawtooth', 0.08); this.burst(1, 900, 'bandpass', 0.15, 2); break;

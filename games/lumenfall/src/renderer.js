@@ -332,7 +332,7 @@ class Renderer {
       this.u2f(p, 'uEntLight', e.light[0], e.light[1]); this.u1f(p, 'uHurt', e.hurt || 0); this.u1i(p, 'uMat', MAT.ENTITY);
       for (const part of e.parts) {
         this.m4(p, 'uModel', part.m); this.u3f(p, 'uColor', part.color); this.u3f(p, 'uColor2', part.color2 || [0, 0, 0]);
-        this.u1i(p, 'uFace', part.face || 0); this.u3f(p, 'uTexScale', part.tex || [8, 8, 8]);
+        this.u1i(p, 'uFace', part.face || 0); this.u3f(p, 'uTexScale', part.tex || [8, 8, 8]); this.u1f(p, 'uEmis', part.emis || 0);
         gl.drawArrays(gl.TRIANGLES, 0, 36);
       }
     }

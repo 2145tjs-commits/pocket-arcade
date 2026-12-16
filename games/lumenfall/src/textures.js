@@ -242,6 +242,30 @@ function genTextures() {
   for (let k = 0; k < 3; k++) addTile('nether_wart_' + k, (x, y, r) => { const h = 5 + k * 4; const on = y > 15 - h && ((x % 5 === 1 || x % 5 === 2) || (y < 15 - h + 3 && x % 5 !== 4)); return on ? shade([150, 22, 30], 0.75 + r * 0.3) : [0, 0, 0, 0]; });
   addTile('wither_skull', (x, y, r) => { const eye = y >= 6 && y <= 8 && (x >= 3 && x <= 5 || x >= 10 && x <= 12), mouth = y >= 11 && y <= 12 && x >= 5 && x <= 10 && x % 2 === 0; return eye || mouth ? [10, 10, 12, 255] : shade([46, 46, 50], 0.8 + r * 0.25, S8(0.2)); });
 
+  // ---------- the End and strongholds ----------
+  const endS = (x, y, r) => { const f = 0.85 + vn(x, y, 3) * 0.12 + r * 0.1 - (hash3i(x, y, 5, 8) > 0.9 ? 0.14 : 0); return shade([222, 222, 160], f, S8(0.1)); };
+  addTile('end_stone', endS);
+  addTile('end_stone_bricks', (x, y, r) => { const row = Math.floor(y / 4), off = (row % 2) * 4, mortar = y % 4 === 3 || (x + off) % 8 === 7; return mortar ? shade([170, 168, 118], 0.9) : shade([226, 226, 170], 0.86 + r * 0.12 + (y % 4 === 0 ? 0.08 : 0), S8(0.15)); });
+  const purp = (x, y, r) => { const tile = (x % 8 === 0 || y % 8 === 0) ? 0.78 : 1; return shade([168, 122, 168], tile * (0.88 + r * 0.12 + vn(x, y, 3) * 0.05), S8(0.2)); };
+  addTile('purpur', purp);
+  addTile('purpur_pillar', (x, y, r) => shade([172, 128, 172], (x % 4 === 0 ? 0.8 : 1) * (0.9 + r * 0.1), S8(0.2)));
+  addTile('purpur_pillar_top', (x, y, r) => { const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)); return shade([172, 128, 172], (d > 6.4 || Math.abs(d - 3.5) < 0.6 ? 0.78 : 1) * (0.9 + r * 0.1), S8(0.2)); });
+  addTile('end_rod', (x, y, r) => shade([250, 246, 236], 0.92 + r * 0.08, S8(0.6)));
+  addTile('end_portal', (x, y, r) => { const st = hash3i(x, y, 3, 77); return st > 0.93 ? [120 + st * 120, 220, 200 + st * 50, 255] : st > 0.86 ? [40, 80, 70, 255] : [6, 10, 16, 255]; });
+  addTile('end_frame_side', (x, y, r) => y < 4 ? shade([60, 110, 96], 0.8 + r * 0.2) : endS(x, y, r));
+  addTile('end_frame_top', (x, y, r) => { const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)); return d < 4 ? shade([34, 70, 62], 0.85 + r * 0.15) : d < 5 ? shade([60, 110, 96], 0.9) : endS(x, y, r); });
+  addTile('end_frame_eye', (x, y, r) => { const d = Math.hypot(x - 7.5, y - 7.5); return d < 1.6 ? [10, 30, 20, 255] : d < 3.8 ? shade([60, 170, 120], 0.8 + (x < 7 && y < 7 ? 0.4 : 0)) : Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)) < 5 ? shade([34, 70, 62], 0.9) : endS(x, y, r); });
+  addTile('dragon_egg', (x, y, r) => { const sp = hash3i(x, y, 9, 4) > 0.86; return sp ? shade([110, 30, 140], 0.9 + r * 0.2) : shade([20, 12, 26], 0.8 + r * 0.3, S8(0.5)); });
+  addTile('dragon_head', (x, y, r) => { const eye = y >= 5 && y <= 6 && (x >= 3 && x <= 5 || x >= 10 && x <= 12); return eye ? [190, 60, 230, 255] : shade([30, 28, 32], 0.8 + r * 0.25 + ((x + y) % 4 === 0 ? 0.15 : 0), S8(0.3)); });
+  addTile('chorus_plant', (x, y, r) => { const edge = x < 2 || x > 13 || y < 2 || y > 13; return edge && hash3i(x, y, 4, 4) > 0.6 ? [0, 0, 0, 0] : shade([96, 60, 100], 0.8 + vn(x, y, 2) * 0.2 + r * 0.15); });
+  addTile('chorus_flower', (x, y, r) => { const d = Math.hypot(x - 7.5, y - 7.5); return d > 7.2 ? [0, 0, 0, 0] : shade([200, 170, 210], 0.75 + (d < 3 ? 0.3 : 0) + r * 0.12); });
+  const sbr = (tint, crack) => (x, y, r) => { const mortar = y % 8 === 7 || (x + (Math.floor(y / 8) % 2) * 8) % 16 === 15 || (y < 8 && x % 16 === 7 && false); let c = mortar ? shade([92, 92, 94], 1) : shade([132, 132, 134], 0.85 + r * 0.12 + vn(x, y, 3) * 0.08, S8(0.2));
+    if (crack && Math.abs(x - 6 - Math.sin(y * 0.8) * 2) < 0.6 && y > 1 && y < 14) c = shade([70, 70, 72], 1);
+    if (tint && vn(x, y, 3, 2) > 0.15) c = shade([86, 124, 60], 0.8 + r * 0.25, S8(0.1)); return c; };
+  addTile('cracked_stone_bricks', sbr(false, true)); addTile('mossy_stone_bricks', sbr(true, false));
+  addTile('iron_bars', (x, y, r) => (x % 4 === 1 || y === 0 || y === 15) ? shade([150, 150, 156], 0.85 + (x % 4 === 1 && y % 3 === 0 ? 0.2 : 0)) : [0, 0, 0, 0]);
+  addTile('magenta_glass', (x, y, r) => (x === 0 || y === 0 || x === 15 || y === 15) ? [190, 70, 200, 230] : [200, 90, 210, 110]);
+
   // ---------- item icons ----------
   const toolColors = { wood: [162, 130, 78], stone: [130, 130, 132], iron: [222, 222, 226], diamond: [96, 232, 222], gold: [250, 214, 70], netherite: [74, 66, 72] };
   const handle = [118, 86, 50];
@@ -307,6 +331,13 @@ function genTextures() {
   addTile('blaze_powder', outline((x, y) => blob(7.5, 9.5, 4, 43)(x, y) && y > 4 ? shade([250, 170, 40], 0.7 + hash3i(x, y, 4, 4) * 0.6) : null));
   addTile('ghast_tear', outline((x, y) => { const d = Math.hypot(x - 7.5, (y - 9) * 1.2); return d < 4 || (Math.abs(x - 7.5) < 1.5 && y > 2 && y < 6) ? shade([210, 236, 240], 0.85 + (x < 7 ? 0.25 : 0)) : null; }));
   addTile('magma_cream', outline((x, y) => { const d = Math.hypot(x - 7.5, y - 8.5); return d < 4.6 ? (d < 2 ? [250, 210, 80, 255] : shade([200, 80, 30], 0.8 + hash3i(x, y, 6, 6) * 0.3)) : null; }));
+  addTile('ender_pearl', outline((x, y) => { const d = Math.hypot(x - 7.5, y - 8.5); return d < 4.6 ? (d < 1.8 ? [10, 50, 40, 255] : shade([30, 130, 110], 0.75 + (x < 7 && y < 8 ? 0.45 : 0))) : null; }));
+  addTile('eye_of_ender', outline((x, y) => { const d = Math.hypot(x - 7.5, y - 8.5); return d < 4.6 ? (Math.abs(x - 7.5) < 0.8 && d < 3.2 ? [10, 30, 20, 255] : shade([90, 170, 90], 0.75 + (x < 7 && y < 8 ? 0.45 : 0))) : null; }));
+  addTile('elytra', outline((x, y) => { const lx = Math.abs(x - 7.5); if (lx < 0.8) return null; const top = 2 + lx * 0.15, bot = 14 - lx * 0.55; return y >= top && y <= bot && lx < 7 ? shade([150, 150, 176], 0.75 + (y < 6 ? 0.3 : 0) + (lx > 5 ? -0.1 : 0)) : null; }));
+  addTile('firework', outline((x, y) => { if (x >= 6 && x <= 9 && y >= 4 && y <= 11) return shade([200, 40, 40], 0.85 + (x === 6 ? 0.3 : 0) + (y === 7 ? -0.3 : 0)); if (y >= 2 && y <= 3 && x >= 7 && x <= 8) return [240, 240, 240, 255]; if (x === 8 && y >= 12 && y <= 14) return shade(handle, 1); return null; }));
+  addTile('chorus_fruit', outline((x, y) => { const d = Math.hypot(x - 7.5, y - 9); return d < 4.4 ? shade([150, 100, 160], 0.75 + hash3i(x, y, 2, 9) * 0.3 + (x < 7 && y < 8 ? 0.25 : 0)) : null; }));
+  addTile('popped_chorus', outline((x, y) => { const d = Math.hypot(x - 7.5, y - 9); return d < 4.6 + Math.sin(Math.atan2(y - 9, x - 7.5) * 5) * 0.8 ? shade([200, 160, 200], 0.75 + hash3i(x, y, 3, 9) * 0.3) : null; }));
+  addTile('shulker_shell', outline((x, y) => { const d = Math.hypot(x - 7.5, (y - 10) * 1.3); return d < 6 && y < 12 ? shade([150, 100, 150], 0.75 + (y < 7 ? 0.3 : 0) + (y === 9 ? -0.25 : 0)) : null; }));
   addTile('diamond', outline((x, y) => { const d = Math.abs(x - 7.5) + Math.abs(y - 8) * 1.15; if (d > 6) return null; return shade([96, 232, 222], (x < 7 && y < 8 ? 1.25 : 0.85) + (d < 2 ? 0.2 : 0)); }));
   const powB = blob(7.5, 9.5, 4.2, 11);
   addTile('gunpowder', outline((x, y) => powB(x, y) && y > 4 ? shade([88, 88, 90], 0.7 + hash3i(x, y, 3, 3) * 0.7) : null));

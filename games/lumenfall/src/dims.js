@@ -200,6 +200,7 @@ Object.assign(Game, {
     if (arrival && arrival.pos) p.pos = arrival.pos.slice();
     this.arrival = arrival; this.spawnReady = true; this.target = null;
     if (this.dragon) this.dragon = null;
+    { const bb = UI.$('bossBar'); if (bb) bb.hidden = true; }
     this.state = 'loading'; UI.show('loading'); UI.$('loadText').textContent = to === 'nether' ? 'Entering the Nether' : to === 'end' ? 'Entering the End' : 'Returning to the Overworld'; AUDIO.play('travel');
   },
   // after the new dimension loads: stand in a matching portal, or build one (like Minecraft does)

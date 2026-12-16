@@ -46,7 +46,8 @@ const Game = {
     if (save && this.dim !== 'overworld') this.dimStore.overworld = { edits: save.edits, containers: save.containers || [] };
     const cur = this.dim === 'overworld' ? { edits: save ? save.edits : opt.edits || null, containers: save ? save.containers : null } : (this.dimStore[this.dim] || {});
     this.world = new World(seed, cur.edits || null, this.dim);
-    this.portalT = 0; this.portalCool = true; this.arrival = null; this.fireballs = [];
+    this.portalT = 0; this.portalCool = true; this.arrival = null; this.fireballs = []; this.thrown = []; this.sparks = []; this.clouds = []; this.rockets = [];
+    this.endState = { dead: false, hp: 200, crystals: null, gates: 0, egg: false }; this.citiesDone = new Set(); this.dragon = null;
     this.player = new Player(); this.mobs = []; this.drops = []; this.remotes = new Map(); this.sorted = null; this.decay = []; this.decayKeys = new Set(); this.arrows = []; this.tnts = []; this.shake = 0; this.bowDraw = 0; this.villagesDone = new Set(); this.openChest = null; this.tradeWith = null;
     this.mode = (save && save.mode) || opt.mode || 'survival'; this.player.creative = this.mode === 'creative';
     this.time = save ? save.time : opt.time ?? 0.0; this.day = save ? save.day : opt.day || 0;
@@ -60,7 +61,8 @@ const Game = {
       this.player.health = P.health; this.player.food = P.food; this.player.saturation = P.sat; this.player.selected = P.sel || 0;
       P.inv.forEach((s, i) => { this.player.inv.slots[i] = s; }); this.player.flying = !!P.fly && this.player.creative;
       if (cur.containers) this.world.containers = new Map(cur.containers);
-      this.dragonDead = !!save.dragonDead;
+      this.endState = save.end || { dead: !!save.dragonDead, hp: 200, crystals: null, gates: 0, egg: !!save.dragonDead };
+      this.citiesDone = new Set(save.cities || []);
       this.villagesDone = new Set(save.villages || []);
       if (save.mobsSaved && this.dim === 'overworld') for (const [x, y, z, prof, home, type] of save.mobsSaved) { const m = new Mob(type || 'villager', [x, y + 0.1, z]); m.prof = prof; m.home = home; this.mobs.push(m); }
       if (save.drops) this.drops = save.drops.map(d => { const o = new ItemDrop(d[0], d[1], d[2] === null ? undefined : d[2], [d[3], d[4], d[5]], [0, 0, 0], 0); o.age = d[6] || 0; return o; });
@@ -91,6 +93,7 @@ const Game = {
   enterPlay() {
     const p = this.player;
     if (this.arrival) { this.placeArrival(this.arrival); this.arrival = null; if (this.net && this.net.role === 'host') this.netResync(); }
+    if (this.dim === 'end') this.setupEnd();
     if (!this.spawnReady) { const y = this.world.surfaceY(Math.floor(p.pos[0]), Math.floor(p.pos[2])); if (y > 0) p.pos[1] = y + 1; p.spawn = [Math.floor(p.pos[0]), p.pos[1], Math.floor(p.pos[2])]; this.spawnReady = true; }
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // Space must not press the menu button again
     this.inGame = true; this.demo = false; this.state = 'play'; UI.show(null); UI.renderHotbar(); UI.statKey = ''; this.lockPointer();
@@ -107,7 +110,7 @@ const Game = {
     const p = this.player;
     const ow = this.dim === 'overworld' ? { edits: this.world.serializeEdits(), containers: [...this.world.containers.entries()] } : (this.dimStore.overworld || { edits: null, containers: [] });
     const dimData = {}; for (const k of ['nether', 'end']) { if (k === this.dim) dimData[k] = { edits: this.world.serializeEdits(), containers: [...this.world.containers.entries()] }; else if (this.dimStore[k]) dimData[k] = this.dimStore[k]; }
-    return { v: 1, mode: this.mode, dim: this.dim, dimData, dragonDead: !!this.dragonDead, seedText: this.seedText, time: this.time, day: this.day, rain: this.rain, rainTarget: this.rainTarget, weatherT: this.weatherT, tips: this.tips,
+    return { v: 1, mode: this.mode, dim: this.dim, dimData, end: this.endState || null, cities: [...(this.citiesDone || [])], seedText: this.seedText, time: this.time, day: this.day, rain: this.rain, rainTarget: this.rainTarget, weatherT: this.weatherT, tips: this.tips,
       player: { pos: p.pos, yaw: p.yaw, pitch: p.pitch, health: p.health, food: p.food, sat: p.saturation, sel: p.selected, inv: p.inv.slots, spawn: p.spawn, fly: p.flying },
       containers: ow.containers, villages: [...(this.villagesDone || [])],
       mobsSaved: this.dim !== 'overworld' ? [] : this.mobs.filter((m) => (m.type === 'villager' || m.type === 'iron_golem') && !m.dead).map((m) => [m.pos[0], m.pos[1], m.pos[2], m.prof, m.home, m.type]),
@@ -428,6 +431,8 @@ const Game = {
     else if (m.type === 'zombified_piglin') { some(I.ROTTEN_FLESH, 1); some(I.GOLD_NUGGET, 1); if (Math.random() < 0.025) this.spawnDrop(I.GOLD_INGOT, 1, undefined, at); }
     else if (m.type === 'ghast') { some(I.GHAST_TEAR, 1); some(I.GUNPOWDER, 2); }
     else if (m.type === 'blaze') some(I.BLAZE_ROD, 1);
+    else if (m.type === 'enderman') some(I.ENDER_PEARL, 1);
+    else if (m.type === 'shulker') { if (Math.random() < 0.5) this.spawnDrop(I.SHULKER_SHELL, 1, undefined, at); }
     else if (m.type === 'wither_skeleton') { if (Math.random() < 0.33) this.spawnDrop(I.COAL, 1, undefined, at); some(I.BONE, 2); if (Math.random() < 0.025) this.spawnDrop(B.WITHER_SKULL, 1, undefined, at); }
     else if (m.type === 'iron_golem') { this.spawnDrop(I.IRON_INGOT, 3 + Math.floor(Math.random() * 3), undefined, at); some(B.FLOWER, 2); }
     else if (m.type === 'magma_cube') {
@@ -666,6 +671,7 @@ const Game = {
     const w = this.world, p = this.player; this.fireballs = this.fireballs || [];
     for (const f of this.fireballs) {
       f.age += dt; if (f.age > 12) { f.gone = true; continue; }
+      if (f.homing) { const h = f.homing, tgt = [h.pos[0] - f.pos[0], h.pos[1] + 1 - f.pos[1], h.pos[2] - f.pos[2]], l = Math.hypot(...tgt) || 1; for (let i = 0; i < 3; i++) f.vel[i] += (tgt[i] / l * 6 - f.vel[i]) * Math.min(1, dt * 2.5); if (h.dead) f.homing = null; }
       const step = [f.vel[0] * dt, f.vel[1] * dt, f.vel[2] * dt], len = Math.hypot(...step), dir = step.map((v) => v / (len || 1)), r = f.big ? 0.5 : 0.15;
       let hit = null, best = len + r;
       const people = [{ e: p, local: true }]; for (const q of this.remotes.values()) if (q.pos && !q.dead) people.push({ e: q });
@@ -675,6 +681,8 @@ const Game = {
       if (hit || block) {
         for (let i = 0; i < 3; i++) f.pos[i] += dir[i] * Math.max(0, best - 0.1);
         f.gone = true;
+        if (f.owner === 'ender_dragon') { this.breathCloud([f.pos[0], f.pos[1] - 0.5, f.pos[2]], 6); continue; }
+        if (f.owner === 'shulker') { if (hit && !(hit instanceof Mob)) { hit.hurt(4, 'was shot by a shulker', null); if (hit === p) p.levT = 10; } AUDIO.play('shulkerHit', f.pos); continue; }
         if (f.big) { if (hit) { if (hit instanceof Mob) { if (hit.damage(6, f.pos) && hit.dead) this.mobDrops(hit); } else hit.hurt(6, 'was fireballed by a ghast', null); } this.explode(f.pos, 1, f); }
         else if (hit) { if (hit instanceof Mob) { if (hit.damage(5, f.pos) && hit.dead) this.mobDrops(hit); } else { hit.hurt(5, 'was fireballed by a blaze', [dir[0] * 3, 2, dir[2] * 3]); hit.burn = 5; } AUDIO.play('lavaPop', f.pos); }
         continue;
@@ -686,7 +694,7 @@ const Game = {
   // punch a ghast's fireball back where you're looking
   deflectFireball() {
     const p = this.player, e = p.eyePos, d = p.forward;
-    for (const f of this.fireballs || []) { if (!f.big) continue; const t = Mob.prototype.rayHit.call({ pos: [f.pos[0], f.pos[1] - 0.6, f.pos[2]], hw: 0.8, h: 1.2 }, e, d, 4.5); if (t >= 0) { const sp = Math.hypot(...f.vel) * 1.3; f.vel = d.map((v) => v * sp); f.owner = 'player'; f.age = 0; AUDIO.play('hit', f.pos); return true; } }
+    for (const f of this.fireballs || []) { if (f.owner === 'shulker') { const t = Mob.prototype.rayHit.call({ pos: [f.pos[0], f.pos[1] - 0.3, f.pos[2]], hw: 0.4, h: 0.6 }, e, d, 4.5); if (t >= 0) { f.gone = true; AUDIO.play('shulkerHit', f.pos); return true; } continue; } if (!f.big) continue; const t = Mob.prototype.rayHit.call({ pos: [f.pos[0], f.pos[1] - 0.6, f.pos[2]], hw: 0.8, h: 1.2 }, e, d, 4.5); if (t >= 0) { const sp = Math.hypot(...f.vel) * 1.3; f.vel = d.map((v) => v * sp); f.owner = 'player'; f.age = 0; AUDIO.play('hit', f.pos); return true; } }
     return false;
   },
   spawnNether(anchors) {
@@ -815,6 +823,7 @@ const Game = {
       if (this.mouse.rightEdge && (t.id === B.GRASS || t.id === B.DIRT || t.id === B.DIRT_PATH) && w.getBlock(t.x, t.y + 1, t.z) === B.AIR) { this.setBlockNet(t.x, t.y, t.z, B.FARMLAND); AUDIO.dig(BLOCKS[B.DIRT]); this.useTool(1); this.swing = 1; }
       this.placeCd = 0.25; return;
     }
+    if (item && this.useSpecial(item, t)) { this.placeCd = Math.max(this.placeCd, 0.25); return; }
     if (item && item.id === I.NETHER_WART) {
       if (this.mouse.rightEdge && t && t.id === B.SOUL_SAND && w.getBlock(t.x, t.y + 1, t.z) === B.AIR) { this.setBlockNet(t.x, t.y + 1, t.z, B.NETHER_WART0); AUDIO.play('place'); if (!p.creative) { p.held.count--; if (!p.held.count) p.inv.slots[p.selected] = null; } UI.renderHotbar(); this.swing = 1; }
       this.placeCd = 0.25; return;
@@ -825,7 +834,7 @@ const Game = {
     }
     if (item && item.food) {
       if (this.mouse.rightEdge || this.placeCd <= 0) {
-        if (p.eat(item)) { p.held.count--; if (!p.held.count) p.inv.slots[p.selected] = null; if (item.poison && Math.random() < 0.6) { p.food = Math.max(0, p.food - 2); UI.toast('That did not taste right...'); } UI.renderHotbar(); }
+        if (p.eat(item) || (item.chorus && this.mouse.rightEdge && (AUDIO.play('eat'), true))) { if (item.chorus) this.chorusTeleport(); p.held.count--; if (!p.held.count) p.inv.slots[p.selected] = null; if (item.poison && Math.random() < 0.6) { p.food = Math.max(0, p.food - 2); UI.toast('That did not taste right...'); } UI.renderHotbar(); }
         else if (this.mouse.rightEdge) UI.toast('You are not hungry.');
         this.placeCd = 0.6; this.swing = 1;
       }
@@ -868,9 +877,11 @@ const Game = {
     const w = this.world, me = this.player;
     const anchors = [me.pos]; for (const r of this.remotes.values()) if (r.pos && !r.dead) anchors.push(r.pos);
     const near = q => anchors.some(a => Math.hypot(q[0] - a[0], q[2] - a[2]) < 90);
-    this.mobs = this.mobs.filter(m => !(m.dead && m.deathT > 1) && (near(m.pos) || m.type === 'villager' || m.type === 'iron_golem'));
+    this.mobs = this.mobs.filter(m => !(m.dead && m.deathT > 1) && (near(m.pos) || m.type === 'villager' || m.type === 'iron_golem' || m.T.boss || (m.persist && m.type !== 'zombie')));
     if (this.dim === 'nether') { this.spawnNether(anchors); return; }
+    if (this.dim === 'end') { this.spawnEnd(anchors); return; }
     if (this.dim !== 'overworld') return;
+    this.spawnStronghold(anchors);
     const ap = anchors[Math.floor(Math.random() * anchors.length)], p = { pos: ap };
     { const ch = w.getChunk(Math.floor(ap[0] / CS), Math.floor(ap[2] / CS)); if (!ch || ch.state < 2) return; }
     const pigs = this.mobs.filter(m => m.type === 'pig').length, zs = this.mobs.filter(m => m.T.hostile).length;
@@ -890,7 +901,7 @@ const Game = {
         const L = w.getLight(x, y, z), sky = L >> 4, blk = L & 15;
         const eff = Math.max(blk, isDay ? sky : sky - 12);
         if (eff <= 4 && anchors.every(a => Math.hypot(x - a[0], y - a[1], z - a[2]) > 20)) {
-          const r = Math.random(), type = r < 0.38 ? 'zombie' : r < 0.62 ? 'skeleton' : r < 0.82 ? 'spider' : 'creeper';
+          const r = Math.random(), type = r < 0.36 ? 'zombie' : r < 0.6 ? 'skeleton' : r < 0.79 ? 'spider' : r < 0.95 ? 'creeper' : 'enderman';
           this.mobs.push(new Mob(type, [x + 0.5, y, z + 0.5])); break;
         }
       }
@@ -1028,15 +1039,16 @@ const Game = {
       if (guest) this.guestMirror(dt);
       else {
         const players = [p, ...[...this.remotes.values()].filter(r => r.pos)];
-        for (const m of this.mobs) { const ch = w.getChunk(Math.floor(m.pos[0] / CS), Math.floor(m.pos[2] / CS)); if (ch && ch.state >= 2) m.update(w, dt, players, isDay); }
+        for (const m of this.mobs) { const ch = w.getChunk(Math.floor(m.pos[0] / CS), Math.floor(m.pos[2] / CS)); if (m.T.boss || (ch && ch.state >= 2)) m.update(w, dt, players, isDay); }
         this.spawnMobs(dt, isDay);
         this.updateDrops(dt);
         this.updateDecay(dt);
         this.updateArrows(dt);
         this.updateTNT(dt);
         this.updateFireballs(dt);
+        this.updateExtra(dt);
         if (this.dim !== 'end') this.growPlants(dt);
-        this.villageT = (this.villageT || 0) - dt; if (this.villageT <= 0) { this.villageT = 2; this.spawnVillagers(); }
+        this.villageT = (this.villageT || 0) - dt; if (this.villageT <= 0) { this.villageT = 2; if (this.dim === 'overworld') this.spawnVillagers(); else if (this.dim === 'end') this.spawnCityShulkers(); }
       }
       if (this.net) this.netTick(dt);
     }
@@ -1082,6 +1094,7 @@ const Game = {
     for (const a of this.arrows) if (Math.abs(a.pos[0] - cam[0]) < 80 && Math.abs(a.pos[2] - cam[2]) < 80) ents.push({ parts: a.parts(cam), light: a.light, hurt: 0 });
     for (const tn of this.tnts) ents.push({ parts: tn.parts(cam), light: [Math.max(tn.light[0], 0.6), 1], hurt: 0 });
     for (const f of this.fireballs || []) ents.push({ parts: f.parts(cam), light: [1, 1], hurt: 0 });
+    for (const e of this.extraEnts(cam)) ents.push(e);
     const dm = this.drops.length ? this.dropMesh(cam) : null;
     this.renderer.setDropMesh(dm && dm.mesh, dm && dm.ranges);
     let hand = null;

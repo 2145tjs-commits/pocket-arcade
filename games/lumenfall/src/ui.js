@@ -132,6 +132,8 @@ const UI = {
   },
   slotClick(i, right, shift) {
     const inv = this.g.player.inv, s = inv.slots[i];
+    if (i === 36 && this.cursor && this.cursor.id !== I.ELYTRA) { this.toast('Only an elytra goes in the chest slot.'); return; }
+    if (shift && s && s.id === I.ELYTRA && i !== 36 && !inv.slots[36] && !this.cursor) { inv.slots[36] = s; inv.slots[i] = null; AUDIO.play('elytraEquip'); this.renderInventory(); this.renderHotbar(); return; }
     if (shift && s && !this.cursor && this.g.openChest) { // into the open chest
       const slots = this.g.openChest.slots, it = ITEMS[s.id];
       for (let j = 0; j < 27 && s.count; j++) { const t = slots[j]; if (t && t.id === s.id && t.count < it.stack) { const k = Math.min(s.count, it.stack - t.count); t.count += k; s.count -= k; } }

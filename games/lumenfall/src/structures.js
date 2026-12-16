@@ -22,6 +22,7 @@ function rollLoot(table, seedKey) {
     let slot = Math.floor(rnd() * 27); for (let g = 0; g < 27 && slots[slot]; g++) slot = (slot + 1) % 27;
     if (!slots[slot]) slots[slot] = { id: it[0], count: Math.min(count, def.stack), dur: def.dur || undefined };
   }
+  if (table === 'endship') slots[13] = { id: I.ELYTRA, count: 1, dur: ITEMS[I.ELYTRA].dur }; // every end ship carries an elytra
   return slots;
 }
 
