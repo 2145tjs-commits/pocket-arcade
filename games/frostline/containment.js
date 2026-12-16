@@ -62,8 +62,7 @@ const Containment=(()=>{
   const offset=point(transform(0,0,0,p.yaw,p.pitch),side,.094-.093*p.ads,-2.52+1.06*p.ads);
   const target=clamp(obstruction(p,offset,1.1)-.1,0,1);
   arm=min(target,arm+.074);
-  firstPerson=arm<.54||abs(p.pitch)>1.01;
-  if(firstPerson)arm=abs(p.pitch)>1.01?1:arm;
+  firstPerson=true; // Coolant Vault plays in first person, like the outpost
   const k=firstPerson?0:arm;
   const x=p.x+k*offset.x,y=p.y+k*offset.y,z=p.z+k*offset.z;
   const dest=point(transform(p.x,p.y,p.z,p.yaw,p.pitch),0,0,9.15);

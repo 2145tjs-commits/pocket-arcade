@@ -1,5 +1,5 @@
 'use strict';
-// Frostline, F07 recovery suit and hive. The indexed meshes use a common
+// Whiteout, F07 recovery suit and hive. The indexed meshes use a common
 // packed format with a baked visibility sample at each surface vertex.
 const Rigs=(()=>{
  const pieces={},sides=[-1,1];

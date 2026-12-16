@@ -18,7 +18,7 @@ function mission(active){
  document.body.classList.toggle('vault',active);
  $('vault').setAttribute('aria-pressed',String(active));$('classic').setAttribute('aria-pressed',String(!active));
  $('chapter').textContent=active?'Sector F07':'Outpost 07';
- $('mode').textContent=active?'Third person':'Survival FPS';
+ $('mode').textContent=active?'Survival FPS':'Survival FPS';
  $('brief').textContent=active?'Keep your suit powered through five waves. Recover repair kits along the service aisle before the Matriarch arrives.':alpineBrief;
  $('tips').textContent=active?'Your spine lights show suit health. Walk over a glowing cross to repair. Watch for a red flash before a creature strikes.':'Watch for red flashes before drones fire. White supply cases restore health. You also recover between waves.';
  document.querySelector('.location').innerHTML='<span></span>'+(active?'Cooling system &nbsp; / &nbsp; Level −07':'Alpine relay &nbsp; / &nbsp; 3,840 m');
@@ -72,7 +72,7 @@ function menu(next){
  $('menu').hidden=false;$('arena').hidden=title;$('menu').classList.toggle('dim',!title);$('title').hidden=!title;
  $('result').hidden=title;$('result').textContent=paused?'Paused':win?(settings.vault?'Vault secured':'Outpost secured'):'Signal lost';
  $('missions').hidden=$('brief').hidden=!title;$('quit').hidden=title;$('summary').hidden=title;
- $('mode').textContent=title?(settings.vault?'Third person':'Survival FPS'):['Recruit','Standard','Veteran'][settings.level];
+ $('mode').textContent=title?(settings.vault?'Survival FPS':'Survival FPS'):['Recruit','Standard','Veteran'][settings.level];
  $('deploy').querySelector('span').textContent=title?'Deploy':paused?'Resume':'Play again';
  $('status').textContent='';
  if(!title)$('summary').innerHTML='<div>Wave<b>0'+wave+' / 05</b></div><div>Score<b>'+score+'</b></div><div>'+(settings.vault?'Creatures':'Drones')+'<b>'+kills+'</b></div><div>Accuracy<b>'+Math.round(100*hits/max(1,shots))+'%</b></div>';

@@ -1,5 +1,5 @@
 'use strict';
-// Frostline • small dual-backend rasterizer. Both paths use the same triangles,
+// Whiteout • small dual-backend rasterizer. Both paths use the same triangles,
 // transforms and diffuse maps. Right is +X, up is +Y, forward is +Z.
 const $=id=>document.getElementById(id), TAU=2*Math.PI, {sin,cos,abs,sqrt,max,min,floor,hypot,atan2}=Math;
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, mix=(a,b,t)=>a+(b-a)*t;

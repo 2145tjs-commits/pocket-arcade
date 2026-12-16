@@ -7,7 +7,7 @@ The included games use JavaScript modules. Opening index.html directly from a fi
 
 Graphics
 Open Graphics from a game menu or use F8. Presets range from Low through Cinematic.
-Backrooms and Frostline also have preset selectors in Settings.
+Backrooms and Whiteout also have preset selectors in Settings.
 For lower frame rates, try Medium with dynamic resolution. Ultra and Cinematic are intended for faster GPUs.
 The five 2D games use artwork detail presets. The five 3D games include individual rendering controls.
 See RELEASE-10.4.txt for rendering paths, tests and limitations.
@@ -24,6 +24,8 @@ Each game keeps its own saves. Saves from the old separate extensions don't carr
 because Chrome keeps every extension's storage apart.
 
 What's new
+
+v12.42 - Frostline is now Whiteout (same game, same saves). Coolant Vault now plays in first person like the Alpine Outpost, and both missions are labelled FPS. Every game's thumbnail is now a real screenshot of that game.
 
 v12.41 - Nitro Pitch 2.12: the stadium is a bit darker. Lower exposure and lighting, and a deeper blue sky, so the pitch and team colours look richer and less washed out.
 
