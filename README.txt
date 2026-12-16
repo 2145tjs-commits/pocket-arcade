@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.37 - Chat fixed properly: messages now travel over public Nostr chat relays (damus, primal, snort, nos.lol) as well as the ntfy.sh topic, all secure WebSockets on port 443, so chat keeps working when ntfy.sh rate-limits a network. Duplicates are dropped, and the last 12 hours show as history.
+
 v12.36 - Nitro Pitch 2.10: the cars are 20% bigger (hitboxes and models) and the ball is 15% bigger. Boost trails, name tags and car-to-car bumps are scaled to match; the bots' reach scales with the ball.
 
 v12.35 - Chat fixed: it no longer needs a peer-to-peer connection to the first person online. Messages now travel over plain HTTPS/WebSocket through a public ntfy.sh topic (works on school and home networks alike), the last 12 hours show as history, and if a network blocks ntfy.sh the arcade's own /api/chat relay takes over.
