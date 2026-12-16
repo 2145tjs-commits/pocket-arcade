@@ -264,10 +264,10 @@ let carViews = [];
 function makeCarView(car) {
   const outer = new THREE.Group();
   const model = buildCar(TINT[car.team], FLAME[car.team], car.style);
-  const box = new THREE.Box3().setFromObject(model), len = box.max.z - box.min.z, k = 1.82 / len;
+  const box = new THREE.Box3().setFromObject(model), len = box.max.z - box.min.z, k = 2.18 / len;
   model.scale.setScalar(k); model.position.y = -CAR.rest + 0.02; model.position.z = -((box.max.z + box.min.z) / 2) * k;
   outer.add(model);
-  const shadow = blob(0.5, 0.4); shadow.scale.set(0.95, 1.5, 1); scene.add(shadow);
+  const shadow = blob(0.6, 0.48); shadow.scale.set(0.95, 1.5, 1); scene.add(shadow);
   // name tag
   const tc = document.createElement('canvas'); tc.width = 256; tc.height = 64; const g = tc.getContext('2d');
   g.font = '800 30px system-ui'; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.7)'; g.strokeText(car.name, 128, 42); g.fillStyle = TEAM_CSS[car.team]; g.fillText(car.name, 128, 42);
@@ -606,14 +606,14 @@ function syncScene(dt) {
     v.outer.position.copy(c.pos); v.outer.quaternion.copy(c.q);
     v.shadow.position.set(c.pos.x, 0.02, c.pos.z); const s2 = Math.max(0.3, 1 - c.pos.y / 12); v.shadow.material.opacity = 0.4 * s2;
     _m.set(0, 0, 1).applyQuaternion(c.q); v.shadow.rotation.z = Math.atan2(_m.x, _m.z);
-    v.tag.position.set(c.pos.x, c.pos.y + 1.7, c.pos.z);
+    v.tag.position.set(c.pos.x, c.pos.y + 2.0, c.pos.z);
     if (v.flame) { v.flame.visible = c.boosting; v.flame.scale.setScalar(0.8 + Math.random() * 0.4); }
     if (c.boosting) {
-      _m.set(0, 0, -0.75).applyQuaternion(c.q).add(c.pos);
+      _m.set(0, 0, -0.9).applyQuaternion(c.q).add(c.pos);
       const back = new THREE.Vector3(0, 0, -1).applyQuaternion(c.q);
       for (let i = 0; i < 3; i++) emit(_m.x + (Math.random() - 0.5) * 0.2, _m.y + (Math.random() - 0.5) * 0.15, _m.z + (Math.random() - 0.5) * 0.2, back.x * 8 + c.vel.x * 0.6, back.y * 8 + c.vel.y * 0.6, back.z * 8 + c.vel.z * 0.6, c.team ? 0xffa64d : 0x7fd0ff, 0.45, 0.35, 0, 3);
     }
-    if (c.supersonic) for (const side of [-0.32, 0.32]) { _m.set(side, -0.15, -0.6).applyQuaternion(c.q).add(c.pos); emit(_m.x, _m.y, _m.z, 0, 0, 0, 0xffffff, 0.22, 0.25, 0, 0); }
+    if (c.supersonic) for (const side of [-0.38, 0.38]) { _m.set(side, -0.18, -0.72).applyQuaternion(c.q).add(c.pos); emit(_m.x, _m.y, _m.z, 0, 0, 0, 0xffffff, 0.22, 0.25, 0, 0); }
   }
   for (const pv of padViews) {
     const on = pv.p.t <= 0;

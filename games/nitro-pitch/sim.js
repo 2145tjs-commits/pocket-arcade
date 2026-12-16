@@ -5,8 +5,8 @@ import * as THREE from './vendor/three.module.js';
 
 // ---------- arena ----------
 // A rounded box: vertical corners rounded with radius RC, floor and ceiling edges rounded with radius RE.
-export const F = { W: 40.96, L: 51.2, H: 20.44, RC: 11.5, RE: 2.56, GW: 8.93, GH: 6.43, GD: 8.8, R: 1.41 }; // ball radius: its diameter is 1.55x the car's length
-export const CAR = { hx: 0.59, hy: 0.25, hz: 0.83, rest: 0.53 }; // hitbox half sizes; rest = centre height above a surface
+export const F = { W: 40.96, L: 51.2, H: 20.44, RC: 11.5, RE: 2.56, GW: 8.93, GH: 6.43, GD: 8.8, R: 1.62 }; // ball radius: its diameter is about 1.49x the car's length
+export const CAR = { hx: 0.71, hy: 0.30, hz: 1.0, rest: 0.64 }; // hitbox half sizes; rest = centre height above a surface
 
 const GRAV = 6.5;
 const BR = F.R - 0.9275; // bot height/reach thresholds were tuned for the old 0.9275 ball
@@ -296,7 +296,7 @@ function updateCar(g, c, inp, dt) {
 function carVsCar(g, a, b) {
   if (a.demoT > 0 || b.demoT > 0) return;
   _t.subVectors(b.pos, a.pos); const d = _t.length();
-  if (d > 1.6 || d < 1e-4) return;
+  if (d > 1.92 || d < 1e-4) return;
   _t.divideScalar(d);
   const va = a.vel.dot(_t), vb = b.vel.dot(_t);
   if (a.team !== b.team) {
@@ -304,7 +304,7 @@ function carVsCar(g, a, b) {
     if (b.supersonic && -vb > 0.6 * b.vel.length()) { demolish(g, a, b); return; }
   }
   const approach = va - vb;
-  a.pos.addScaledVector(_t, -(1.6 - d) / 2); b.pos.addScaledVector(_t, (1.6 - d) / 2);
+  a.pos.addScaledVector(_t, -(1.92 - d) / 2); b.pos.addScaledVector(_t, (1.92 - d) / 2);
   if (approach > 0) {
     a.vel.addScaledVector(_t, -approach * 0.65); b.vel.addScaledVector(_t, approach * 0.65);
     const hitter = va > -vb ? b : a; if (approach > 6) { hitter.vel.y += approach * 0.18; hitter.onGround = false; hitter.noGroundT = 0.1; }
