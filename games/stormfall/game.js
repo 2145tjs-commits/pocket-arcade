@@ -1029,7 +1029,7 @@ function rayCast(o, d, maxD, opts = {}) {
   }
   if (!opts.noChars) for (const c of chars) {
     if (!c.alive || c === opts.ignore || c.state === 'ship') continue;
-    _cmn[0] = c.x - 0.42; _cmn[1] = c.y; _cmn[2] = c.z - 0.42; _cmx[0] = c.x + 0.42; _cmx[1] = c.y + 1.9; _cmx[2] = c.z + 0.42;
+    _cmn[0] = c.x - 0.42; _cmn[1] = c.y; _cmn[2] = c.z - 0.42; _cmx[0] = c.x + 0.42; _cmx[1] = c.y + (c.crouch || c.ncr ? 1.35 : 1.9); _cmx[2] = c.z + 0.42;
     const t = rayBox(O, D, _cmn, _cmx, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'char', ref: c }; }
   }
   { const t = rayTerrain(O, D, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'ground' }; } }
@@ -1235,7 +1235,7 @@ function makeChar({ id, name, look, ctl }) {
   const c = {
     id, name, look, ctl, x: 0, y: 120, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, hp: 100, shield: 0, alive: true, state: 'ship',
     inv: [null, null, null, null, null], slot: -1, ammo: { light: 0, medium: 0, heavy: 0, shells: 0, rockets: 0 }, mats: { wood: 0, brick: 0, metal: 0 },
-    kills: 0, dmgDealt: 0, fireCd: 0, reloadT: 0, reloadMax: 1, using: null, swingT: 0, grounded: false, mx: 0, mz: 0, sprint: false, aiming: false,
+    kills: 0, dmgDealt: 0, fireCd: 0, reloadT: 0, reloadMax: 1, using: null, swingT: 0, grounded: false, mx: 0, mz: 0, sprint: false, aiming: false, crouch: false, sjump: false,
     walkT: Math.random() * 6, deadT: 0, stormAcc: 0, lastHitT: -99, lastHitBy: null, gi: { p: null }, nx: 0, ny: 120, nz: 0, nyaw: 0,
     inp: { fire: false, clickT: -9, interact: false, reload: false, slot: null, places: [], edits: [], aim: false, build: null, o: { x: 0, y: 0, z: 0 }, d: { x: 0, y: 0, z: -1 } },
   };
@@ -1709,16 +1709,21 @@ function findLedge(c, fx, fz) {
   return { x: px, y: h, z: pz };
 }
 function startMantle(c, L) {
-  c.mantle = { t: 0, dur: 0.24 + (L.y - c.y) * 0.08, sx: c.x, sy: c.y, sz: c.z, ex: L.x, ey: L.y, ez: L.z };
-  c.vx = c.vz = c.vy = 0; c.emote = false;
+  const vault = !!c.sprint && L.y - c.y <= 1.35, hs = Math.hypot(c.vx, c.vz);
+  c.mantle = { t: 0, k: 0, dur: vault ? 0.2 + (L.y - c.y) * 0.05 : 0.26 + (L.y - c.y) * 0.1, sx: c.x, sy: c.y, sz: c.z, ex: L.x, ey: L.y, ez: L.z, vault, keep: vault ? Math.max(hs, 7.8) : 0, top: L.y };
+  if (vault) { const dx = L.x - c.x, dz = L.z - c.z, d = Math.hypot(dx, dz) || 1; c.mantle.ex = c.x + dx / d * 1.3; c.mantle.ez = c.z + dz / d * 1.3; c.mantle.fx = dx / d; c.mantle.fz = dz / d; }
+  c.vx = c.vz = c.vy = 0; c.emote = false; c.crouch = false;
   if (c.ctl === 'local') { tone(260, 0.12, 'sine', 0.06, 420); noise(0.12, 1600, 0.08, 'bandpass', 1); }
 }
 function physics(c, dt) {
   if (c.mantle) {
     const M = c.mantle; M.t += dt;
-    const k = Math.min(1, M.t / M.dur), ky = 1 - Math.pow(1 - Math.min(1, k * 1.5), 2), kx = k * k;
+    const k = Math.min(1, M.t / M.dur), ky = 1 - Math.pow(1 - Math.min(1, k * (M.vault ? 1.8 : 1.5)), 2), kx = M.vault ? k : k * k;
+    M.k = k;
+    const ox = c.x, oz = c.z;
     c.x = lerp(M.sx, M.ex, kx); c.z = lerp(M.sz, M.ez, kx); c.y = lerp(M.sy, M.ey + 0.02, ky);
-    if (k >= 1) { c.mantle = null; c.grounded = true; c.vy = 0; }
+    if (M.vault) { collideWalls(c); if (Math.hypot(c.x - ox, c.z - oz) < 1e-4 && k > 0.5) { M.ex = c.x; M.ez = c.z; } }
+    if (k >= 1) { c.mantle = null; c.grounded = true; c.vy = 0; if (M.vault) { c.vx = M.fx * M.keep; c.vz = M.fz * M.keep; } }
     return;
   }
   if (c.state === 'ship') { c.x = ship.x; c.y = ship.y - 3; c.z = ship.z; c.vx = c.vy = c.vz = 0; return; }
@@ -1733,8 +1738,9 @@ function physics(c, dt) {
     if (c.y <= g) { c.y = g; c.vy = 0; c.state = 'ground'; c.grounded = true; }
     return;
   }
-  let s = c.sprint ? 7.8 : 5.6; if (c.aiming) s = 4; if (c.using) s = 2.4;
-  const k = c.grounded ? 14 : 3;
+  let s = c.sprint ? 7.8 : 5.6; if (c.aiming) s = 4; if (c.crouch) s = c.aiming ? 2.4 : 3.1; if (c.using) s = 2.4;
+  if (!c.grounded && c.sjump) s = Math.max(s, 8.8); // a sprint jump keeps its run-up
+  const k = c.grounded ? 14 : c.sjump ? 1.6 : 3;
   c.vx += (c.mx * s - c.vx) * Math.min(1, dt * k); c.vz += (c.mz * s - c.vz) * Math.min(1, dt * k);
   c.x += c.vx * dt; c.z += c.vz * dt;
   collideWalls(c); collideProps(c); bound();
@@ -1744,7 +1750,7 @@ function physics(c, dt) {
   const g = groundAt(c.x, c.z, c.y, c.gi);
   if (ny <= g) {
     if (c.vy < -19) { const dmg = (-c.vy - 19) * 4.5; if (isSim()) damageChar(c, dmg, null, false, 'fall'); else NET.fall += dmg; }
-    ny = g; c.vy = 0; c.grounded = true;
+    ny = g; c.vy = 0; c.grounded = true; c.sjump = false;
   } else if (c.grounded && c.vy <= 0 && c.y - g < 0.7) { ny = g; c.vy = 0; }
   else c.grounded = false;
   c.y = ny;
@@ -2003,7 +2009,7 @@ function updateBot(b, dt) {
 
 /* ================= local input ================= */
 const keys = {};
-let aimLatch = false, assistSlow = 1, mouseDown = false, rmb = false, clickEdge = false, jumpEdge = false, pendingSlot = null, pendingInteract = false, pendingReload = false;
+let crouchLatch = false, aimLatch = false, assistSlow = 1, mouseDown = false, rmb = false, clickEdge = false, jumpEdge = false, pendingSlot = null, pendingInteract = false, pendingReload = false;
 let buildMode = null, buildMat = 'wood', buildCd = 0, mapOpen = false, locked = false, everLocked = false;
 const holdingWeapon = (c) => { const it = c.slot >= 0 ? c.inv[c.slot] : null; return !!(it && it.kind === 'weapon'); };
 function aimRay() {
@@ -2065,14 +2071,23 @@ function readLocalInput(c, dt) {
   c.aiming = (save.aimToggle ? aimLatch : rmb || !!keys.KeyZ) && !buildMode && holdingWeapon(c) && c.state === 'ground';
   if (!holdingWeapon(c) || buildMode || c.state !== 'ground') aimLatch = false;
   c.sprint = !!keys.ShiftLeft && iz > 0 && !c.aiming && !c.using;
-  // jump at a ledge (or hold jump while in the air against one) to climb it
+  if (c.sprint || c.state !== 'ground') crouchLatch = false;
+  c.crouch = crouchLatch && c.state === 'ground' && !c.mantle;
+  // jump at a ledge (or hold jump while in the air against one) to climb it; sprinting into a waist-high one vaults it
   if (c.state === 'ground' && iz > 0 && !c.mantle && (jumpEdge || (keys.Space && !c.grounded && c.vy < 5))) {
     const L = findLedge(c, mx, mz); if (L) { startMantle(c, L); jumpEdge = false; }
   }
+  if (c.state === 'ground' && c.sprint && c.grounded && !c.mantle) { const L = findLedge(c, mx, mz); if (L && L.y - c.y <= 1.35) startMantle(c, L); }
   if (jumpEdge) {
     if (c.state === 'ship' && ship.prog > 0.03) leaveShip(c);
     else if (c.state === 'sky') { c.state = 'glide'; SFX.glide(); }
-    else if (c.state === 'ground' && c.grounded) { c.vy = 8.2; c.grounded = false; }
+    else if (c.state === 'ground' && c.grounded) {
+      crouchLatch = false; c.crouch = false; c.grounded = false;
+      if (c.sprint) { // a sprint jump: a little higher, and it carries your speed forward
+        c.vy = 8.6; c.sjump = true; const hs = Math.hypot(c.vx, c.vz) || 1, want = Math.max(hs, 8.8);
+        c.vx = c.vx / hs * want; c.vz = c.vz / hs * want;
+      } else c.vy = 8.2;
+    }
   }
   jumpEdge = false;
   const ar = aimRay(); inp.o = ar.o; inp.d = ar.d;
@@ -2193,7 +2208,8 @@ function updateCamera(dt) {
   const dist = air ? 7 : c.aiming ? 1.9 : 3.5, sh = air ? 0 : c.aiming ? 0.62 : 0.78;
   _fwd.set(fwdX(yaw) * Math.cos(pitch), Math.sin(pitch), fwdZ(yaw) * Math.cos(pitch));
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
-  const hx = c.x, hy = c.y + 1.62, hz = c.z;
+  const An = c.anim || {}; An.eye = (An.eye ?? 1.62) + ((c.crouch ? 1.2 : 1.62) - (An.eye ?? 1.62)) * Math.min(1, dt * 12);
+  const hx = c.x, hy = c.y + (An.yo || 0) + An.eye, hz = c.z;
   let px = hx + rx * sh - _fwd.x * dist, py = hy + 0.32 - _fwd.y * dist, pz = hz + rz * sh - _fwd.z * dist;
   const vx = px - hx, vy = py - hy, vz = pz - hz, L = Math.hypot(vx, vy, vz);
   const r = rayCast({ x: hx, y: hy, z: hz }, { x: vx / L, y: vy / L, z: vz / L }, L, { noChars: true });
@@ -2228,8 +2244,24 @@ function syncRig(c, dt, A, key) {
   const swingK = c.ctl === 'net' ? (c.nswing ? (time / 0.45) % 1 : -1) : c.swingT > 0 ? 1 - c.swingT / 0.45 : -1;
   if (rig.gun) rig.gun.visible = c.state !== 'sky' && c.state !== 'glide';
   rig.shotAt = c.shotT ?? -9;
-  poseSoldier(rig, { x: c.x, y: c.y, z: c.z, yaw: A.ryaw, pitch: c.pitch || 0, dt, t: time, speed: sp, air, jumpT: A.jt, sprint: c.ctl === 'net' ? sp > 7.5 : !!c.sprint && sp > 5,
-    aiming: c.ctl === 'net' ? false : !!c.aiming, fly: c.alive && (c.state === 'sky' || c.state === 'glide') ? c.state : null, dead: !c.alive, deadT: c.alive ? 0 : (c.deadT += dt), reloadU, swingK, using: c.ctl === 'net' ? c.nuse : !!c.using, scene });
+  // hits make the body flinch
+  const hpNow = c.hp + c.shield; if (hpNow < (A.hpSeen ?? hpNow) - 0.5) A.flinch = 1; A.hpSeen = hpNow; A.flinch = Math.max(0, (A.flinch || 0) - dt * 4);
+  // steps up onto floors, props and ramp lips are eased, not snapped (ramps themselves are smooth already)
+  const hsp = Math.hypot(A.vx, A.vz), dyy = c.y - (A.lastY ?? c.y), grounded = !air && !(c.ctl === 'net' ? c.nmantle : c.mantle);
+  if (grounded && Math.abs(dyy) > hsp * dt * 1.15 + 0.03 && Math.abs(dyy) < 1.2) A.yo = (A.yo || 0) - (dyy - Math.sign(dyy) * hsp * dt);
+  if (!grounded) A.yo = 0; A.yo = (A.yo || 0) * Math.exp(-14 * dt); A.lastY = c.y;
+  A.slope = grounded && hsp > 1 ? clamp((dyy / Math.max(dt, 1e-3)) / hsp, -1, 1) : 0;
+  // the glider pops open
+  const gl = c.mesh.userData.glider;
+  if (c.state === 'glide') { A.glideT = (A.glideT || 0) + dt; } else A.glideT = 0;
+  if (gl) { const g = A.glideT, pop = g < 0.45 ? 1 - Math.pow(1 - g / 0.45, 3) * Math.cos(g / 0.45 * 7) : 1; gl.scale.set(Math.max(0.05, pop), 1, Math.max(0.05, 0.6 + pop * 0.4)); gl.rotation.z = Math.sin(time * 2.3) * 0.04; }
+  if (!c.alive && !A.digi && c.deadT > 1.35) { A.digi = true; burst(c.x, c.y + 1.2, c.z, '#7fe8ff', 22, 4, 1.1, true); burst(c.x, c.y + 0.6, c.z, '#ffffff', 10, 2.5, 0.8, true); }
+  if (c.alive) A.digi = false;
+  const mantleNow = c.ctl === 'net' ? (c.nmantle ? { vault: (c.nsp || 0) > 6.5 } : null) : c.mantle && !c.mantle.remote ? c.mantle : c.mantle ? {} : null;
+  poseSoldier(rig, { x: c.x, y: c.y + (A.yo || 0), z: c.z, yaw: A.ryaw, pitch: c.pitch || 0, dt, t: time, speed: sp, air, jumpT: A.jt, sprint: c.ctl === 'net' ? sp > 7.5 : !!c.sprint && sp > 5,
+    aiming: c.ctl === 'net' ? false : !!c.aiming, fly: c.alive && (c.state === 'sky' || c.state === 'glide') ? c.state : null, dead: !c.alive, deadT: c.alive ? 0 : (c.deadT += dt), reloadU, swingK, using: c.ctl === 'net' ? c.nuse : !!c.using, scene,
+    vx: A.vx, vz: A.vz, yawRate: A.yawRate || 0, flinch: A.flinch, emote: !!c.emote && hsp < 0.6 && !air, mantle: mantleNow, crouch: c.ctl === 'net' ? !!c.ncr : !!c.crouch,
+    sjump: c.ctl === 'net' ? air && (c.nsp || 0) > 8 : !!c.sjump, slope: A.slope });
   if (rig.gun && (c.state === 'sky' || c.state === 'glide')) rig.gun.visible = false;
 }
 // the suit: motion-capture idle / walk / run blended by speed, the jump pose in the air, the weapon held out in the right hand
@@ -2270,7 +2302,7 @@ function syncChar(c, dt) {
   const A = c.anim || (c.anim = { ph: Math.random() * 6, low: 0, lean: 0, roll: 0, land: 0, wasAir: false, flinch: 0, vx: 0, vz: 0, lx: c.x, lz: c.z, ryaw: c.yaw, hpSeen: c.hp + c.shield });
   const idt = 1 / Math.max(dt, 1e-3);
   const prevYaw = A.ryaw; A.ryaw += wrapA(c.yaw - A.ryaw) * (1 - Math.exp(-(c.ctl === 'local' ? 40 : 11) * dt)); m.rotation.y = A.ryaw;
-  const yawRate = wrapA(A.ryaw - prevYaw) * idt;
+  const yawRate = wrapA(A.ryaw - prevYaw) * idt; A.yawRate = yawRate;
   if (c.ctl === 'net') { const kv = 1 - Math.exp(-10 * dt); A.vx += (clamp((c.x - A.lx) * idt, -12, 12) - A.vx) * kv; A.vz += (clamp((c.z - A.lz) * idt, -12, 12) - A.vz) * kv; }
   else { A.vx = c.vx; A.vz = c.vz; }
   A.lx = c.x; A.lz = c.z;
@@ -2749,7 +2781,7 @@ function hostOnMsg(e, m) {
   const c = e.char; if (!c || !c.alive || phase !== 'play') return;
   if (m.t === 'in') {
     if (c.state !== 'ship' || m.st !== 'ship') { c.x = m.p[0]; c.y = m.p[1]; c.z = m.p[2]; c.vx = m.v[0]; c.vy = m.v[1]; c.vz = m.v[2]; c.state = m.st; c.grounded = !!m.g; }
-    c.yaw = m.yaw; c.pitch = m.pitch; c.sprint = !!m.sp; c.emote = !!m.e; c.mantle = m.mt ? c.mantle || { remote: true } : null;
+    c.yaw = m.yaw; c.pitch = m.pitch; c.sprint = !!m.sp; c.emote = !!m.e; c.crouch = !!m.cr; c.sjump = !!m.sj; c.mantle = m.mt ? c.mantle || { remote: true } : null;
     const inp = c.inp; inp.fire = !!m.f; inp.aim = !!m.a; inp.build = m.b || null; inp.o = { x: m.o[0], y: m.o[1], z: m.o[2] }; inp.d = { x: m.d[0], y: m.d[1], z: m.d[2] };
     c.aiming = inp.aim;
   } else if (m.t === 'act') {
@@ -2780,7 +2812,7 @@ function netHostTick(dt) {
   for (const pr of propDirty) if (pr.alive) emit(['xh', props.indexOf(pr), Math.round(pr.hp)]);
   propDirty.clear();
   hpDirty.clear();
-  const ch = chars.map((c) => [c.id, r2(c.x), r2(c.y), r2(c.z), r2(c.yaw), r2(c.pitch), c.state, Math.ceil(c.hp), Math.ceil(c.shield), c.alive ? 1 : 0, heldKeyOf(c), (c.swingT > 0 ? 1 : 0) | (c.using ? 2 : 0) | (c.grounded ? 0 : 4) | (c.emote ? 8 : 0) | (c.mantle ? 16 : 0) | (c.reloadT > 0 ? 32 : 0), r2(Math.hypot(c.vx, c.vz))]);
+  const ch = chars.map((c) => [c.id, r2(c.x), r2(c.y), r2(c.z), r2(c.yaw), r2(c.pitch), c.state, Math.ceil(c.hp), Math.ceil(c.shield), c.alive ? 1 : 0, heldKeyOf(c), (c.swingT > 0 ? 1 : 0) | (c.using ? 2 : 0) | (c.grounded ? 0 : 4) | (c.emote ? 8 : 0) | (c.mantle ? 16 : 0) | (c.reloadT > 0 ? 32 : 0) | (c.crouch ? 64 : 0), r2(Math.hypot(c.vx, c.vz))]);
   const st = [r2(storm.cx), r2(storm.cz), r2(storm.r), r2(storm.tx), r2(storm.tz), r2(storm.tr), storm.mode, r2(storm.t), storm.phase];
   const sh = [r2(ship.prog), ship.active ? 1 : 0], al = aliveCount();
   for (const p of NET.peers) {
@@ -2822,7 +2854,7 @@ function guestSnapshot(m) {
     c.hp = a[7]; c.shield = a[8]; c.alive = !!a[9];
     if (c.ctl === 'local') { if (a[6] === 'ship' && c.state !== 'ship' && ship.active) { /* keep local */ } if (wasAlive && !c.alive) c.deadT = 0; continue; }
     c.nx = a[1]; c.ny = a[2]; c.nz = a[3]; c.nyaw = a[4]; c.pitch = a[5]; c.state = a[6]; c.held = a[10];
-    c.nswing = !!(a[11] & 1); c.nuse = !!(a[11] & 2); c.nair = !!(a[11] & 4); c.emote = !!(a[11] & 8); c.nmantle = !!(a[11] & 16); c.nsp = a[12];
+    c.nswing = !!(a[11] & 1); c.nuse = !!(a[11] & 2); c.nair = !!(a[11] & 4); c.emote = !!(a[11] & 8); c.nmantle = !!(a[11] & 16); c.ncr = !!(a[11] & 64); c.nsp = a[12];
     const nrl = !!(a[11] & 32); if (nrl && !c.nrl) c.nrlStart = time; c.nrl = nrl;
     if (!c.seen) { c.seen = true; c.x = c.nx; c.y = c.ny; c.z = c.nz; c.yaw = c.nyaw; }
     if (wasAlive && !c.alive) c.deadT = 0;
@@ -2890,7 +2922,7 @@ function netGuestTick(dt) {
   NET.inT += dt;
   if (NET.inT >= 1 / 30) {
     NET.inT = 0;
-    NET.host.send({ t: 'in', p: [r2(c.x), r2(c.y), r2(c.z)], v: [r2(c.vx), r2(c.vy), r2(c.vz)], yaw: r2(c.yaw), pitch: r2(c.pitch), st: c.state, g: c.grounded ? 1 : 0, sp: c.sprint ? 1 : 0, e: c.emote ? 1 : 0, mt: c.mantle ? 1 : 0, f: inp.fire ? 1 : 0, a: c.aiming ? 1 : 0, b: inp.build, o: [r2(inp.o.x), r2(inp.o.y), r2(inp.o.z)], d: [inp.d.x, inp.d.y, inp.d.z].map((v) => Math.round(v * 1000) / 1000) }, true);
+    NET.host.send({ t: 'in', p: [r2(c.x), r2(c.y), r2(c.z)], v: [r2(c.vx), r2(c.vy), r2(c.vz)], yaw: r2(c.yaw), pitch: r2(c.pitch), st: c.state, g: c.grounded ? 1 : 0, sp: c.sprint ? 1 : 0, e: c.emote ? 1 : 0, mt: c.mantle ? 1 : 0, cr: c.crouch ? 1 : 0, sj: c.sjump ? 1 : 0, f: inp.fire ? 1 : 0, a: c.aiming ? 1 : 0, b: inp.build, o: [r2(inp.o.x), r2(inp.o.y), r2(inp.o.z)], d: [inp.d.x, inp.d.y, inp.d.z].map((v) => Math.round(v * 1000) / 1000) }, true);
   }
 }
 NET.slotWait = 0;
@@ -2990,6 +3022,7 @@ addEventListener('keydown', (e) => {
   if (phase !== 'play' || !player) return;
   if (e.code === 'Space') jumpEdge = true;
   else if (e.code === 'KeyZ') aimLatch = !aimLatch;
+  else if (e.code === 'KeyX') crouchLatch = !crouchLatch;
   else if (/^Digit[1-6]$/.test(e.code)) { pendingSlot = +e.code.slice(5) - 2; buildMode = null; if (NET.role === 'guest') player.slot = pendingSlot; }
   else if (e.code === 'KeyT') { if (editing) confirmEdit(); else startEdit(); }
   else if (e.code === 'KeyE') { if (editing) confirmEdit(); else pendingInteract = true; }

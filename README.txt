@@ -25,6 +25,16 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.33 - Stormfall 2.8: movement and animation
+- Crouch with X: knees bend, you move slower and present a smaller target.
+- Sprint jumps go a little higher and carry your run-up through the air with the legs tucked.
+- Sprinting into a waist-high ledge vaults it (one hand down, legs swung through) and keeps your speed; jump at higher ledges to climb with both hands and a knee up.
+- Steps onto floors, props and ramp lips are eased instead of snapping, and the body leans into slopes.
+- The legs follow the way you move: strafing turns the hips, walking backwards plays the steps in reverse, and the body leans into turns and sprints.
+- Landings bend the knees, hits make the body flinch, and the victory emote is a real dance.
+- Skydiving: look down to dive head-first with the arms swept back; turning banks the body; the limbs flutter in the wind. The glider pops open and banks with you.
+- Eliminations: the knees buckle, the body pitches over, then it is digitised in a cyan glow and beamed up.
+
 v12.32 - Lumenfall 2.0: biomes and structures
 - 24 Overworld biomes chosen from temperature, moisture, height and weirdness: plains, sunflower plains, meadow, forest, flower forest, birch forest, dark forest, swamp, jungle, savanna, desert, badlands, taiga, old growth taiga, snowy plains, snowy taiga, ice spikes, cherry grove, stony peaks, snowy peaks, mushroom fields, and ocean, warm ocean and frozen ocean.
 - Each biome has its own grass and leaf colour, trees (spruce, pine, giant spruce, jungle and giant jungle, acacia, dark oak, swamp oak, cherry, huge mushrooms) and plants (ferns, dead bushes, lily pads, melons, mushrooms, berries and new flowers). Badlands have red sand and terracotta bands; snowy water freezes over.

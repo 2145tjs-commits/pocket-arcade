@@ -95,12 +95,12 @@ function applySkin(m, sk) {
 /* ---------- building one soldier ---------- */
 export function buildSoldier(src, clips, { height = 1.85, tint = null, tintK = 0.14, skin = null } = {}) {
   const root = new THREE.Group();
-  const s = cloneSkinned(src), bones = {};
+  const s = cloneSkinned(src), bones = {}, mats = [];
   s.traverse((o) => {
     if (o.isBone) bones[bk(o.name)] = o;
     if (o.isMesh) {
       o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true;
-      const m = o.material = o.material.clone();
+      const m = o.material = o.material.clone(); mats.push(m);
       const sk = skin && SKINS[skin];
       if (/visor/i.test(m.name)) { m.metalness = 0.85; m.roughness = 0.12; if (sk) m.color.set(sk.v).lerp(new THREE.Color(1, 1, 1), 0.25); }
       else { m.roughness = 0.72; m.metalness = 0.05; if (sk) { applySkin(m, sk); if (skin === 'gold') { m.metalness = 0.55; m.roughness = 0.35; } } else if (tint) m.color.copy(new THREE.Color(1, 1, 1).lerp(new THREE.Color(tint), tintK)); }
@@ -118,7 +118,7 @@ export function buildSoldier(src, clips, { height = 1.85, tint = null, tintK = 0
   for (const [n, bn] of Object.entries(bones)) { const wq = new THREE.Quaternion(); bn.getWorldQuaternion(wq); rest[n] = { q: bn.quaternion.clone(), mq: inv.clone().multiply(wq) }; }
   const mixer = new THREE.AnimationMixer(s), acts = {};
   for (const n of ['idle', 'walk', 'run', 'jump']) if (clips[n]) { const a = mixer.clipAction(clips[n]); a.play(); a.setEffectiveWeight(n === 'idle' ? 1 : 0); acts[n] = a; }
-  const R = { root, model: s, pivot, bones, rest, mixer, acts, height, gun: null, gunId: null, holder: new THREE.Group(), held: 'pick', equipT: 1, shotAt: -9, lastShot: -9, lowReady: 0, jumpW: 0, rocketGone: false, ejected: -9, dropped: false, flash: null };
+  const R = { root, model: s, pivot, bones, rest, mixer, acts, height, mats, low: 0, cr: 0, land: 0, airT: 0, lean: 0, fw: 0, sjw: 0, dive: 0, bank: 0, emo: 0, gun: null, gunId: null, holder: new THREE.Group(), held: 'pick', equipT: 1, shotAt: -9, lastShot: -9, lowReady: 0, jumpW: 0, rocketGone: false, ejected: -9, dropped: false, flash: null };
   return R;
 }
 
@@ -299,32 +299,56 @@ function sampleKeys(keys, u, resolve, out) {
 }
 /* o: { x, y, z, yaw, pitch, dt, t, speed, air, jumpT, sprint, aiming, dead, deadT, reloadU (-1 if not reloading), shotAt, swingK (-1 or 0..1), using, scene } */
 export function poseSoldier(R, o) {
-  const dt = Math.min(0.1, o.dt), root = R.root;
+  const dt = Math.min(0.1, o.dt), root = R.root, ek = 1 - Math.exp(-6 * dt);
+  // which way the legs are going, relative to where the body faces (before the mixer, so the clips can run backwards)
+  const yaw = o.yaw, vx = o.vx || 0, vz = o.vz || 0, hsp = Math.hypot(vx, vz);
+  const fwv = -vx * Math.sin(yaw) - vz * Math.cos(yaw), sdv = vx * Math.cos(yaw) - vz * Math.sin(yaw);
+  const moving = hsp > 0.6 && !o.air && !o.fly && !o.dead;
+  let theta = moving ? Math.atan2(sdv, fwv) : 0; const back = moving && Math.abs(theta) > 1.75; if (back) theta -= Math.sign(theta) * Math.PI;
+  R.low += (clamp(theta, -1.1, 1.1) - R.low) * (1 - Math.exp(-10 * dt));
+  R.cr += ((o.crouch && !o.air ? 1 : 0) - R.cr) * (1 - Math.exp(-12 * dt));
+  if (o.air && !o.fly) R.airT += dt; else { if (R.airT > 0.15) R.land = clamp(R.airT * 1.5, 0.35, 1); R.airT = 0; }
+  R.land = Math.max(0, R.land - dt * 3.2);
+  R.sjw += ((o.air && !o.fly && o.sjump ? 1 : 0) - R.sjw) * (1 - Math.exp(-10 * dt));
+  R.emo += ((o.emote ? 1 : 0) - R.emo) * (1 - Math.exp(-8 * dt));
   root.position.set(o.x, o.y, o.z); root.rotation.set(0, o.yaw, 0); root.scale.setScalar(1);
-  if (o.dead) {
-    const k = Math.min(1, o.deadT * 2.2), e = 1 - (1 - k) * (1 - k);
-    root.rotation.set(-e * 1.45, o.yaw, 0, 'YXZ'); root.position.y = o.y + e * 0.1;
-    if (o.deadT > 1.6) root.scale.setScalar(Math.max(0.01, 1 - (o.deadT - 1.6)));
-    if (R.gun) R.gun.visible = false; R.holder.visible = false;
-    R.mixer.update(dt); return;
-  }
+  if (o.dead) return poseDeath(R, o, dt);
+  if (R.glow) { for (const m of R.mats) if (m.emissive) m.emissive.setRGB(0, 0, 0); R.glow = false; }
   // body animation: idle / walk / run by speed, the jump clip in the air (skydiving and gliding start from the idle pose)
-  const A = R.acts, amp = o.fly ? 0 : clamp(o.speed / 7.5, 0, 1);
+  const A = R.acts, amp = o.fly ? 0 : clamp(o.speed / 7.5, 0, 1), dir = back ? -1 : 1;
   const wIdle = Math.max(0, 1 - amp * 2.2), wRun = Math.max(0, (amp - 0.6) / 0.4), wWalk = Math.max(0, 1 - wIdle - wRun);
   R.jumpW += ((o.air && !o.fly ? 1 : 0) - R.jumpW) * (1 - Math.exp(-12 * dt));
   if (A.idle) A.idle.setEffectiveWeight(wIdle * (1 - R.jumpW));
-  if (A.walk) { A.walk.setEffectiveWeight(wWalk * (1 - R.jumpW)); A.walk.timeScale = 0.75 + amp * 0.6; }
-  if (A.run) { A.run.setEffectiveWeight(wRun * (1 - R.jumpW)); A.run.timeScale = 0.8 + amp * 0.3; }
+  if (A.walk) { A.walk.setEffectiveWeight(wWalk * (1 - R.jumpW)); A.walk.timeScale = dir * (0.75 + amp * 0.6) * (1 - R.cr * 0.3); }
+  if (A.run) { A.run.setEffectiveWeight(wRun * (1 - R.jumpW)); A.run.timeScale = dir * (0.8 + amp * 0.3); }
   if (A.jump) { A.jump.setEffectiveWeight(R.jumpW); if (o.air) { A.jump.paused = true; A.jump.time = Math.min(A.jump.getClip().duration, 0.6 + Math.max(0, o.jumpT) * 0.95); } }
   R.mixer.update(dt);
-  const ek = 1 - Math.exp(-6 * dt);
   R.skyK = (R.skyK || 0) + ((o.fly === 'sky' ? 1 : 0) - (R.skyK || 0)) * ek;
   R.glideK = (R.glideK || 0) + ((o.fly === 'glide' ? 1 : 0) - (R.glideK || 0)) * ek;
-  if (o.fly) { poseFlying(R, o); return; }
+  if (o.fly) { poseFlying(R, o, dt); return; }
+  const bend = Math.max(R.cr, R.land * 0.75, o.mantle ? 0 : 0);
+  root.position.y -= 0.37 * bend + (R.emo > 0.01 ? Math.abs(Math.sin(o.t * Math.PI * 2.2)) * 0.06 * R.emo : 0);
   root.updateMatrixWorld(true);
 
   _Qy.setFromAxisAngle(_up, o.yaw);
   _right.set(1, 0, 0).applyQuaternion(_Qy); _fw.set(0, 0, -1).applyQuaternion(_Qy);
+  // legs face the way you move, the chest keeps facing your aim
+  spinBone(bone(R, 'Hips'), _up, -R.low);
+  for (const [n, k] of [['Spine', 0.35], ['Spine1', 0.3], ['Spine2', 0.35]]) spinBone(bone(R, n), _up, R.low * k);
+  // lean into turns and strafes, forward when sprinting or crouched, back when hit
+  R.lean += (clamp(-(o.yawRate || 0) * hsp * 0.012 + sdv * 0.012, -0.22, 0.22) - R.lean) * (1 - Math.exp(-8 * dt));
+  R.fw += ((o.sprint ? 0.16 : 0) + (back ? -0.05 : 0) + (o.slope || 0) * 0.12 - R.fw) * (1 - Math.exp(-6 * dt));
+  spinBone(bone(R, 'Hips'), _fw, R.lean);
+  spinBone(bone(R, 'Spine'), _right, -R.fw - bend * 0.32 + (o.flinch || 0) * 0.28);
+  spinBone(bone(R, 'Head'), _fw, (o.flinch || 0) * 0.22 * (R.fdir || 1));
+  if (o.flinch > 0.95) R.fdir = Math.random() < 0.5 ? -1 : 1;
+  // crouching and landing: knees bend, hips sink, feet stay flat
+  if (bend > 0.01) for (const sd of ['Left', 'Right']) { spinBone(bone(R, sd + 'UpLeg'), _right, 1.0 * bend); spinBone(bone(R, sd + 'Leg'), _right, -1.9 * bend); spinBone(bone(R, sd + 'Foot'), _right, 0.9 * bend); }
+  // a sprint jump tucks the legs and drives forward
+  if (R.sjw > 0.01) { spinBone(bone(R, 'RightUpLeg'), _right, 0.95 * R.sjw); spinBone(bone(R, 'LeftUpLeg'), _right, 0.25 * R.sjw); for (const sd of ['Left', 'Right']) spinBone(bone(R, sd + 'Leg'), _right, -1.25 * R.sjw); spinBone(bone(R, 'Spine1'), _right, -0.2 * R.sjw); }
+  if (o.mantle) { poseMantle(R, o); return; }
+  if (R.emo > 0.05) { poseEmote(R, o); return; }
+
   const toBody = (p, out) => { bone(R, 'Hips').getWorldPosition(_hips); return out.set(p[0], p[1], p[2]).applyQuaternion(_Qy).add(_hips); };
   const gun = R.gun, armed = !!gun;
   const pitch = clamp(o.pitch || 0, -1.2, 1.2);
@@ -432,34 +456,109 @@ export function poseSoldier(R, o) {
 // no gun: the pickaxe or a heal item in the right hand
 // skydiving: belly down, back arched, arms and legs spread wide.  gliding: hanging upright from the glider's two bars
 const _pv = new THREE.Vector3(), _lp = new THREE.Vector3();
-function poseFlying(R, o) {
-  const root = R.root, sk = R.skyK, gk = R.glideK, sway = Math.sin(o.t * 2.1) * 0.04;
-  const tilt = sk * 1.3 + gk * (0.12 + sway);
+function poseFlying(R, o, dt) {
+  const root = R.root, sk = R.skyK, gk = R.glideK, t = o.t, sway = Math.sin(t * 2.1) * 0.04;
+  // look down to dive head-first and fast; turning banks the body (and the glider)
+  const dk = clamp((-(o.pitch || 0) - 0.15) / 0.7, 0, 1) * (sk > gk ? 1 : 0);
+  R.dive += (dk - R.dive) * (1 - Math.exp(-4 * dt));
+  R.bank += (clamp(-(o.yawRate || 0) * 0.32, -0.6, 0.6) - R.bank) * (1 - Math.exp(-4 * dt));
+  const hs = clamp(Math.hypot(o.vx || 0, o.vz || 0) / 15, 0, 1);
+  const tilt = sk * (1.25 + R.dive * 0.42) + gk * (0.1 + sway + hs * 0.12);
+  _Qy.setFromAxisAngle(_up, o.yaw); _Q.setFromAxisAngle(_ax.set(1, 0, 0), -tilt);
+  _ax.set(0, sk, gk).normalize(); _q.setFromAxisAngle(_ax, R.bank * (sk * 0.9 + gk * 0.75));
+  root.quaternion.copy(_Qy).multiply(_Q).multiply(_q);
   // tip the body over about the hips, so the character stays where the game puts it
-  root.rotation.set(-tilt, o.yaw, 0, 'YXZ');
-  _Qy.setFromAxisAngle(_up, o.yaw);
-  _pv.set(0, Math.cos(tilt), -Math.sin(tilt)).applyQuaternion(_Qy);
+  _pv.set(0, 1, 0).applyQuaternion(root.quaternion);
   root.position.set(o.x, o.y + 1, o.z).sub(_pv);
   root.updateMatrixWorld(true);
   _right.set(1, 0, 0).applyQuaternion(root.quaternion); _fw.set(0, 0, -1).applyQuaternion(root.quaternion);
-  // legs: spread and bent back in freefall, dangling with a slight swing under the glider
-  for (const [side, sg] of [['Left', -1], ['Right', 1]]) {
-    spinBone(bone(R, side + 'UpLeg'), _fw, sg * (sk * 0.42 + gk * 0.06));
-    spinBone(bone(R, side + 'UpLeg'), _right, sk * 0.25 + gk * (0.18 + sg * sway * 2));
-    spinBone(bone(R, side + 'Leg'), _right, -(sk * 0.95 + gk * 0.35));
+  const fl = (k, f) => Math.sin(t * f + k) * (0.6 + hs * 0.6); // wind flutter
+  // legs: spread and bent back in freefall (together and straight in a dive), kicking slowly under the glider
+  for (const [side, sg, ph] of [['Left', -1, 0], ['Right', 1, 2.1]]) {
+    const kick = Math.sin(t * 2.4 + ph) * 0.16;
+    spinBone(bone(R, side + 'UpLeg'), _fw, sg * (sk * 0.42 * (1 - R.dive * 0.85) + gk * 0.06));
+    spinBone(bone(R, side + 'UpLeg'), _right, sk * 0.25 * (1 - R.dive) + gk * (0.18 + sg * sway * 2 + kick) + sk * fl(ph, 17) * 0.03);
+    spinBone(bone(R, side + 'Leg'), _right, -(sk * 0.95 * (1 - R.dive * 0.75) + gk * (0.35 - kick * 0.8)) + sk * fl(ph + 1, 19) * 0.05);
+    spinBone(bone(R, side + 'Foot'), _right, sk * 0.4 * R.dive);
   }
-  spinBone(bone(R, 'Spine1'), _right, -sk * 0.18); spinBone(bone(R, 'Head'), _right, sk * 0.75);
-  // arms: out to the sides with the forearms up in freefall; up over the head gripping the bars when gliding
-  for (const [side, sg] of [['Left', -1], ['Right', 1]]) {
-    if (gk > sk) _lp.set(sg * 0.3, 1.66, 0.02); else _lp.set(sg * 0.72, 1.62, 0.22);
+  spinBone(bone(R, 'Spine1'), _right, -sk * 0.18 * (1 - R.dive)); spinBone(bone(R, 'Spine'), _fw, R.bank * 0.3 * gk);
+  spinBone(bone(R, 'Head'), _right, sk * (0.75 - R.dive * 0.35)); spinBone(bone(R, 'Head'), _up, Math.sin(t * 0.7) * 0.25 * sk);
+  // arms: spread with the forearms up in freefall, swept back along the body in a dive, up on the bars when gliding
+  for (const [side, sg, ph] of [['Left', -1, 0], ['Right', 1, 1.3]]) {
+    if (gk > sk) _lp.set(sg * 0.3 + R.bank * 0.04, 1.66, 0.02);
+    else _lp.set(sg * (0.72 - R.dive * 0.42), 1.62 - R.dive * 0.72, 0.22 - R.dive * 0.12 + fl(ph, 23) * 0.012);
     root.localToWorld(_lp);
     bone(R, side + 'Arm').getWorldPosition(_sh);
-    _pole.copy(_sh).addScaledVector(_right, sg * 0.6).addScaledVector(_fw, gk > sk ? -0.3 : -0.6);
+    _pole.copy(_sh).addScaledVector(_right, sg * 0.6).addScaledVector(_fw, gk > sk ? -0.3 : -0.6 + R.dive * 0.4);
     reach(R, side, _lp, _pole);
+    spinBone(bone(R, side + 'Hand'), _fw, sk * fl(ph + 2, 27) * 0.12);
     curlHand(R, side, gk > sk ? 1 : 0.25);
   }
   R.holder.visible = false;
   if (R.gun) R.gun.visible = false;
+}
+// eliminated: knees buckle, the body pitches over, then it is digitised and beamed up
+function poseDeath(R, o, dt) {
+  const A = R.acts, T = o.deadT, root = R.root;
+  for (const n in A) A[n].setEffectiveWeight(n === 'idle' ? 1 : 0);
+  R.mixer.update(dt);
+  if (R.dsgn === undefined || T < 0.05) R.dsgn = Math.random() < 0.5 ? -1 : 1;
+  const kneel = ramp(T, 0, 0.32), fall = ramp(T, 0.32, 0.9), dig = ramp(T, 1.35, 2.55);
+  root.rotation.set(-fall * 1.38, o.yaw, fall * 0.22 * R.dsgn, 'YXZ');
+  root.position.y = o.y - kneel * 0.42 * (1 - fall) + fall * 0.06 + dig * dig * 1.6;
+  root.scale.set(1 - dig * 0.7, 1 + dig * 0.5, 1 - dig * 0.7);
+  root.updateMatrixWorld(true);
+  _right.set(1, 0, 0).applyQuaternion(root.quaternion); _fw.set(0, 0, -1).applyQuaternion(root.quaternion);
+  for (const [sd, sg] of [['Left', -1], ['Right', 1]]) {
+    spinBone(bone(R, sd + 'UpLeg'), _right, 1.25 * kneel * (1 - fall * 0.7) + (sg === R.dsgn ? 0.25 : 0) * fall);
+    spinBone(bone(R, sd + 'Leg'), _right, -1.9 * kneel * (1 - fall * 0.55));
+    bone(R, sd + 'Arm').getWorldPosition(_sh);
+    _lp.set(sg * (0.42 + fall * 0.25), 1.0 - kneel * 0.2 + fall * 0.35, -0.12 - fall * 0.35); root.localToWorld(_lp);
+    _pole.copy(_sh).addScaledVector(_right, sg * 0.5).addScaledVector(_up, -0.5);
+    reach(R, sd, _lp, _pole); curlHand(R, sd, 0.35);
+  }
+  spinBone(bone(R, 'Spine'), _right, -0.45 * kneel); spinBone(bone(R, 'Head'), _right, -0.55 * kneel + fall * 0.2); spinBone(bone(R, 'Head'), _up, fall * 0.6 * R.dsgn);
+  if (dig > 0) { R.glow = true; const g = Math.min(2.5, dig * 3), f = 0.6 + 0.4 * Math.sin(T * 40); for (const m of R.mats) if (m.emissive) m.emissive.setRGB(0.15 * g * f, 0.75 * g * f, 1.0 * g * f); }
+  if (R.gun) R.gun.visible = false; R.holder.visible = false;
+}
+// climbing onto a ledge: both hands on the edge and a knee up; a sprint vault: one hand down, legs swung through
+function poseMantle(R, o) {
+  const root = R.root, M = o.mantle, k = M.k !== undefined ? M.k : (o.t * 3.2) % 1;
+  if (R.gun) R.gun.visible = false; R.holder.visible = false;
+  const top = M.top !== undefined ? clamp(M.top - o.y, 0.1, 2.3) + 0.04 : 0.95;
+  if (M.vault) {
+    const sw = Math.sin(clamp(k, 0, 1) * Math.PI);
+    spinBone(bone(R, 'Hips'), _fw, 0.5 * sw); spinBone(bone(R, 'Spine'), _right, -0.3 * sw);
+    for (const sd of ['Left', 'Right']) { spinBone(bone(R, sd + 'UpLeg'), _right, 1.35 * sw); spinBone(bone(R, sd + 'UpLeg'), _fw, 0.45 * sw); spinBone(bone(R, sd + 'Leg'), _right, -1.1 * sw); }
+    bone(R, 'LeftArm').getWorldPosition(_sh); _lp.set(-0.22, top, -0.42); root.localToWorld(_lp);
+    _pole.copy(_sh).addScaledVector(_right, -0.6).addScaledVector(_fw, -0.3); reach(R, 'Left', _lp, _pole); curlHand(R, 'Left', 0.2);
+    bone(R, 'RightArm').getWorldPosition(_sh); _lp.set(0.62, 1.45 + sw * 0.15, -0.05); root.localToWorld(_lp);
+    _pole.copy(_sh).addScaledVector(_up, -0.6).addScaledVector(_right, 0.4); reach(R, 'Right', _lp, _pole); curlHand(R, 'Right', 0.5);
+    return;
+  }
+  const up = 1 - ramp(k, 0.55, 1);
+  spinBone(bone(R, 'Spine'), _right, -0.5 * up); spinBone(bone(R, 'Head'), _right, 0.35 * up);
+  spinBone(bone(R, 'RightUpLeg'), _right, 1.45 * win(k, 0, 0.25, 0.75, 1)); spinBone(bone(R, 'RightLeg'), _right, -1.8 * win(k, 0, 0.25, 0.75, 1));
+  spinBone(bone(R, 'LeftUpLeg'), _right, -0.25 * up + 0.9 * win(k, 0.45, 0.7, 0.85, 1)); spinBone(bone(R, 'LeftLeg'), _right, -0.6 * up - 1.2 * win(k, 0.45, 0.7, 0.85, 1));
+  for (const [sd, sg] of [['Left', -1], ['Right', 1]]) {
+    bone(R, sd + 'Arm').getWorldPosition(_sh); _lp.set(sg * 0.27, Math.max(0.55, top), -0.42 + (1 - up) * 0.15); root.localToWorld(_lp);
+    _pole.copy(_sh).addScaledVector(_right, sg * 0.55).addScaledVector(_up, -0.3).addScaledVector(_fw, -0.3); reach(R, sd, _lp, _pole);
+    orientHand(R, sd, _fw, _g.copy(_up).negate()); curlHand(R, sd, 0.35);
+  }
+}
+// the victory dance
+function poseEmote(R, o) {
+  const root = R.root, t = o.t, e = R.emo, b = Math.sin(t * Math.PI * 2.2), s2 = Math.sin(t * Math.PI * 1.1);
+  if (R.gun) R.gun.visible = false; R.holder.visible = false;
+  spinBone(bone(R, 'Hips'), _fw, s2 * 0.16 * e); spinBone(bone(R, 'Spine1'), _up, s2 * 0.35 * e); spinBone(bone(R, 'Head'), _right, Math.abs(b) * 0.18 * e - 0.05);
+  for (const [sd, sg, ph] of [['Left', -1, 0], ['Right', 1, Math.PI]]) {
+    const kb = Math.max(0, Math.sin(t * Math.PI * 1.1 + ph)) * 0.5 * e;
+    spinBone(bone(R, sd + 'UpLeg'), _right, kb); spinBone(bone(R, sd + 'Leg'), _right, -kb * 1.6);
+    const w = Math.sin(t * Math.PI * 1.1 + ph);
+    _lp.set(sg * (0.2 + 0.32 * (w * 0.5 + 0.5)) - s2 * 0.18, 1.25 + 0.5 * (w * 0.5 + 0.5), -0.25 + 0.1 * w); root.localToWorld(_lp);
+    bone(R, sd + 'Arm').getWorldPosition(_sh); _pole.copy(_sh).addScaledVector(_right, sg * 0.6).addScaledVector(_up, -0.4);
+    reach(R, sd, _lp, _pole); curlHand(R, sd, 0.6);
+  }
 }
 function poseHands(R, o, pitch) {
   const hp = (x, y, z, out) => out.set(x, y, z).applyQuaternion(_Qy).add(R.root.position);
