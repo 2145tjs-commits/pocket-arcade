@@ -25,6 +25,9 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.26 (2026-12-15)
+- Lumenfall: trees no longer grow in perfectly straight lines. The world generator's random numbers lost precision with large seeds (most text seeds and every random seed), so trees, flowers and ore lined up in rows. They're scattered naturally now. In older worlds, trees in places you haven't changed will move; everything you built or dug stays
+
 v12.25 (2026-12-15)
 - Lumenfall: fixed blocks disappearing on their own in Creative. A missed mouse release (common on trackpads) left the button held, so the game kept breaking whatever you looked at. The button state now follows the real mouse and resets when the window loses focus. Creative breaking repeats every 0.3 seconds while held, like Minecraft
 - Lumenfall: leaf decay. Leaves that can no longer reach a log fall away, so chopped trees don't leave floating canopies. Old floating leaves near you clean themselves up too. Leaves you placed yourself never decay

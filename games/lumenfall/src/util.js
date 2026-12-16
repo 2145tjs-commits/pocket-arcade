@@ -86,7 +86,8 @@ function mulberry32(a) {
   };
 }
 function hash3i(x, y, z, seed) {
-  let h = (x * 374761393 + y * 668265263 + z * 2147483647 + seed * 1274126177) | 0;
+  // exact 32-bit products: plain float multiplies lost their low bits with big seeds and lined trees up in rows
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 2147483647) + Math.imul(seed, 1274126177)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296;
 }
 function hashString(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h | 0; }
