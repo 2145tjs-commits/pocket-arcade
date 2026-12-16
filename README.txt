@@ -25,6 +25,14 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.31 - Lumenfall 1.9: the Wither, the Warden, enchanting
+- Experience: mobs, ores, spawners and sculk drop XP orbs that fly to you, with Minecraft's level curve and an XP bar. Dying drops some of it.
+- Enchanting tables (book + 2 diamonds + 4 obsidian, books from paper and leather). Bookshelves raise the levels up to 30. Sharpness, Knockback, Fire Aspect, Looting, Efficiency, Fortune, Silk Touch, Unbreaking, Power, Punch, Flame and Infinity all work.
+- Cows (beef and leather). Bottles o' Enchanting.
+- The Wither: soul sand in a T with three wither skeleton skulls. It charges up, explodes, flies and fires wither skulls, regenerates, and shrugs off arrows below half health. It drops a nether star.
+- The Deep Dark at the bottom of the world: sculk, sculk sensors, shriekers and catalysts, and no monster spawns. Footsteps, block changes and arrows make vibrations. Sneak to stay quiet. Shriekers bring darkness, and the fourth warning summons the Warden, which hears, sniffs, chases, hits for 30 and fires a sonic boom through walls.
+- Ancient cities: one attempt per 24x24 chunks, at least 8 chunks apart, only inside the Deep Dark, near the world's floor. A carved cavern with the great reinforced-deepslate frame, ruined deepslate houses, soul lanterns, sculk and loot (echo shards, enchanted golden apples, enchanted tools).
+
 v12.30 - Lumenfall 1.8: the End
 - Strongholds: three in the first ring, 1280 to 2816 blocks from the centre, with stone-brick corridors, libraries, store rooms, prison cells, a silverfish spawner and the end portal room.
 - Eyes of ender (ender pearl + blaze powder) fly toward the nearest stronghold. Fill all twelve frames to open the portal.

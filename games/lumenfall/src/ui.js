@@ -60,6 +60,7 @@ const UI = {
     const hb = this.$('hotbar'); hb.innerHTML = Array.from({ length: 9 }, (_, i) => `<div class="slot" data-i="${i}"></div>`).join('');
     const grid = this.$('invGrid'); grid.innerHTML = Array.from({ length: 27 }, (_, i) => `<div class="slot" data-i="${i + 9}"></div>`).join('');
     this.$('chestGrid').innerHTML = Array.from({ length: 27 }, (_, i) => `<div class="slot" data-k="${i}"></div>`).join('');
+    this.$('enchant').addEventListener('click', (e) => { const b = e.target.closest('[data-e]'); if (b) this.g.doEnchant(+b.dataset.e); else if (e.target.id === 'enchClose') this.g.closeEnchant(); });
     this.$('trade').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) this.g.doTrade(+b.dataset.t); else if (e.target.id === 'tradeClose') this.g.closeTrade(); });
     const ib = this.$('invHotbar'); ib.innerHTML = Array.from({ length: 9 }, (_, i) => `<div class="slot" data-i="${i}"></div>`).join('');
     this.cursor = null;
@@ -88,6 +89,7 @@ const UI = {
     if (!s) return '';
     const it = ITEMS[s.id]; let h = `<img src="${ICON[s.id]}" alt="">`;
     if (s.count > 1) h += `<b>${s.count}</b>`;
+    if (s.ench || (it && it.glint)) h += '<em class="glint"></em>';
     if (it && it.dur && s.dur < it.dur) { const f = s.dur / it.dur; h += `<i style="width:${Math.round(f * 80)}%;background:hsl(${f * 110},80%,50%)"></i>`; }
     return h;
   },
@@ -103,7 +105,7 @@ const UI = {
       this.$('creativeGrid').innerHTML = Object.keys(ITEMS).map(Number).filter(id => id !== B.AIR && id !== B.WATER && ITEMS[id] && ICON[id])
         .map(id => `<div class="slot" data-c="${id}" title="${ITEMS[id].name}"><img src="${ICON[id]}" alt=""></div>`).join('');
     }
-    for (const el of document.querySelectorAll('#inventory .slot[data-i]')) { const s = p.inv.slots[+el.dataset.i]; el.innerHTML = this.slotHTML(s); el.title = s ? ITEMS[s.id].name : ''; }
+    for (const el of document.querySelectorAll('#inventory .slot[data-i]')) { const s = p.inv.slots[+el.dataset.i]; el.innerHTML = this.slotHTML(s); el.title = s ? ITEMS[s.id].name + (s.ench ? ' (' + enchName(s.ench) + ')' : '') : ''; }
     const cs = this.$('cursorStack'); cs.innerHTML = this.slotHTML(this.cursor); cs.hidden = !this.cursor;
     if (cr || ch) return;
     const st = this.g.stations, filt = this.$('recipeFilter').checked;
@@ -193,7 +195,7 @@ const UI = {
   tip(msg) { const t = this.$('tip'); t.textContent = msg; t.hidden = !msg; },
   itemName(name) { const t = this.$('itemName'); t.textContent = name; t.classList.add('on'); clearTimeout(this.it); this.it = setTimeout(() => t.classList.remove('on'), 1500); },
   show(id) {
-    for (const s of ['title', 'pause', 'settings', 'death', 'loading', 'inventory', 'help', 'online', 'trade']) this.$(s).hidden = s !== id;
+    for (const s of ['title', 'pause', 'settings', 'death', 'loading', 'inventory', 'help', 'online', 'trade', 'enchant']) this.$(s).hidden = s !== id;
     if (id === 'pause' && this.g.renderNetPanel) this.g.renderNetPanel();
     this.$('hud').hidden = !(id === null || id === 'inventory');
     const a = this.$('arcadeLink'); if (a) a.hidden = !(id === 'title' || id === 'pause' || id === 'death');

@@ -20,6 +20,8 @@ const B = {
   END_STONE: 101, END_STONE_BRICKS: 102, PURPUR_BLOCK: 103, PURPUR_PILLAR: 104, END_ROD: 105, END_PORTAL: 106, END_PORTAL_FRAME: 107,
   END_PORTAL_FRAME_EYE: 108, DRAGON_EGG: 109, CHORUS_PLANT: 110, CHORUS_FLOWER: 111, END_GATEWAY: 112, CRACKED_STONE_BRICKS: 113,
   MOSSY_STONE_BRICKS: 114, IRON_BARS: 115, DRAGON_HEAD: 116, MAGENTA_GLASS: 117,
+  SCULK: 118, SCULK_SENSOR: 119, SCULK_SHRIEKER: 120, SCULK_CATALYST: 121, DEEPSLATE_BRICKS: 122, DEEPSLATE_TILES: 123,
+  REINFORCED_DEEPSLATE: 124, SOUL_LANTERN: 125, ENCHANTING_TABLE: 126, POLISHED_DEEPSLATE: 127, GRAY_WOOL: 128,
 };
 // Item ids for non-block items start at 256
 const I = {
@@ -34,6 +36,7 @@ const I = {
   NETHER_QUARTZ: 316, GOLD_NUGGET: 317, NETHERITE_SCRAP: 318, NETHERITE_INGOT: 319, NETHER_BRICK: 320, NETHER_WART: 321, BLAZE_ROD: 322,
   BLAZE_POWDER: 323, GHAST_TEAR: 324, MAGMA_CREAM: 325, NETHERITE_SWORD: 326, NETHERITE_PICK: 327, NETHERITE_AXE: 328, NETHERITE_SHOVEL: 329,
   ENDER_PEARL: 330, EYE_OF_ENDER: 331, ELYTRA: 332, FIREWORK_ROCKET: 333, CHORUS_FRUIT: 334, POPPED_CHORUS: 335, SHULKER_SHELL: 336,
+  BOOK: 337, LEATHER: 338, RAW_BEEF: 339, STEAK: 340, NETHER_STAR: 341, ECHO_SHARD: 342, ENCHANTED_GOLDEN_APPLE: 343, XP_BOTTLE: 344,
 };
 
 // tile names → layer index in the texture array (filled by textures.js)
@@ -165,6 +168,18 @@ defBlock(B.CRACKED_STONE_BRICKS, { name: 'Cracked Stone Bricks', tiles: 'cracked
 defBlock(B.MOSSY_STONE_BRICKS, { name: 'Mossy Stone Bricks', tiles: 'mossy_stone_bricks', hardness: 7.5, tool: 'pick', tier: 1 });
 defBlock(B.IRON_BARS, { name: 'Iron Bars', kind: 'cutout', opaque: false, tiles: 'iron_bars', hardness: 5, tool: 'pick', tier: 1, mat: MAT.GLASS, sound: 'stone' });
 defBlock(B.MAGENTA_GLASS, { name: 'Magenta Stained Glass', kind: 'cutout', opaque: false, tiles: 'magenta_glass', hardness: 0.45, drop: null, mat: MAT.GLASS, sound: 'glass' });
+// ---------- the Deep Dark, ancient cities, enchanting ----------
+defBlock(B.SCULK, { name: 'Sculk', tiles: 'sculk', hardness: 0.3, tool: 'hoe', drop: null, xp: 1, sound: 'sand' });
+defBlock(B.SCULK_SENSOR, { name: 'Sculk Sensor', kind: 'slab', solid: true, opaque: false, tiles: ['sculk_sensor_top', 'sculk_sensor_side', 'sculk'], hardness: 2.25, tool: 'hoe', light: 1, xp: 5, sound: 'sand' });
+defBlock(B.SCULK_SHRIEKER, { name: 'Sculk Shrieker', kind: 'slab', solid: true, opaque: false, tiles: ['shrieker_top', 'shrieker_side', 'sculk'], hardness: 4.5, tool: 'hoe', drop: null, xp: 5, sound: 'sand' });
+defBlock(B.SCULK_CATALYST, { name: 'Sculk Catalyst', tiles: ['catalyst_top', 'catalyst_side', 'sculk'], hardness: 4.5, tool: 'hoe', drop: null, xp: 5, light: 6, sound: 'sand' });
+defBlock(B.DEEPSLATE_BRICKS, { name: 'Deepslate Bricks', tiles: 'deepslate_bricks', hardness: 5, tool: 'pick', tier: 1 });
+defBlock(B.DEEPSLATE_TILES, { name: 'Deepslate Tiles', tiles: 'deepslate_tiles', hardness: 5, tool: 'pick', tier: 1 });
+defBlock(B.POLISHED_DEEPSLATE, { name: 'Polished Deepslate', tiles: 'polished_deepslate', hardness: 5, tool: 'pick', tier: 1 });
+defBlock(B.REINFORCED_DEEPSLATE, { name: 'Reinforced Deepslate', tiles: ['reinforced_top', 'reinforced_side', 'reinforced_top'], hardness: Infinity, drop: null });
+defBlock(B.SOUL_LANTERN, { name: 'Soul Lantern', kind: 'skull', solid: false, opaque: false, tiles: 'soul_lantern', hardness: 3.5, tool: 'pick', light: 10, mat: MAT.TORCH, sound: 'stone' });
+defBlock(B.ENCHANTING_TABLE, { name: 'Enchanting Table', tiles: ['enchanting_top', 'enchanting_side', 'obsidian'], hardness: 25, tool: 'pick', tier: 1, light: 7 });
+defBlock(B.GRAY_WOOL, { name: 'Gray Wool', tiles: 'gray_wool', hardness: 0.8, sound: 'grass' });
 defBlock(B.HAY_BALE, { name: 'Hay Bale', tiles: ['hay_top', 'hay_side', 'hay_top'], hardness: 0.75, sound: 'grass' });
 
 // ---------- items ----------
@@ -229,6 +244,11 @@ defItem(I.FIREWORK_ROCKET, { name: 'Firework Rocket', icon: 'firework' });
 defItem(I.CHORUS_FRUIT, { name: 'Chorus Fruit', icon: 'chorus_fruit', food: 4, sat: 2.4, chorus: true });
 defItem(I.POPPED_CHORUS, { name: 'Popped Chorus Fruit', icon: 'popped_chorus' });
 defItem(I.SHULKER_SHELL, { name: 'Shulker Shell', icon: 'shulker_shell' });
+defItem(I.BOOK, { name: 'Book', icon: 'book' }); defItem(I.LEATHER, { name: 'Leather', icon: 'leather' });
+defItem(I.RAW_BEEF, { name: 'Raw Beef', icon: 'raw_beef', food: 3, sat: 1.8 }); defItem(I.STEAK, { name: 'Steak', icon: 'steak', food: 8, sat: 12.8 });
+defItem(I.NETHER_STAR, { name: 'Nether Star', icon: 'nether_star' }); defItem(I.ECHO_SHARD, { name: 'Echo Shard', icon: 'echo_shard' });
+defItem(I.ENCHANTED_GOLDEN_APPLE, { name: 'Enchanted Golden Apple', icon: 'enchanted_golden_apple', food: 4, sat: 9.6, heal: 20, glint: true });
+defItem(I.XP_BOTTLE, { name: "Bottle o' Enchanting", icon: 'xp_bottle', glint: true });
 defItem(I.GOLDEN_APPLE, { name: 'Golden Apple', icon: 'golden_apple', food: 4, sat: 9.6, heal: 4 });
 defItem(I.NETHER_QUARTZ, { name: 'Nether Quartz', icon: 'nether_quartz' }); defItem(I.GOLD_NUGGET, { name: 'Gold Nugget', icon: 'gold_nugget' });
 defItem(I.NETHERITE_SCRAP, { name: 'Netherite Scrap', icon: 'netherite_scrap' }); defItem(I.NETHERITE_INGOT, { name: 'Netherite Ingot', icon: 'netherite_ingot' });
@@ -241,6 +261,14 @@ const ORE_DROPS = { [B.NETHER_GOLD_ORE]: [2, 6], [B.COPPER_ORE]: [2, 5], [B.DEEP
 // ---------- recipes ----------
 // station: null (hand), 'table' or 'furnace' — the station must be within 4 blocks
 const RECIPES = [
+  { out: I.BOOK, n: 1, in: [[I.PAPER, 3], [I.LEATHER, 1]] },
+  { out: B.ENCHANTING_TABLE, n: 1, in: [[I.BOOK, 1], [I.DIAMOND, 2], [B.OBSIDIAN, 4]], station: 'table' },
+  { out: I.STEAK, n: 1, in: [[I.RAW_BEEF, 1], [I.COAL, 1]], station: 'furnace', label: 'Cook Steak' },
+  { out: B.POLISHED_DEEPSLATE, n: 4, in: [[B.COBBLED_DEEPSLATE, 4]], station: 'table' },
+  { out: B.DEEPSLATE_BRICKS, n: 4, in: [[B.POLISHED_DEEPSLATE, 4]], station: 'table' },
+  { out: B.DEEPSLATE_TILES, n: 4, in: [[B.DEEPSLATE_BRICKS, 4]], station: 'table' },
+  { out: B.SOUL_LANTERN, n: 1, in: [[I.IRON_INGOT, 1], [I.COAL, 1], [B.SOUL_SAND, 1]], station: 'table' },
+  { out: B.GRAY_WOOL, n: 1, in: [[B.WOOL, 1], [I.COAL, 1]] },
   { out: I.EYE_OF_ENDER, n: 1, in: [[I.ENDER_PEARL, 1], [I.BLAZE_POWDER, 1]] },
   { out: I.FIREWORK_ROCKET, n: 3, in: [[I.PAPER, 1], [I.GUNPOWDER, 1]], label: 'Firework Rockets' },
   { out: B.END_STONE_BRICKS, n: 4, in: [[B.END_STONE, 4]], station: 'table' },
@@ -287,7 +315,7 @@ const RECIPES = [
   { out: B.DIAMOND_BLOCK, n: 1, in: [[I.DIAMOND, 9]], station: 'table' },
   { out: I.DIAMOND, n: 9, in: [[B.DIAMOND_BLOCK, 1]], label: 'Diamonds from block' },
   { out: B.COAL_BLOCK, n: 1, in: [[I.COAL, 9]], station: 'table' },
-  { out: B.BOOKSHELF, n: 1, in: [[B.PLANKS, 6], [I.STICK, 3]], station: 'table' },
+  { out: B.BOOKSHELF, n: 1, in: [[B.PLANKS, 6], [I.BOOK, 3]], station: 'table' },
   { out: B.WOOL, n: 1, in: [[I.STRING, 4]] },
   { out: B.RED_WOOL, n: 1, in: [[B.WOOL, 1], [B.FLOWER, 1]] },
   { out: B.BLACK_WOOL, n: 1, in: [[B.WOOL, 1], [I.COAL, 1]] },

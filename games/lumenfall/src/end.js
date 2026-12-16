@@ -587,6 +587,7 @@ Object.assign(Game, {
       if (!hit) for (const m of this.mobs) { if (m.dead) continue; const tt = m.rayHit(t.pos, dir, len); if (tt >= 0) { hit = [t.pos[0] + dir[0] * tt, t.pos[1] + dir[1] * tt, t.pos[2] + dir[2] * tt]; m.damage(0.01, t.pos); break; } }
       if (hit || t.pos[1] < -20 || t.age > 20) {
         t.gone = true;
+        if (t.kind === 'xp') { AUDIO.play('glass', t.pos); this.giveXp(3 + Math.floor(Math.random() * 9), hit || t.pos); for (let q = 0; q < 12; q++) this.sparks.push({ pos: t.pos.slice(), vel: [(Math.random() - 0.5) * 3, Math.random() * 3, (Math.random() - 0.5) * 3], t: 0, life: 0.7, col: [0.4, 0.6, 1], g: 6 }); continue; }
         if (hit && !p.dead) {
           const y = findFloor(w, Math.floor(hit[0]), hit[1] + 1, Math.floor(hit[2]), 2, 3);
           p.pos = [hit[0], y !== null ? y : hit[1], hit[2]]; p.vel = [0, 0, 0]; p.fallStart = null; p.invuln = 0; p.hurt(5, 'fell from a high place', null);
@@ -624,6 +625,9 @@ Object.assign(Game, {
     }
     this.clouds = this.clouds.filter((c) => !c.gone);
     if (this.dim === 'end') this.endTick(dt);
+    // boss bars
+    const boss = this.mobs.find((m) => m.T.boss && !m.dead && Math.hypot(m.pos[0] - p.pos[0], m.pos[2] - p.pos[2]) < (m.type === 'ender_dragon' ? 220 : 80)), bar = UI.$('bossBar');
+    if (bar) { bar.hidden = !boss; if (boss) { bar.querySelector('.bossName').textContent = boss.type === 'wither' ? 'Wither' : 'Ender Dragon'; UI.$('bossFill').style.width = (Math.max(0, boss.hp) / boss.maxHp * 100).toFixed(1) + '%'; UI.$('bossFill').classList.toggle('wither', boss.type === 'wither'); } }
   },
   breathCloud(pos, life) { this.clouds = this.clouds || []; this.clouds.push({ pos: pos.slice(), r: 3, t: 0, life: life || 6 }); AUDIO.play('dragonBreath', pos); },
   extraEnts(cam) {
@@ -746,9 +750,7 @@ Object.assign(Game, {
     if (this.giveXp) this.giveXp(first ? 12000 : 500, D.pos);
   },
   endTick(dt) {
-    // the boss bar
-    const D = this.mobs.find((m) => m.type === 'ender_dragon' && !m.dead), bar = UI.$('bossBar');
-    if (bar) { const show = !!D && Math.hypot(this.player.pos[0], this.player.pos[2]) < 220; bar.hidden = !show; if (show) UI.$('bossFill').style.width = (D.hp / D.maxHp * 100).toFixed(1) + '%'; }
+    const D = this.mobs.find((m) => m.type === 'ender_dragon' && !m.dead);
     if (D) this.dragon = D;
     // gateways fling you between the main island and the outer islands
     const p = this.player, w = this.world, fb = (dy) => w.getBlock(Math.floor(p.pos[0]), Math.floor(p.pos[1] + dy), Math.floor(p.pos[2]));

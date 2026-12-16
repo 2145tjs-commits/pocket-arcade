@@ -114,6 +114,28 @@ const AUDIO = {
       case 'fireworkBlast': this.burst(0.4, 500, 'lowpass', 0.6 * g); this.burst(0.15, 2000, 'highpass', 0.3 * g); break;
       case 'fireworkLarge': this.burst(0.9, 260, 'lowpass', 0.8 * g); this.burst(0.25, 1600, 'bandpass', 0.3 * g); break;
       case 'fireworkTwinkle': for (let i = 0; i < 12; i++) this.burst(0.05, 3000 + Math.random() * 3000, 'bandpass', 0.12 * g, 6, i * 0.06 + Math.random() * 0.05); break;
+      case 'cow': this.tone(160, 120, 0.9, 'sawtooth', 0.07 * g); this.tone(80, 70, 0.9, 'sine', 0.1 * g); break;
+      case 'cowHurt': this.tone(220, 140, 0.35, 'sawtooth', 0.1 * g); break;
+      case 'xp': { const f = 1500 + Math.random() * 900; this.tone(f, f * 1.02, 0.12, 'sine', 0.06); this.tone(f * 1.5, f * 1.5, 0.08, 'sine', 0.03, 0.02); break; }
+      case 'levelUp': [523, 659, 784, 1047].forEach((f, i) => this.tone(f, f, 0.35, 'triangle', 0.07, i * 0.09)); break;
+      case 'enchant': for (let i = 0; i < 6; i++) this.tone(700 + i * 180, 900 + i * 220, 0.5, 'sine', 0.04, i * 0.07); break;
+      case 'witherSpawn': this.tone(120, 40, 3, 'sawtooth', 0.2 * g); this.burst(2.5, 300, 'lowpass', 0.4 * g); for (let i = 0; i < 4; i++) this.tone(400 + i * 90, 100, 2, 'square', 0.03 * g, i * 0.3); break;
+      case 'wither': this.tone(160, 90, 1.2, 'sawtooth', 0.07 * g); this.burst(1, 800, 'bandpass', 0.08 * g, 0.5); break;
+      case 'witherShoot': this.tone(300, 120, 0.3, 'sawtooth', 0.1 * g); this.burst(0.3, 900, 'bandpass', 0.15 * g); break;
+      case 'witherHurt': this.tone(260, 110, 0.4, 'sawtooth', 0.14 * g); this.tone(520, 200, 0.3, 'square', 0.04 * g); break;
+      case 'witherDeath': for (let i = 0; i < 5; i++) this.tone(260 - i * 30, 40, 1.6, 'sawtooth', 0.1 * g, i * 0.4); break;
+      case 'warden': this.tone(70, 55, 1.4, 'sawtooth', 0.08 * g); this.burst(1.2, 200, 'lowpass', 0.15 * g); break;
+      case 'wardenAngry': this.tone(90, 50, 1.6, 'sawtooth', 0.14 * g); this.tone(180, 70, 1.2, 'square', 0.04 * g); this.burst(1.2, 260, 'lowpass', 0.25 * g); break;
+      case 'wardenHurt': this.tone(140, 60, 0.6, 'sawtooth', 0.16 * g); break;
+      case 'wardenSniff': for (let i = 0; i < 3; i++) this.burst(0.15, 2400, 'bandpass', 0.12 * g, 2, i * 0.22); break;
+      case 'wardenListen': this.tone(900, 1400, 0.25, 'sine', 0.04 * g); this.burst(0.2, 3000, 'bandpass', 0.06 * g, 3); break;
+      case 'wardenHeart': this.tone(60, 40, 0.15, 'sine', 0.35 * g); this.tone(55, 38, 0.15, 'sine', 0.25 * g, 0.18); break;
+      case 'wardenHit': this.burst(0.3, 220, 'lowpass', 0.7 * g); this.tone(70, 35, 0.4, 'sine', 0.4 * g); break;
+      case 'wardenBoom': this.tone(60, 300, 1.7, 'sawtooth', 0.08 * g); this.burst(1.7, 1200, 'bandpass', 0.1 * g, 0.5); this.tone(50, 30, 0.6, 'sine', 0.6 * g, 1.7); this.burst(0.5, 400, 'lowpass', 0.6 * g, 1, 1.7); break;
+      case 'wardenDig': this.burst(0.3, 300 + Math.random() * 200, 'lowpass', 0.3 * g); break;
+      case 'wardenEmerge': this.tone(50, 80, 3, 'sawtooth', 0.12 * g); this.burst(3, 260, 'lowpass', 0.35 * g); break;
+      case 'sculkClick': this.burst(0.06, 2600, 'bandpass', 0.25 * g, 6); this.tone(1800, 2400, 0.08, 'sine', 0.05 * g); break;
+      case 'shriek': for (let i = 0; i < 6; i++) this.tone(800 + Math.random() * 1200, 400 + Math.random() * 600, 1.6, 'sawtooth', 0.04 * g, i * 0.05); this.burst(1.5, 1800, 'bandpass', 0.15 * g, 0.6); break;
       case 'portal': for (let i = 0; i < 4; i++) this.tone(180 + i * 60, 90 + i * 40, 1.4, 'sawtooth', 0.04 * g, i * 0.05); this.burst(1.5, 600, 'bandpass', 0.1 * g, 3); break;
       case 'portalTrigger': this.tone(110, 330, 3.5, 'sawtooth', 0.05 * g); this.tone(165, 495, 3.5, 'triangle', 0.04 * g); break;
       case 'travel': this.tone(600, 80, 1.2, 'sawtooth', 0.08); this.burst(1, 900, 'bandpass', 0.15, 2); break;

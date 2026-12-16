@@ -278,6 +278,7 @@ class World {
         if (opaque.n + 4 <= opaque.cap) { opaque.vert(x, yy, z, 2, tile, def.mat, 0, S, L, 255, 2); opaque.vert(x + 1, yy, z, 2, tile, def.mat, 1, S, L, 255, 2); opaque.vert(x + 1, yy, z + 1, 2, tile, def.mat, 3, S, L, 255, 2); opaque.vert(x, yy, z + 1, 2, tile, def.mat, 2, S, L, 255, 2); opaque.quad(false); }
         continue;
       }
+      if (def.kind === 'slab') { const l = pl(x, y, z), S = l >> 4, L = l & 15; opaque.box(x, y, z, x + 1, y + 0.5, z + 1, TILE[def.tiles[0]], def.mat, S, L); continue; }
       if (def.kind === 'skull') { const l = pl(x, y, z); opaque.box(x + 0.25, y, z + 0.25, x + 0.75, y + 0.5, z + 0.75, TILE[def.tiles[1]], def.mat, l >> 4, l & 15); continue; }
       if (def.kind === 'post') { // fences: a post plus rails toward neighbouring fences and walls
         const l = pl(x, y, z), S = l >> 4, L = l & 15, tile = TILE[def.tiles[1]];

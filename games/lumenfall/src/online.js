@@ -88,6 +88,7 @@ Object.assign(Game, {
   },
   // the host changed dimension: bring every friend along, keeping their inventories
   netResync() { const net = this.net; if (!net || net.role !== 'host') return; for (const g of net.peers.values()) if (g.ready) this.sendWelcome(g, true); this.broadcast({ t: 'roster', l: this.roster() }); },
+  netSendTo(id, msg) { const g = this.net && this.net.peers.get(id); if (g) g.peer.send(msg); },
   guestLeft(net, g) {
     if (!net.peers.has(g.id)) return;
     net.peers.delete(g.id); this.remotes.delete(g.id);
@@ -162,6 +163,7 @@ Object.assign(Game, {
       if (left) this.spawnDrop(m.id, left, m.dur === null ? undefined : m.dur, [p.pos[0], p.pos[1] + 0.5, p.pos[2]], [0, 2, 0], 2);
       AUDIO.play('pop'); UI.renderHotbar(); if (this.state === 'inventory') UI.renderInventory();
     } else if (m.t === 'hurt') this.player.hurt(m.a, m.src, m.kb);
+    else if (m.t === 'xp') this.addXp(this.player, m.n);
     else if (m.t === 'time') {
       let dt = m.time - this.time; if (dt > 0.5) dt -= 1; if (dt < -0.5) dt += 1;
       if (Math.abs(dt) > 0.002 || m.day !== this.day) { this.time = m.time; this.day = m.day; }

@@ -266,6 +266,26 @@ function genTextures() {
   addTile('iron_bars', (x, y, r) => (x % 4 === 1 || y === 0 || y === 15) ? shade([150, 150, 156], 0.85 + (x % 4 === 1 && y % 3 === 0 ? 0.2 : 0)) : [0, 0, 0, 0]);
   addTile('magenta_glass', (x, y, r) => (x === 0 || y === 0 || x === 15 || y === 15) ? [190, 70, 200, 230] : [200, 90, 210, 110]);
 
+  // ---------- the Deep Dark ----------
+  const sculkT = (x, y, r) => { const sp = hash3i(x, y, 21, 5); return sp > 0.93 ? [40 + sp * 60, 200, 210, 255] : shade([12, 38, 44], 0.75 + vn(x, y, 2) * 0.35 + r * 0.15, S8(0.35)); };
+  addTile('sculk', sculkT);
+  addTile('sculk_sensor_top', (x, y, r) => { const t = (x === 4 || x === 11) && y >= 3 && y <= 12; return t ? shade([40, 200, 210], 0.8 + r * 0.3) : sculkT(x, y, r); });
+  addTile('sculk_sensor_side', (x, y, r) => y < 8 ? [0, 0, 0, 0] : y < 10 ? shade([40, 120, 130], 0.9) : sculkT(x, y, r));
+  addTile('shrieker_top', (x, y, r) => { const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)); return d < 3 ? shade([20, 70, 80], 0.8 + r * 0.2) : d < 6 ? shade([220, 214, 190], 0.8 + r * 0.2 + ((x + y) % 3 === 0 ? -0.15 : 0)) : sculkT(x, y, r); });
+  addTile('shrieker_side', (x, y, r) => y < 8 ? [0, 0, 0, 0] : y < 11 ? shade([220, 214, 190], 0.8 + r * 0.2) : sculkT(x, y, r));
+  addTile('catalyst_top', (x, y, r) => { const d = Math.hypot(x - 7.5, y - 7.5); return d < 3.2 ? [60, 220, 230, 255] : shade([214, 206, 182], 0.8 + r * 0.2 + (d < 4 ? -0.3 : 0)); });
+  addTile('catalyst_side', (x, y, r) => y < 6 ? shade([214, 206, 182], 0.8 + r * 0.2 + (x % 5 === 0 ? -0.2 : 0)) : sculkT(x, y, r));
+  const dsl = (x, y, r) => shade([62, 62, 68], 0.8 + vn(x, y, 3) * 0.15 + r * 0.12, S8(0.25));
+  addTile('deepslate_bricks', (x, y, r) => { const row = Math.floor(y / 4), off = (row % 2) * 4, mortar = y % 4 === 3 || (x + off) % 8 === 7; return mortar ? shade([30, 30, 34], 1) : dsl(x, y, r); });
+  addTile('deepslate_tiles', (x, y, r) => (x % 8 === 7 || y % 8 === 7) ? shade([26, 26, 30], 1) : dsl(x, y, r));
+  addTile('polished_deepslate', (x, y, r) => (x === 0 || y === 0 || x === 15 || y === 15) ? shade([44, 44, 50], 1) : shade([70, 70, 76], 0.9 + r * 0.06, S8(0.4)));
+  addTile('reinforced_side', (x, y, r) => (y < 3 || y > 12) ? shade([214, 206, 182], 0.8 + r * 0.2) : dsl(x, y, r));
+  addTile('reinforced_top', (x, y, r) => { const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)); return d > 6 ? shade([214, 206, 182], 0.8 + r * 0.2) : d < 3 ? [40, 160, 170, 255] : dsl(x, y, r); });
+  addTile('soul_lantern', (x, y, r) => (x % 5 === 0 || y % 5 === 0) ? shade([60, 64, 72], 0.9) : [90, 230, 240, 255]);
+  addTile('enchanting_top', (x, y, r) => { const cor = (x < 3 || x > 12) && (y < 3 || y > 12); if (cor) return shade([96, 232, 222], 0.9 + r * 0.2, S8(0.8)); const bk = x > 4 && x < 11 && y > 5 && y < 11; return bk ? (x === 7 || x === 8 ? shade([120, 40, 40], 1) : shade([236, 226, 200], 0.9)) : shade([170, 30, 40], 0.75 + r * 0.2); });
+  addTile('enchanting_side', (x, y, r) => y < 4 ? shade([170, 30, 40], 0.75 + r * 0.2) : y < 5 ? shade([96, 232, 222], 1) : shade([30, 20, 40], 0.6 + vn(x, y, 2) * 0.3 + r * 0.2, S8(0.6)));
+  addTile('gray_wool', (x, y, r) => shade([90, 90, 94], 0.82 + r * 0.14 + ((x + y * 2) % 4 === 0 ? -0.06 : 0), S8(0.02)));
+
   // ---------- item icons ----------
   const toolColors = { wood: [162, 130, 78], stone: [130, 130, 132], iron: [222, 222, 226], diamond: [96, 232, 222], gold: [250, 214, 70], netherite: [74, 66, 72] };
   const handle = [118, 86, 50];
@@ -338,6 +358,13 @@ function genTextures() {
   addTile('chorus_fruit', outline((x, y) => { const d = Math.hypot(x - 7.5, y - 9); return d < 4.4 ? shade([150, 100, 160], 0.75 + hash3i(x, y, 2, 9) * 0.3 + (x < 7 && y < 8 ? 0.25 : 0)) : null; }));
   addTile('popped_chorus', outline((x, y) => { const d = Math.hypot(x - 7.5, y - 9); return d < 4.6 + Math.sin(Math.atan2(y - 9, x - 7.5) * 5) * 0.8 ? shade([200, 160, 200], 0.75 + hash3i(x, y, 3, 9) * 0.3) : null; }));
   addTile('shulker_shell', outline((x, y) => { const d = Math.hypot(x - 7.5, (y - 10) * 1.3); return d < 6 && y < 12 ? shade([150, 100, 150], 0.75 + (y < 7 ? 0.3 : 0) + (y === 9 ? -0.25 : 0)) : null; }));
+  addTile('book', outline((x, y) => x >= 3 && x <= 12 && y >= 2 && y <= 13 ? (x === 3 ? shade([90, 40, 30], 1) : y === 13 ? shade([236, 230, 210], 1) : shade([130, 62, 40], 0.85 + (y % 4 === 0 ? -0.12 : 0))) : null));
+  addTile('leather', outline((x, y) => { const d = Math.hypot((x - 7.5) * 1.1, y - 8); return d < 5.2 + Math.sin(Math.atan2(y - 8, x - 7.5) * 4) * 0.7 ? shade([150, 84, 48], 0.8 + hash3i(x, y, 8, 8) * 0.3) : null; }));
+  addTile('raw_beef', meat([200, 60, 60], [240, 220, 210, 255])); addTile('steak', meat([120, 70, 40], [200, 150, 100, 255]));
+  addTile('nether_star', outline((x, y) => { const a = Math.atan2(y - 8, x - 7.5), d = Math.hypot(x - 7.5, y - 8), rr = 2.6 + Math.pow(Math.abs(Math.cos(a * 2)), 6) * 4.6; return d < rr ? shade([236, 236, 250], 0.85 + (d < 2 ? 0.2 : 0)) : null; }));
+  addTile('echo_shard', outline((x, y) => { const on = Math.abs(x - y) < 2.2 && x > 3 && x < 13 || (Math.abs(x + y - 15) < 1.2 && x > 6 && x < 10); return on ? shade([30, 110, 120], 0.75 + (x < 8 ? 0.4 : 0)) : null; }));
+  addTile('enchanted_golden_apple', outline((x, y) => { const d = Math.hypot(x - 7.5, y - 9); if (x === 8 && y >= 3 && y <= 5) return shade([90, 60, 30], 1); return d < 5 ? shade([250, 200, 120], 0.85 + (x < 7 && y < 8 ? 0.4 : 0) + ((x + y) % 5 === 0 ? 0.2 : 0)) : null; }));
+  addTile('xp_bottle', outline((x, y) => { if (y >= 2 && y <= 4 && x >= 6 && x <= 9) return shade([140, 100, 70], 1); const d = Math.hypot(x - 7.5, (y - 10) * 1.1); return d < 4.6 || (y >= 4 && y <= 7 && Math.abs(x - 7.5) < 1.6) ? shade([120, 230, 110], 0.75 + (x < 7 ? 0.35 : 0)) : null; }));
   addTile('diamond', outline((x, y) => { const d = Math.abs(x - 7.5) + Math.abs(y - 8) * 1.15; if (d > 6) return null; return shade([96, 232, 222], (x < 7 && y < 8 ? 1.25 : 0.85) + (d < 2 ? 0.2 : 0)); }));
   const powB = blob(7.5, 9.5, 4.2, 11);
   addTile('gunpowder', outline((x, y) => powB(x, y) && y > 4 ? shade([88, 88, 90], 0.7 + hash3i(x, y, 3, 3) * 0.7) : null));

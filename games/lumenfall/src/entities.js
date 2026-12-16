@@ -45,10 +45,10 @@ function rotY(v, yaw) { const c = Math.cos(yaw), s = Math.sin(yaw); return [v[0]
 // ---------- inventory ----------
 class Inventory {
   constructor() { this.slots = new Array(37).fill(null); } // slot 36 is the chest slot (elytra)
-  add(id, n, dur) {
+  add(id, n, dur, ench) {
     const it = ITEMS[id], max = it ? it.stack : 64;
-    if (max > 1) for (const s of this.slots) if (s && s.id === id && s.count < max) { const k = Math.min(n, max - s.count); s.count += k; n -= k; if (!n) return 0; }
-    for (let i = 0; i < 36 && n > 0; i++) if (!this.slots[i]) { const k = Math.min(n, max); this.slots[i] = { id, count: k, dur: it && it.dur ? (dur !== undefined ? dur : it.dur) : undefined }; n -= k; }
+    if (max > 1 && !ench) for (const s of this.slots) if (s && s.id === id && s.count < max) { const k = Math.min(n, max - s.count); s.count += k; n -= k; if (!n) return 0; }
+    for (let i = 0; i < 36 && n > 0; i++) if (!this.slots[i]) { const k = Math.min(n, max); this.slots[i] = { id, count: k, dur: it && it.dur ? (dur !== undefined ? dur : it.dur) : undefined }; if (ench) this.slots[i].ench = ench; n -= k; }
     return n;
   }
   count(id) { let c = 0; for (const s of this.slots) if (s && s.id === id) c += s.count; return c; }
@@ -249,7 +249,7 @@ class Mob {
     this.nid = Mob.next = (Mob.next || 0) + 1;
     this.fuse = 0; this.shootCd = 1 + Math.random() * 2; this.aggro = 0; this.strafe = Math.random() < 0.5 ? 1 : -1;
     this.fleeT = 0; this.dead = false; this.deathT = 0; this.burnT = 0; this.soundT = 3 + Math.random() * 8; this.light = [1, 0];
-    this.anger = 0; this.size = 1; this.hopCd = 0; this.goal = null;
+    this.anger = 0; this.size = 1; this.hopCd = 0; this.goal = null; this.maxHp = this.T.hp;
     if (type === 'magma_cube') this.setSize(Math.random() < 0.35 ? 4 : Math.random() < 0.6 ? 2 : 1);
   }
   setSize(n) { this.size = n; this.hw = 0.26 * n; this.h = 0.52 * n; this.hp = this.maxHp = n === 4 ? 16 : n === 2 ? 4 : 1; }
@@ -318,7 +318,7 @@ class Mob {
     if (this.type === 'enderman') { this.anger = 30; if (Math.random() < 0.35 && typeof Game !== 'undefined') teleportMob(this, Game.world, 16); }
     this.hp -= n; this.hurtT = 0.5;
     if (from) { const dx = this.pos[0] - from[0], dz = this.pos[2] - from[2], l = Math.hypot(dx, dz) || 1; this.vel[0] = dx / l * 6; this.vel[2] = dz / l * 6; this.vel[1] = 5; }
-    if (this.type === 'pig') this.fleeT = 5;
+    if (this.type === 'pig' || this.type === 'cow') this.fleeT = 5;
     if (this.type === 'spider') this.aggro = 20; // hit a spider in daylight and it stops being friendly
     if (this.type === 'zombified_piglin' || this.type === 'iron_golem') { this.anger = 30; this.angryAt = from; if (this.type === 'zombified_piglin' && typeof Game !== 'undefined') Game.alertPiglins(this); }
     AUDIO.play(HURT_SOUND[this.type], this.pos);
@@ -331,6 +331,7 @@ class Mob {
     for (const q of players) { if (q.dead || q.creative) continue; const d = Math.hypot(q.pos[0] - this.pos[0], q.pos[2] - this.pos[2]); if (d < best) { best = d; player = q; } }
     this.hurtT = Math.max(0, this.hurtT - dt); this.attackCd = Math.max(0, this.attackCd - dt);
     if (this.dead) { this.deathT += dt; return; }
+    if (this.fireT > 0 && !this.T.fireproof) { this.fireT -= dt; this.fireTick = (this.fireTick || 1) - dt; if (this.fireTick <= 0) { this.fireTick = 1; this.hurtT = 0; if (this.damage(1, null) && this.dead && typeof Game !== 'undefined') Game.mobDrops(this); } }
     if (this.T.custom) { this.T.custom.call(this, world, dt, player, players); return; }
     if (this.type === 'enderman' && this.anger <= 0 && !player.dead && !player.creative) { // looking an enderman in the eye makes it angry
       const e = player.eyePos, hd = [this.pos[0] - e[0], this.pos[1] + 2.6 - e[1], this.pos[2] - e[2]], d = Math.hypot(...hd), f = player.forward;
@@ -395,7 +396,7 @@ class Mob {
       if (this.home && this.fleeT <= 0 && Math.hypot(this.home[0] - this.pos[0], this.home[1] - this.pos[2]) > 22) { this.moving = true; this.yaw = Math.atan2(this.home[0] - this.pos[0], this.home[1] - this.pos[2]); } // villagers stay in their village
       if (this.moving || this.fleeT > 0) { mx = Math.sin(this.yaw); mz = Math.cos(this.yaw); }
       if (this.type === 'villager') { this.soundT -= dt; if (this.soundT < 0) { this.soundT = 8 + Math.random() * 12; if (dist < 16) AUDIO.play('villager', this.pos); } }
-      if (this.type === 'pig') { this.soundT -= dt; if (this.soundT < 0) { this.soundT = 6 + Math.random() * 10; if (dist < 24) AUDIO.play('pig', this.pos); } }
+      if (this.type === 'pig' || this.type === 'cow') { this.soundT -= dt; if (this.soundT < 0) { this.soundT = 6 + Math.random() * 10; if (dist < 24) AUDIO.play(this.type, this.pos); } }
     }
     if (mx || mz) { const ty = Math.atan2(mx, mz); let d = ty - this.bodyYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.bodyYaw += d * Math.min(1, dt * 8); }
     const k = 1 - Math.exp(-(this.onGround ? 12 : 3) * dt);
@@ -548,8 +549,8 @@ class Mob {
 
 // ---------- dropped items ----------
 class ItemDrop {
-  constructor(id, count, dur, pos, vel, pickDelay) {
-    this.id = id; this.count = count; this.dur = dur; this.pos = pos.slice();
+  constructor(id, count, dur, pos, vel, pickDelay, ench) {
+    this.id = id; this.count = count; this.dur = dur; this.ench = ench; this.pos = pos.slice();
     this.vel = vel ? vel.slice() : [(Math.random() - 0.5) * 2.4, 3.2 + Math.random(), (Math.random() - 0.5) * 2.4];
     this.hw = 0.12; this.h = 0.24; this.age = 0; this.pickT = pickDelay === undefined ? 0.5 : pickDelay;
     this.spin = Math.random() * 6.283; this.light = [1, 0]; this.onGround = false;
@@ -650,6 +651,7 @@ class Fireball {
   constructor(pos, vel, owner, big) { this.pos = pos.slice(); this.vel = vel.slice(); this.owner = owner; this.big = big; this.age = 0; this.light = [1, 1]; this.uid = Fireball.next = (Fireball.next || 0) + 1; }
   parts(cam) {
     const P = [this.pos[0] - cam[0], this.pos[1] - cam[1], this.pos[2] - cam[2]], s = this.big ? 1 : 0.3, a = this.age * 6;
+    if (this.owner === 'wither') { const s2 = this.big ? 0.6 : 0.35; return [{ m: M4.model(P[0], P[1], P[2], this.age * 2, 0, s2, s2, s2), color: this.blue ? [0.4, 0.55, 1] : [0.12, 0.12, 0.14], face: 1, color2: [0.9, 0.9, 1] }]; }
     const shul = this.owner === 'shulker', c1 = shul ? [0.95, 0.92, 0.85] : this.owner === 'ender_dragon' ? [0.8, 0.3, 0.9] : [1, 0.55, 0.12], c2 = shul ? [0.8, 0.6, 0.85] : this.owner === 'ender_dragon' ? [0.95, 0.6, 1] : [1, 0.9, 0.4];
     return [{ m: M4.model(P[0], P[1], P[2], a, a * 0.7, s, s, s), color: c1, tex: [4, 4, 4], emis: 0.8 }, { m: M4.model(P[0], P[1], P[2], -a, a, s * 0.7, s * 0.7, s * 0.7), color: c2, emis: 1 }];
   }
