@@ -409,6 +409,16 @@ void main(){
     if(fi.y==2&&(fi.x==3||fi.x==4))c=uColor2*0.4;
     if(fi.y==5&&(fi.x==1||fi.x==6))c=vec3(0.05);
   }
+  if(uFace==3&&vObj.z>0.499){ // creeper
+    vec2 f=(vObj.xy+0.5)*8.;ivec2 fi=ivec2(f);
+    if(fi.y>=4&&fi.y<=5&&(fi.x==1||fi.x==2||fi.x==5||fi.x==6))c=uColor2;
+    if(fi.y>=1&&fi.y<=3&&(fi.x==3||fi.x==4))c=uColor2;
+    if(fi.y>=0&&fi.y<=2&&(fi.x==2||fi.x==5))c=uColor2;
+  }
+  if(uFace==4&&vObj.z>0.499){ // spider: eight red eyes
+    vec2 f=(vObj.xy+0.5)*8.;ivec2 fi=ivec2(f);
+    if((fi.y==4&&(fi.x==1||fi.x==2||fi.x==5||fi.x==6))||(fi.y==5&&(fi.x==3||fi.x==4))||(fi.y==3&&(fi.x==2||fi.x==5)))c=uColor2;
+  }
   c=mix(c,vec3(1.,0.15,0.1),uHurt*0.6);
   oAlb=vec4(c,float(uMat)/255.);
   oNrm=vec4(octEncode(normalize(vN)),0.25,0.);

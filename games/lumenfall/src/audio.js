@@ -25,9 +25,9 @@ const AUDIO = {
     this.wind.g.gain.setTargetAtTime(wind * 0.05, t, 0.5); this.wind.f.frequency.setTargetAtTime(300 + wind * 300 + Math.sin(t * 0.3) * 120, t, 0.5);
     this.rain.g.gain.setTargetAtTime(rain * 0.08, t, 0.5); this.under.g.gain.setTargetAtTime(under * 0.12, t, 0.2);
   },
-  gainFor(pos) {
+  gainFor(pos, range = 24) {
     if (!pos) return 1; const d = Math.hypot(pos[0] - this.listener[0], pos[1] - this.listener[1], pos[2] - this.listener[2]);
-    return Math.max(0, 1 - d / 24);
+    return Math.max(0, 1 - d / range);
   },
   burst(dur, freq, type, gain, q = 1, at = 0) {
     const c = this.ctx, t = c.currentTime + at, s = c.createBufferSource(); s.buffer = this.noiseBuf;
@@ -45,7 +45,7 @@ const AUDIO = {
   material(def) {
     const s = def && def.sound;
     return s === 'wood' ? [500, 'bandpass', 2] : s === 'grass' ? [2400, 'highpass', 0.7] : s === 'sand' ? [3200, 'highpass', 0.5] : s === 'gravel' ? [900, 'bandpass', 0.8]
-      : s === 'snow' ? [1800, 'lowpass', 0.6] : s === 'glass' ? [3800, 'bandpass', 6] : [1100, 'bandpass', 1.2];
+      : s === 'snow' ? [1800, 'lowpass', 0.6] : s === 'glass' ? [3800, 'bandpass', 6] : s === 'cloth' ? [700, 'lowpass', 0.5] : [1100, 'bandpass', 1.2];
   },
   step(def) { if (!this.ctx || !def) return; const [f, t, q] = this.material(def); this.burst(0.09, f * (0.9 + Math.random() * 0.2), t, 0.12, q); },
   dig(def) { if (!this.ctx) return; const [f, t, q] = this.material(def); this.burst(0.12, f * 0.8 * (0.9 + Math.random() * 0.2), t, 0.22, q); },
@@ -55,7 +55,7 @@ const AUDIO = {
     if (def && def.sound === 'glass') for (let i = 0; i < 5; i++) this.tone(2000 + Math.random() * 3000, 1500, 0.2, 'sine', 0.05, i * 0.03);
   },
   play(name, pos) {
-    if (!this.ctx) return; const g = this.gainFor(pos); if (g <= 0) return;
+    if (!this.ctx) return; const g = this.gainFor(pos, name === 'explode' ? 70 : 24); if (g <= 0) return;
     switch (name) {
       case 'place': this.burst(0.1, 700, 'bandpass', 0.3 * g, 1.2); break;
       case 'hurt': this.tone(320, 160, 0.22, 'sawtooth', 0.18 * g); this.burst(0.08, 600, 'lowpass', 0.25 * g); break;
@@ -71,6 +71,18 @@ const AUDIO = {
       case 'zombieHurt': this.tone(160, 90, 0.3, 'sawtooth', 0.14 * g); break;
       case 'break': this.tone(900, 300, 0.25, 'triangle', 0.1 * g); this.burst(0.2, 2000, 'highpass', 0.15 * g); break;
       case 'click': this.tone(900, 900, 0.03, 'square', 0.03); break;
+      case 'skeleton': for (let i = 0; i < 5; i++) this.burst(0.05, 1600 + Math.random() * 1600, 'bandpass', 0.14 * g, 5, i * 0.06); break; // rattling bones
+      case 'skeletonHurt': for (let i = 0; i < 3; i++) this.burst(0.06, 2200, 'bandpass', 0.22 * g, 4, i * 0.05); this.tone(500, 300, 0.12, 'square', 0.04 * g); break;
+      case 'spider': this.burst(0.35, 1300, 'bandpass', 0.12 * g, 1.5); this.burst(0.25, 2600, 'highpass', 0.06 * g, 1, 0.1); break;
+      case 'spiderHurt': this.burst(0.2, 1800, 'bandpass', 0.2 * g, 2); this.tone(700, 400, 0.15, 'sawtooth', 0.05 * g); break;
+      case 'creeperHurt': this.burst(0.15, 900, 'lowpass', 0.3 * g); break;
+      case 'fuse': this.burst(1.5, 5200, 'highpass', 0.22 * g, 0.6); this.burst(1.5, 3000, 'bandpass', 0.08 * g, 1); break; // the hiss
+      case 'explode': // a crack, a deep boom and rubble
+        this.burst(0.25, 3000, 'highpass', 0.5 * g, 0.5); this.burst(1.6, 160, 'lowpass', 0.9 * g, 0.7); this.tone(80, 30, 1.2, 'sine', 0.6 * g);
+        for (let i = 0; i < 6; i++) this.burst(0.2, 700 + Math.random() * 900, 'bandpass', 0.18 * g, 1, 0.15 + i * 0.09); break;
+      case 'bow': this.tone(220, 120, 0.18, 'triangle', 0.12 * g); this.burst(0.15, 1800, 'bandpass', 0.12 * g, 1); break;
+      case 'arrowHit': this.burst(0.06, 900, 'bandpass', 0.25 * g, 2); this.tone(300, 180, 0.08, 'square', 0.05 * g); break;
+      case 'ignite': this.burst(0.18, 4200, 'highpass', 0.3 * g, 0.8); this.tone(1400, 600, 0.1, 'square', 0.04 * g); break;
     }
   },
 };

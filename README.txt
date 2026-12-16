@@ -25,6 +25,13 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.27 (2026-12-16)
+- Lumenfall monsters: skeletons keep their distance and shoot arrows, creepers sneak up, hiss and explode (craters, flying blocks), and spiders climb walls and pounce but leave you alone in daylight unless you hit them. Zombies and skeletons burn in the sun. Drops: bones, arrows, gunpowder, string and spider eyes
+- Lumenfall day and night: 10 minutes of daylight, then 10 minutes of night. New worlds start at sunrise
+- Lumenfall weapons: bow and arrows (hold right mouse to draw, let go to shoot; arrows stuck in blocks can be picked back up), diamond sword, pickaxe, axe and shovel, TNT lit with flint and steel (chain reactions included)
+- Lumenfall blocks: Diamond Ore (deep underground), Stone Bricks, Mossy Cobblestone, Iron, Diamond and Coal blocks, Bookshelf, White, Red and Black Wool, TNT, Glowstone, Birch Planks, Pumpkins and Jack o'Lanterns (plains), Cactus (deserts, and it pricks). Gravel sometimes drops flint
+- Lumenfall online: the new monsters, arrows, TNT and explosions show for everyone
+
 v12.26 (2026-12-15)
 - Lumenfall: trees no longer grow in perfectly straight lines. The world generator's random numbers lost precision with large seeds (most text seeds and every random seed), so trees, flowers and ore lined up in rows. They're scattered naturally now. In older worlds, trees in places you haven't changed will move; everything you built or dug stays
 

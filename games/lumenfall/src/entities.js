@@ -146,6 +146,10 @@ class Player {
       if (this.air <= 0) { this.air = 0; this.drownTimer += dt; if (this.drownTimer > 1) { this.drownTimer = 0; this.invuln = 0; this.hurt(2, 'drowned'); } }
     } else { this.air = Math.min(15, this.air + dt * 5); this.drownTimer = 0; }
     if (this.pos[1] < -20) { this.invuln = 0; this.hurt(4, 'fell out of the world'); }
+    // cactus pricks when you brush against it
+    const cr = this.hw + 0.06;
+    for (const [ox, oz] of [[cr, 0], [-cr, 0], [0, cr], [0, -cr]]) for (const oy of [0.1, 1]) if (world.getBlock(Math.floor(this.pos[0] + ox), Math.floor(this.pos[1] + oy), Math.floor(this.pos[2] + oz)) === B.CACTUS) { this.hurt(1, 'was pricked to death', null); break; }
+    if (world.getBlock(Math.floor(this.pos[0]), Math.floor(this.pos[1] - 0.05), Math.floor(this.pos[2])) === B.CACTUS) this.hurt(1, 'was pricked to death', null);
   }
   eat(item) {
     if (this.food >= 20 && !item.poison) return false;
@@ -157,14 +161,27 @@ class Player {
 // ---------- mobs ----------
 const MOB_TYPES = {
   pig: { hp: 10, hw: 0.45, h: 0.9, speed: 1.6, hostile: false },
-  zombie: { hp: 20, hw: 0.3, h: 1.95, speed: 2.4, hostile: true },
+  zombie: { hp: 20, hw: 0.3, h: 1.95, speed: 2.4, hostile: true, burns: true, dmg: 3 },
+  skeleton: { hp: 20, hw: 0.3, h: 1.99, speed: 2.4, hostile: true, burns: true },
+  creeper: { hp: 20, hw: 0.3, h: 1.7, speed: 2.2, hostile: true },
+  spider: { hp: 16, hw: 0.7, h: 0.9, speed: 3.1, hostile: true, dmg: 2 },
 };
+const MOB_LIST = ['pig', 'zombie', 'skeleton', 'creeper', 'spider'];
+const HURT_SOUND = { pig: 'pig', zombie: 'zombieHurt', skeleton: 'skeletonHurt', creeper: 'creeperHurt', spider: 'spiderHurt' };
+const IDLE_SOUND = { zombie: 'zombie', skeleton: 'skeleton', spider: 'spider' };
+// line of sight between two points (solid blocks only)
+function clearLine(world, a, b) {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d), n = Math.ceil(L / 0.4);
+  for (let i = 1; i < n; i++) { const t = i / n; if (world.isSolid(Math.floor(a[0] + d[0] * t), Math.floor(a[1] + d[1] * t), Math.floor(a[2] + d[2] * t))) return false; }
+  return true;
+}
 class Mob {
   constructor(type, pos) {
     const T = MOB_TYPES[type]; this.type = type; this.T = T; this.pos = pos.slice(); this.vel = [0, 0, 0];
     this.hw = T.hw; this.h = T.h; this.hp = T.hp; this.yaw = Math.random() * 6.28; this.bodyYaw = this.yaw;
     this.onGround = false; this.hitWall = false; this.walk = 0; this.wanderT = 0; this.target = null; this.hurtT = 0; this.attackCd = 0;
     this.nid = Mob.next = (Mob.next || 0) + 1;
+    this.fuse = 0; this.shootCd = 1 + Math.random() * 2; this.aggro = 0; this.strafe = Math.random() < 0.5 ? 1 : -1;
     this.fleeT = 0; this.dead = false; this.deathT = 0; this.burnT = 0; this.soundT = 3 + Math.random() * 8; this.light = [1, 0];
   }
   damage(n, from) {
@@ -172,7 +189,8 @@ class Mob {
     this.hp -= n; this.hurtT = 0.5;
     if (from) { const dx = this.pos[0] - from[0], dz = this.pos[2] - from[2], l = Math.hypot(dx, dz) || 1; this.vel[0] = dx / l * 6; this.vel[2] = dz / l * 6; this.vel[1] = 5; }
     if (this.type === 'pig') this.fleeT = 5;
-    AUDIO.play(this.type === 'pig' ? 'pig' : 'zombieHurt', this.pos);
+    if (this.type === 'spider') this.aggro = 20; // hit a spider in daylight and it stops being friendly
+    AUDIO.play(HURT_SOUND[this.type], this.pos);
     if (this.hp <= 0) { this.dead = true; this.deathT = 0; }
     return true;
   }
@@ -185,13 +203,40 @@ class Mob {
     const inWater = blockAt(world, [this.pos[0], this.pos[1] + 0.3, this.pos[2]]) === B.WATER;
     let mx = 0, mz = 0, sp = this.T.speed;
     const dx = player.pos[0] - this.pos[0], dz = player.pos[2] - this.pos[2], dist = Math.hypot(dx, dz), dy = player.pos[1] - this.pos[1];
-    if (this.type === 'zombie' && !player.dead && !player.creative && dist < 36 && Math.abs(dy) < 12) {
-      mx = dx / (dist || 1); mz = dz / (dist || 1);
-      if (dist < 1.1 && Math.abs(dy) < 1.8 && this.attackCd <= 0) {
-        this.attackCd = 1.1;
-        player.hurt(3, 'was slain by a zombie', [mx * 5, 0, mz * 5]);
+    this.aggro = Math.max(0, this.aggro - dt);
+    const Lm = world.getLight(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.5), Math.floor(this.pos[2]));
+    const calm = this.type === 'spider' && isDay && (Lm >> 4) >= 12 && this.aggro <= 0; // spiders leave you alone in daylight
+    const eye = [this.pos[0], this.pos[1] + this.h * 0.85, this.pos[2]], pe = [player.pos[0], player.pos[1] + 1.5, player.pos[2]];
+    const hunting = this.T.hostile && !calm && !player.dead && !player.creative && dist < 36 && Math.abs(dy) < 12;
+    if (this.type !== 'creeper' || !hunting) this.fuse = Math.max(0, this.fuse - dt);
+    if (hunting) {
+      const ux = dx / (dist || 1), uz = dz / (dist || 1);
+      mx = ux; mz = uz;
+      if (this.type === 'skeleton') { // keep at bow range, circle, shoot
+        const sees = dist < 18 && clearLine(world, eye, pe);
+        if (sees && dist < 6) { mx = -ux; mz = -uz; } else if (sees && dist < 12) { mx = -uz * this.strafe * 0.7; mz = ux * this.strafe * 0.7; if (Math.random() < dt * 0.3) this.strafe *= -1; }
+        this.shootCd -= dt;
+        if (sees && this.shootCd <= 0 && typeof Game !== 'undefined') {
+          this.shootCd = 1.6 + Math.random() * 1.2;
+          const tgt = [player.pos[0] - eye[0], player.pos[1] + 1.1 - eye[1], player.pos[2] - eye[2]], tl = Math.hypot(...tgt), speed = 20, tt = tl / speed;
+          const v = [tgt[0] / tl * speed + (Math.random() - 0.5) * 1.4, tgt[1] / tl * speed + 10 * tt + (Math.random() - 0.5) * 1.2, tgt[2] / tl * speed + (Math.random() - 0.5) * 1.4];
+          Game.fireArrow([eye[0] + ux * 0.5, eye[1] - 0.15, eye[2] + uz * 0.5], v, 'mob', 3 + Math.floor(Math.random() * 2));
+          this.bodyYaw = Math.atan2(ux, uz);
+        }
+      } else if (this.type === 'creeper') { // sneak up, hiss, explode
+        const close = dist < 2.7 && Math.abs(dy) < 2.5 && clearLine(world, eye, pe);
+        if (close || (this.fuse > 0 && dist < 6.5)) { if (this.fuse === 0) AUDIO.play('fuse', this.pos); this.fuse += dt; mx = mz = 0; }
+        else this.fuse = Math.max(0, this.fuse - dt);
+        if (this.fuse >= 1.5 && typeof Game !== 'undefined') { this.dead = true; this.exploded = true; this.deathT = 9; Game.explode([this.pos[0], this.pos[1] + 0.8, this.pos[2]], 3, this); return; }
+      } else {
+        const reach = this.type === 'spider' ? 1.6 : 1.1;
+        if (this.type === 'spider' && dist < 4 && dist > 1.8 && this.onGround && Math.random() < dt * 1.5) { this.vel[0] = ux * 7; this.vel[2] = uz * 7; this.vel[1] = 6; } // pounce
+        if (dist < reach && Math.abs(dy) < 1.8 && this.attackCd <= 0) {
+          this.attackCd = this.type === 'spider' ? 0.9 : 1.1;
+          player.hurt(this.T.dmg, this.type === 'spider' ? 'was slain by a spider' : 'was slain by a zombie', [mx * 5, 0, mz * 5]);
+        }
       }
-      this.soundT -= dt; if (this.soundT < 0) { this.soundT = 5 + Math.random() * 8; AUDIO.play('zombie', this.pos); }
+      this.soundT -= dt; if (this.soundT < 0) { this.soundT = 5 + Math.random() * 8; if (IDLE_SOUND[this.type]) AUDIO.play(IDLE_SOUND[this.type], this.pos); }
     } else {
       this.wanderT -= dt;
       if (this.fleeT > 0) { this.fleeT -= dt; sp *= 2; if (this.wanderT < 0) { this.wanderT = 0.8; this.yaw = Math.atan2(-dx, -dz) + (Math.random() - 0.5) * 1.5; } }
@@ -205,6 +250,7 @@ class Mob {
     if (inWater) { this.vel[1] += (2.2 - this.vel[1]) * Math.min(1, dt * 3); }
     else this.vel[1] -= 28 * dt;
     if (this.hitWall && this.onGround && (mx || mz)) this.vel[1] = 8.4;
+    if (this.type === 'spider' && this.hitWall && (mx || mz)) this.vel[1] = Math.max(this.vel[1], 3.4); // spiders climb walls
     // keep out of the player's body
     for (const player of players) if (!player.dead) {
       const sx = this.pos[0] - player.pos[0], sz = this.pos[2] - player.pos[2], sd = Math.hypot(sx, sz), minD = this.hw + player.hw;
@@ -215,7 +261,7 @@ class Mob {
     // sunlight burns zombies
     const L = world.getLight(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 1.6), Math.floor(this.pos[2]));
     this.light = [(L >> 4) / 15, (L & 15) / 15];
-    if (this.type === 'zombie' && isDay && (L >> 4) >= 15 && !inWater) {
+    if (this.T.burns && isDay && (L >> 4) >= 15 && !inWater) {
       this.burnT += dt; if (this.burnT > 1) { this.burnT = 0; this.hurtT = 0; this.damage(1); }
     }
   }
@@ -235,7 +281,35 @@ class Mob {
       }
       out.push(Object.assign({ m: mm, color }, extra || {}));
     };
-    if (this.type === 'zombie') {
+    if (this.type === 'skeleton') {
+      const bone = [0.78, 0.78, 0.74], dark = [0.05, 0.05, 0.05], aim = this.shootCd < 0.6 ? 1 : 0;
+      part([0, 1.5, 0], [0.5, 0.5, 0.5], 0, [0, -0.5, 0], bone, { face: 1, color2: dark });
+      part([0, 1.5, 0], [0.44, 0.75, 0.2], 0, [0, 0.5, 0], bone.map(c => c * 0.85), { tex: [8, 12, 4] });
+      part([-0.3, 1.45, 0], [0.12, 0.75, 0.12], -Math.PI / 2 + sw * 0.15 * (1 - aim), [0, 0.5, 0], bone, { tex: [2, 12, 2] });
+      part([0.3, 1.45, 0], [0.12, 0.75, 0.12], -Math.PI / 2 - sw * 0.15, [0, 0.5, 0], bone, { tex: [2, 12, 2] });
+      part([-0.3, 1.47, 0.74], [0.06, 0.7, 0.06], 0, [0, 0, 0], [0.42, 0.3, 0.16]); // the bow in its left hand
+      part([-0.11, 0.75, 0], [0.12, 0.75, 0.12], sw, [0, 0.5, 0], bone, { tex: [2, 12, 2] });
+      part([0.11, 0.75, 0], [0.12, 0.75, 0.12], -sw, [0, 0.5, 0], bone, { tex: [2, 12, 2] });
+    } else if (this.type === 'creeper') {
+      const sw2 = 1 + this.fuse * 0.16, flash = this.fuse > 0 && Math.sin(this.fuse * 22) > 0;
+      const g = flash ? [0.95, 0.98, 0.95] : [0.33, 0.66, 0.3];
+      part([0, 1.2 * sw2, 0], [0.5 * sw2, 0.5 * sw2, 0.5 * sw2], 0, [0, -0.5, 0], g, { face: 3, color2: [0.02, 0.04, 0.02], tex: [8, 8, 8] });
+      part([0, 1.2, 0], [0.5 * sw2, 0.85 * sw2, 0.26 * sw2], 0, [0, 0.5, 0], g, { tex: [8, 12, 4] });
+      const legs = [[-0.13, 0.36, 0.23, sw], [0.13, 0.36, 0.23, -sw], [-0.13, 0.36, -0.23, -sw], [0.13, 0.36, -0.23, sw]];
+      for (const [x, y, z, a] of legs) part([x, y, z], [0.25, 0.36, 0.25], a * 0.6, [0, 0.5, 0], g.map(c => c * 0.9), { tex: [4, 6, 4] });
+    } else if (this.type === 'spider') {
+      const body = [0.2, 0.17, 0.15], s3 = Math.sin(this.walk * 9);
+      part([0, 0.45, 0.45], [0.55, 0.5, 0.45], 0, [0, -0.5, 0], body, { face: 4, color2: [0.95, 0.08, 0.06] });
+      part([0, 0.45, 0.05], [0.4, 0.38, 0.35], 0, [0, -0.5, 0], body.map(c => c * 0.8));
+      part([0, 0.4, -0.55], [0.75, 0.6, 0.85], 0, [0, -0.5, 0], body, { tex: [10, 8, 12] });
+      for (let k = 0; k < 4; k++) for (const sd of [-1, 1]) { // eight long legs
+        const z = 0.25 - k * 0.17, ph = (k % 2 ? 1 : -1) * sd * s3 * 0.35;
+        const m = M4.model(0, 0, 0, yaw + sd * (Math.PI / 2 + (k - 1.5) * 0.35) + ph, 0.65, 0.08, 0.08, 1.0, 0, 0, -0.5);
+        const o = rotY([sd * 0.2, 0.62, z], yaw);
+        m[12] += P[0] + o[0] - cam[0]; m[13] += P[1] + o[1] - cam[1]; m[14] += P[2] + o[2] - cam[2]; // keep the pivot: legs start at the body
+        out.push({ m: death ? M4.mul(M4.model(0, -death * 0.3, 0, 0, 0, 1, 1, 1), m) : m, color: body.map(c => c * 0.75) });
+      }
+    } else if (this.type === 'zombie') {
       const skin = [0.33, 0.52, 0.27], shirt = [0.1, 0.5, 0.56], pants = [0.24, 0.22, 0.52];
       part([0, 1.5, 0], [0.5, 0.5, 0.5], 0, [0, -0.5, 0], skin, { face: 1, color2: [0.05, 0.08, 0.05] });
       part([0, 1.5, 0], [0.5, 0.75, 0.26], 0, [0, 0.5, 0], shirt, { tex: [8, 12, 4] });
@@ -329,5 +403,36 @@ class RemotePlayer {
     part([-0.125, 0.75, 0], [0.25, 0.75, 0.25], sw, [0, 0.5, 0], pants, { tex: [4, 12, 4] });
     part([0.125, 0.75, 0], [0.25, 0.75, 0.25], -sw, [0, 0.5, 0], pants, { tex: [4, 12, 4] });
     return out;
+  }
+}
+
+// ---------- arrows ----------
+class Arrow {
+  constructor(pos, vel, owner, dmg) { this.pos = pos.slice(); this.vel = vel.slice(); this.owner = owner; this.dmg = dmg; this.age = 0; this.stuck = false; this.uid = Arrow.next = (Arrow.next || 0) + 1; this.light = [1, 0]; }
+  parts(cam) {
+    const v = this.stuck ? this.dir : this.vel, h = Math.hypot(v[0], v[2]), yaw = Math.atan2(v[0], v[2]), pitch = -Math.atan2(v[1], h);
+    const P = [this.pos[0] - cam[0], this.pos[1] - cam[1], this.pos[2] - cam[2]];
+    return [
+      { m: M4.model(P[0], P[1], P[2], yaw, pitch, 0.045, 0.045, 0.62, 0, 0, 0.5), color: [0.45, 0.32, 0.18] }, // pos is the tip
+      { m: M4.model(P[0], P[1], P[2], yaw, pitch, 0.08, 0.08, 0.1, 0, 0, 0.3), color: [0.55, 0.55, 0.58] },
+      { m: M4.model(P[0], P[1], P[2], yaw, pitch, 0.13, 0.012, 0.14, 0, 0, 3.9), color: [0.92, 0.92, 0.9] },
+    ];
+  }
+}
+// ---------- lit TNT ----------
+class PrimedTNT {
+  constructor(pos, fuse) { this.pos = pos.slice(); this.vel = [(Math.random() - 0.5) * 1.2, 3, (Math.random() - 0.5) * 1.2]; this.fuse = fuse; this.hw = 0.49; this.h = 0.98; this.onGround = false; this.light = [1, 0]; this.uid = PrimedTNT.next = (PrimedTNT.next || 0) + 1; }
+  update(world, dt) {
+    this.fuse -= dt; this.vel[1] = Math.max(this.vel[1] - 22 * dt, -30);
+    physicsStep(world, this, dt, false); if (this.onGround) { this.vel[0] *= 0.8; this.vel[2] *= 0.8; }
+    const L = world.getLight(Math.floor(this.pos[0]), Math.floor(this.pos[1] + 0.5), Math.floor(this.pos[2])); this.light = [(L >> 4) / 15, (L & 15) / 15];
+  }
+  parts(cam) {
+    const flash = Math.floor(this.fuse * 4) % 2 === 0, s = 1 + Math.max(0, 0.5 - this.fuse) * 0.3;
+    const P = [this.pos[0] - cam[0], this.pos[1] + 0.49 - cam[1], this.pos[2] - cam[2]];
+    return [
+      { m: M4.model(P[0], P[1], P[2], 0, 0, 0.98 * s, 0.98 * s, 0.98 * s), color: flash ? [1, 1, 1] : [0.78, 0.18, 0.14], tex: [8, 8, 8] },
+      { m: M4.model(P[0], P[1], P[2], 0, 0, 1.0 * s, 0.24 * s, 1.0 * s), color: flash ? [1, 1, 1] : [0.92, 0.92, 0.88] },
+    ];
   }
 }

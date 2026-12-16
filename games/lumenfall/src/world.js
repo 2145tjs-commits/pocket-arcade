@@ -86,6 +86,7 @@ class World {
             const cl = hash3i(wx >> 1, y >> 1, wz >> 1, seed + 21), fine = hash3i(wx, y, wz, seed + 22);
             if (y < 84 && cl < 0.022 && fine < 0.7) id = B.COAL_ORE;
             else if (y < 54 && cl > 0.988 && fine < 0.6) id = B.IRON_ORE;
+            else if (y < 16 && cl > 0.4 && cl < 0.4022 && fine < 0.55) id = B.DIAMOND_ORE; // rare, deep
           }
         }
         else if (y < h) id = fill;
@@ -134,8 +135,15 @@ class World {
     // ground plants
     for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
       const col = cols[z * CS + x], y = col.h + 1; if (y >= WH) continue;
-      if (bl[idx3(x, col.h, z)] !== B.GRASS || bl[idx3(x, y, z)] !== B.AIR) continue;
+      const ground = bl[idx3(x, col.h, z)];
+      if (ground === B.SAND && col.biome === 'desert' && bl[idx3(x, y, z)] === B.AIR && hash3i(bx + x, 2, bz + z, seed + 6) < 0.004) { // cactus
+        const ht = 1 + Math.floor(hash3i(bx + x, 3, bz + z, seed + 6) * 3);
+        for (let k = 0; k < ht && y + k < WH; k++) bl[idx3(x, y + k, z)] = B.CACTUS;
+        continue;
+      }
+      if (ground !== B.GRASS || bl[idx3(x, y, z)] !== B.AIR) continue;
       const r = hash3i(bx + x, 1, bz + z, seed + 5);
+      if (r > 0.9985 && col.biome === 'plains') { bl[idx3(x, y, z)] = B.PUMPKIN; continue; }
       const grassy = col.biome === 'plains' ? 0.12 : 0.06;
       if (r < grassy) bl[idx3(x, y, z)] = B.TALL_GRASS;
       else if (r < grassy + 0.012) bl[idx3(x, y, z)] = B.FLOWER;
@@ -316,6 +324,25 @@ class World {
     return null;
   }
 
+  // many blocks at once (explosions): relight each touched chunk once instead of once per block
+  setBlocks(list) {
+    const touched = new Map();
+    for (const [x, y, z, id] of list) {
+      if (y < 0 || y >= WH) continue;
+      const cx = Math.floor(x / CS), cz = Math.floor(z / CS), k = ckey(cx, cz), ch = this.chunks.get(k), i = idx3(x - cx * CS, y, z - cz * CS);
+      if (!this.edits.has(k)) this.edits.set(k, new Map()); this.edits.get(k).set(i, id);
+      if (!ch || ch.state < 1) continue;
+      ch.blocks[i] = id; touched.set(k, ch);
+    }
+    for (const ch of touched.values()) {
+      this.updateHeightmap(ch); this.computeLight(ch); ch.needsMesh = true;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue; const n = this.chunks.get(ckey(ch.cx + dx, ch.cz + dz));
+        if (n && n.state >= 2 && !touched.has(ckey(n.cx, n.cz))) { n.needsLight = true; n.needsMesh = true; if (!this.dirtyQueue.includes(n)) this.dirtyQueue.push(n); }
+      }
+    }
+    const first = touched.values().next().value; if (first) this.urgent = first;
+  }
   // edits from other players: apply now if the chunk is here, otherwise remember it for when it generates
   applyEdit(x, y, z, id) {
     if (y < 0 || y >= WH) return;

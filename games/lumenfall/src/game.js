@@ -1,6 +1,6 @@
 'use strict';
 const SAVE_KEY = 'lumenfall.save.v1', SET_KEY = 'lumenfall.settings.v1';
-const DAY_LEN = 1200; // seconds per full day
+const DAY_LEN = 1200; // seconds per full day: 10 minutes of daylight, then 10 minutes of night
 
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
 
@@ -42,9 +42,9 @@ const Game = {
     const seed = /^-?\d+$/.test(seedText) ? parseInt(seedText) : hashString(seedText);
     this.seedText = seedText;
     this.world = new World(seed, save ? save.edits : opt.edits || null);
-    this.player = new Player(); this.mobs = []; this.drops = []; this.remotes = new Map(); this.sorted = null; this.decay = []; this.decayKeys = new Set();
+    this.player = new Player(); this.mobs = []; this.drops = []; this.remotes = new Map(); this.sorted = null; this.decay = []; this.decayKeys = new Set(); this.arrows = []; this.tnts = []; this.shake = 0; this.bowDraw = 0;
     this.mode = (save && save.mode) || opt.mode || 'survival'; this.player.creative = this.mode === 'creative';
-    this.time = save ? save.time : opt.time ?? 0.03; this.day = save ? save.day : opt.day || 0;
+    this.time = save ? save.time : opt.time ?? 0.0; this.day = save ? save.day : opt.day || 0;
     this.rain = save ? save.rain : opt.rain || 0; this.rainTarget = save ? save.rainTarget : opt.rainTarget || 0; this.wetness = this.rain;
     this.weatherT = save ? save.weatherT : 300 + Math.random() * 400;
     this.tips = save ? save.tips || {} : {};
@@ -334,6 +334,25 @@ const Game = {
       } else if (this.mouse.leftEdge) { this.swing = 1; AUDIO.play('swing'); }
     } else { this.breakP = 0; this.breakKey = null; this.breakCd = 0; }
     this.mouse.leftEdge = false;
+    // bow: hold right to draw, release to loose
+    if (heldItem && heldItem.ranged) {
+      const hasArrow = p.creative || p.inv.count(I.ARROW) > 0;
+      if (this.mouse.right && !this.dragLook) {
+        if (!hasArrow) { if (this.mouse.rightEdge) UI.toast('No arrows. Craft them: flint + stick at a table.'); }
+        else { if (!this.bowDraw) this.bowDraw = 0.001; this.bowDraw = Math.min(1, this.bowDraw + dt); }
+      } else if (this.bowDraw > 0 || (this.dragLook && this.rightClickQueued && hasArrow)) {
+        const pw = this.dragLook ? 0.8 : this.bowDraw; this.bowDraw = 0; this.rightClickQueued = false;
+        if (pw > 0.12) {
+          const e = p.eyePos, f = p.forward, sp = 12 + 40 * pw;
+          this.fireArrow([e[0] + f[0] * 0.4, e[1] - 0.1 + f[1] * 0.4, e[2] + f[2] * 0.4], [f[0] * sp, f[1] * sp, f[2] * sp], 'player', Math.round(2 + 7 * pw * pw));
+          if (!p.creative) p.inv.remove(I.ARROW, 1);
+          AUDIO.play('bow'); this.useTool(1); UI.renderHotbar();
+        }
+      }
+      this.mouse.rightEdge = false;
+      return;
+    }
+    this.bowDraw = 0;
     // use / place
     if (this.dragLook) { // right button is also the look button here: use on a short click
       if (this.rightClickQueued) { this.rightClickQueued = false; this.mouse.rightEdge = true; this.placeCd = 0; this.useItem(heldItem); }
@@ -363,6 +382,7 @@ const Game = {
     const heldItem = p.held ? ITEMS[p.held.id] : null;
     const canHarvest = def.tier === 0 || (heldItem && heldItem.tool === 'pick' && heldItem.tier >= def.tier);
     if (!drops) { /* creative: no drops */ }
+    else if (def.id === B.GRAVEL && Math.random() < 0.12) this.spawnDrop(I.FLINT, 1, undefined, at);
     else if (def.drop !== null && canHarvest) this.spawnDrop(def.drop, 1, undefined, at);
     else if (!canHarvest && def.tier > 0) UI.toast(def.tier >= 2 ? 'Needs a stone pickaxe or better.' : 'Needs a pickaxe.');
     if (drops && def.mat === MAT.LEAVES && Math.random() < 0.06) this.spawnDrop(I.APPLE, 1, undefined, at);
@@ -372,8 +392,13 @@ const Game = {
   },
   mobDrops(m) {
     const at = [m.pos[0], m.pos[1] + 0.5, m.pos[2]];
+    if (m.exploded) return;
+    const some = (id, max) => { const n = Math.floor(Math.random() * (max + 1)); if (n) this.spawnDrop(id, n, undefined, at); };
     if (m.type === 'pig') this.spawnDrop(I.RAW_PORK, 1 + Math.floor(Math.random() * 3), undefined, at);
-    else { const n = Math.floor(Math.random() * 3); if (n) this.spawnDrop(I.ROTTEN_FLESH, n, undefined, at); }
+    else if (m.type === 'zombie') some(I.ROTTEN_FLESH, 2);
+    else if (m.type === 'skeleton') { some(I.BONE, 2); some(I.ARROW, 2); if (Math.random() < 0.06) this.spawnDrop(I.BOW, 1, 200 + Math.floor(Math.random() * 150), at); }
+    else if (m.type === 'creeper') some(I.GUNPOWDER, 2);
+    else if (m.type === 'spider') { some(I.STRING, 2); if (Math.random() < 0.33) this.spawnDrop(I.SPIDER_EYE, 1, undefined, at); }
   },
   // ---------- item drops ----------
   spawnDrop(id, count, dur, pos, vel, pickDelay) {
@@ -505,6 +530,87 @@ const Game = {
     });
     if (this.decay.length > 4000) { this.decay.length = 4000; this.decayKeys = new Set(this.decay.map((d) => d[0] + ',' + d[1] + ',' + d[2])); }
   },
+  fireArrow(pos, vel, owner, dmg) {
+    if (owner === 'player' && this.net && this.net.role === 'guest') { this.netSend({ t: 'shoot', pos, vel, dmg }); return; }
+    this.arrows.push(new Arrow(pos, vel, owner, dmg));
+    if (this.arrows.length > 120) this.arrows.splice(0, this.arrows.length - 120);
+  },
+  updateArrows(dt) {
+    const w = this.world, p = this.player;
+    const people = [{ e: p, local: true }]; for (const r of this.remotes.values()) if (r.pos && !r.dead) people.push({ e: r });
+    for (const a of this.arrows) {
+      a.age += dt;
+      if (a.stuck) { // lying in a block: yours can be picked back up
+        if (a.owner !== 'mob' && !p.creative && !p.dead && Math.hypot(p.pos[0] - a.pos[0], p.pos[1] + 0.8 - a.pos[1], p.pos[2] - a.pos[2]) < 1.6 && p.inv.canFit(I.ARROW, 1)) { p.inv.add(I.ARROW, 1); AUDIO.play('pop'); UI.renderHotbar(); a.gone = true; }
+        if (a.age > 60) a.gone = true; continue;
+      }
+      a.vel[1] -= 20 * dt; const step = [a.vel[0] * dt, a.vel[1] * dt, a.vel[2] * dt], len = Math.hypot(...step); if (!len) continue;
+      const dir = [step[0] / len, step[1] / len, step[2] / len];
+      // entities first: whatever the arrow passes through this frame
+      let best = len, hitMob = null, hitPerson = null;
+      for (const m of this.mobs) { if (m.dead) continue; const tt = m.rayHit(a.pos, dir, best); if (tt >= 0 && tt < best && !(a.owner === 'mob' && m.type === 'skeleton' && a.age < 0.2)) { best = tt; hitMob = m; } }
+      if (a.owner === 'mob' || a.age > 0.15) for (const q of people) {
+        if (q.local && (p.dead || this.state === 'dead')) continue; if (a.owner === 'player' && q.local) continue;
+        const e = q.e, box = { pos: e.pos, hw: 0.3, h: 1.8, rayHit: Mob.prototype.rayHit }; const tt = box.rayHit(a.pos, dir, best);
+        if (tt >= 0 && tt < best) { best = tt; hitPerson = q; hitMob = null; }
+      }
+      // then blocks: stick into the first solid one
+      let blockT = -1;
+      for (let d = 0.08; d <= best; d += 0.08) { if (w.isSolid(Math.floor(a.pos[0] + dir[0] * d), Math.floor(a.pos[1] + dir[1] * d), Math.floor(a.pos[2] + dir[2] * d))) { blockT = d; break; } }
+      if (blockT >= 0) { for (let i = 0; i < 3; i++) a.pos[i] += dir[i] * (blockT - 0.02); a.dir = dir.slice(); a.stuck = true; a.age = 0; AUDIO.play('arrowHit', a.pos); continue; }
+      if (hitMob) { if (hitMob.damage(a.dmg, [a.pos[0] - dir[0], a.pos[1], a.pos[2] - dir[2]])) { AUDIO.play('arrowHit', a.pos); if (hitMob.dead) this.mobDrops(hitMob); } a.gone = true; continue; }
+      if (hitPerson) { hitPerson.e.hurt(a.dmg, a.owner === 'mob' ? 'was shot by a skeleton' : 'was shot', [dir[0] * 4, 2, dir[2] * 4]); AUDIO.play('arrowHit', a.pos); a.gone = true; continue; }
+      for (let i = 0; i < 3; i++) a.pos[i] += step[i];
+      const L = w.getLight(Math.floor(a.pos[0]), Math.floor(a.pos[1]), Math.floor(a.pos[2])); a.light = [(L >> 4) / 15, (L & 15) / 15];
+      if (a.pos[1] < -10 || a.age > 30) a.gone = true;
+    }
+    this.arrows = this.arrows.filter((a) => !a.gone);
+  },
+  primeTNT(x, y, z, fuse) {
+    if (this.net && this.net.role === 'guest') { this.netSend({ t: 'prime', x, y, z }); return; }
+    this.tnts.push(new PrimedTNT([x + 0.5, y, z + 0.5], fuse));
+  },
+  updateTNT(dt) {
+    for (const tn of this.tnts) { tn.update(this.world, dt); if (tn.fuse <= 0) { tn.gone = true; this.explode([tn.pos[0], tn.pos[1] + 0.5, tn.pos[2]], 4, tn); } }
+    this.tnts = this.tnts.filter((tn) => !tn.gone);
+  },
+  // a creeper or TNT going off: a crater, flying loot, damage and knockback for everyone nearby
+  explode(c, power, source) {
+    const w = this.world, p = this.player, R = Math.ceil(power), changes = [];
+    for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+      const x = Math.floor(c[0]) + dx, y = Math.floor(c[1]) + dy, z = Math.floor(c[2]) + dz, d = Math.hypot(dx, dy, dz);
+      if (d > power - 0.4 + Math.random() * 0.8 || y < 1) continue;
+      const id = w.getBlock(x, y, z), def = BLOCKS[id]; if (!id || id === B.WATER || def.hardness === Infinity || def.hardness > 30) continue;
+      if (id === B.TNT) { changes.push([x, y, z, B.AIR]); this.tnts.push(new PrimedTNT([x + 0.5, y, z + 0.5], 0.5 + Math.random())); continue; }
+      changes.push([x, y, z, B.AIR]);
+      if (def.drop !== null && Math.random() < 0.3) this.spawnDrop(def.drop, 1, undefined, [x + 0.5, y + 0.5, z + 0.5], [(Math.random() - 0.5) * 6, 4 + Math.random() * 3, (Math.random() - 0.5) * 6], 0.6);
+    }
+    this.setBlocksNet(changes);
+    const hurt = (e, isPlayer) => {
+      const ex = e.pos[0] - c[0], ey = e.pos[1] + 0.9 - c[1], ez = e.pos[2] - c[2], d = Math.hypot(ex, ey, ez), reach = power * 2;
+      if (d >= reach) return; const f = 1 - d / reach, kb = [ex / (d || 1) * f * 14, 4 + f * 8, ez / (d || 1) * f * 14];
+      const dmg = Math.max(1, Math.round(f * f * power * 6.5));
+      if (isPlayer) { e.invuln = 0; e.hurt(dmg, source instanceof Mob ? 'was blown up by a creeper' : 'blew up', kb); }
+      else if (e !== source) { e.hurtT = 0; if (e.damage(dmg, null)) { e.vel = kb; if (e.dead) this.mobDrops(e); } }
+    };
+    if (!p.dead && this.inGame) hurt(p, true);
+    for (const r of this.remotes.values()) if (r.pos && !r.dead) hurt(r, true);
+    for (const m of this.mobs) if (!m.dead) hurt(m, false);
+    for (const d of this.drops) { const dx = d.pos[0] - c[0], dz = d.pos[2] - c[2], dd = Math.hypot(dx, d.pos[1] - c[1], dz); if (dd < power * 1.5) { d.vel = [dx / (dd || 1) * 6, 5, dz / (dd || 1) * 6]; d.onGround = false; } }
+    this.boomFx(c, power);
+    if (this.net && this.net.role === 'host') this.broadcast({ t: 'boom', c, power });
+  },
+  boomFx(c, power) {
+    AUDIO.play('explode', c);
+    const e = this.inGame ? this.player.eyePos : c, d = Math.hypot(e[0] - c[0], e[1] - c[1], e[2] - c[2]);
+    this.shake = Math.max(this.shake || 0, Math.max(0, 1.4 - d / (power * 6)));
+    const fl = UI.$('flash'); if (fl && d < power * 8) { fl.style.transition = 'none'; fl.style.opacity = Math.min(0.85, 1.2 - d / (power * 7)); requestAnimationFrame(() => { fl.style.transition = 'opacity 0.9s'; fl.style.opacity = 0; }); }
+  },
+  setBlocksNet(list) {
+    if (!list.length) return;
+    this.world.setBlocks(list);
+    if (this.net) this.netSend({ t: 'bset', l: list });
+  },
   setBlockNet(x, y, z, id) {
     this.world.setBlock(x, y, z, id);
     if (this.net) this.netSend({ t: 'set', x, y, z, id });
@@ -520,6 +626,11 @@ const Game = {
         this.placeCd = 0.6; this.swing = 1;
       }
       return;
+    }
+    if (item && item.id === I.FLINT_AND_STEEL) {
+      if (t && t.id === B.TNT && this.mouse.rightEdge) { this.setBlockNet(t.x, t.y, t.z, B.AIR); this.primeTNT(t.x, t.y, t.z, 4); AUDIO.play('ignite', [t.x, t.y, t.z]); this.useTool(1); this.swing = 1; }
+      else if (t && this.mouse.rightEdge) UI.toast('Use flint and steel on TNT.');
+      this.placeCd = 0.3; return;
     }
     if (!item || item.block === undefined || !t) return;
     const def = BLOCKS[item.block];
@@ -549,7 +660,7 @@ const Game = {
     this.mobs = this.mobs.filter(m => !(m.dead && m.deathT > 1) && near(m.pos));
     const ap = anchors[Math.floor(Math.random() * anchors.length)], p = { pos: ap };
     { const ch = w.getChunk(Math.floor(ap[0] / CS), Math.floor(ap[2] / CS)); if (!ch || ch.state < 2) return; }
-    const pigs = this.mobs.filter(m => m.type === 'pig').length, zs = this.mobs.filter(m => m.type === 'zombie').length;
+    const pigs = this.mobs.filter(m => m.type === 'pig').length, zs = this.mobs.filter(m => m.T.hostile).length;
     const a = Math.random() * 6.283, r = 22 + Math.random() * 26;
     const x = Math.floor(p.pos[0] + Math.cos(a) * r), z = Math.floor(p.pos[2] + Math.sin(a) * r);
     const sy = w.surfaceY(x, z); if (sy < 0) return;
@@ -558,14 +669,17 @@ const Game = {
       for (let i = 0; i < n; i++) this.mobs.push(new Mob('pig', [x + 0.5 + Math.random() - 0.5, sy + 1, z + 0.5 + Math.random() - 0.5]));
       return;
     }
-    if (zs < (isDay ? 6 : 12)) {
+    if (zs < (isDay ? 6 : 14)) {
       // try a few heights: surface at night, caves any time
       for (let tries = 0; tries < 6; tries++) {
         const y = tries === 0 ? sy + 1 : 4 + Math.floor(Math.random() * Math.max(1, sy - 4));
         if (!w.isSolid(x, y - 1, z) || w.getBlock(x, y, z) !== B.AIR || w.getBlock(x, y + 1, z) !== B.AIR) continue;
         const L = w.getLight(x, y, z), sky = L >> 4, blk = L & 15;
         const eff = Math.max(blk, isDay ? sky : sky - 12);
-        if (eff <= 4 && anchors.every(a => Math.hypot(x - a[0], y - a[1], z - a[2]) > 20)) { this.mobs.push(new Mob('zombie', [x + 0.5, y, z + 0.5])); break; }
+        if (eff <= 4 && anchors.every(a => Math.hypot(x - a[0], y - a[1], z - a[2]) > 20)) {
+          const r = Math.random(), type = r < 0.38 ? 'zombie' : r < 0.62 ? 'skeleton' : r < 0.82 ? 'spider' : 'creeper';
+          this.mobs.push(new Mob(type, [x + 0.5, y, z + 0.5])); break;
+        }
       }
     }
   },
@@ -681,7 +795,7 @@ const Game = {
     const playing = this.state === 'play' || this.state === 'inventory' || (online && this.state !== 'title' && this.state !== 'loading');
     const sunA = this.time * Math.PI * 2, tilt = -25 * Math.PI / 180;
     const sunDir = [Math.cos(sunA), Math.sin(sunA) * Math.cos(tilt), Math.sin(sunA) * Math.sin(tilt)];
-    const isDay = sunDir[1] > 0.05;
+    const isDay = sunDir[1] > 0; // the sun is up for exactly half of DAY_LEN
     if (playing || this.demo) {
       this.time += dt / DAY_LEN * (this.demo ? 6 : 1); if (this.time >= 1) { this.time -= 1; this.day++; }
       this.weather(dt);
@@ -705,6 +819,8 @@ const Game = {
         this.spawnMobs(dt, isDay);
         this.updateDrops(dt);
         this.updateDecay(dt);
+        this.updateArrows(dt);
+        this.updateTNT(dt);
       }
       if (this.net) this.netTick(dt);
     }
@@ -719,7 +835,10 @@ const Game = {
     }
     // camera
     let cam, fwd;
-    if (this.inGame) { cam = p.eyePos; fwd = p.forward; }
+    if (this.inGame) {
+      cam = p.eyePos; fwd = p.forward; this.shake = Math.max(0, (this.shake || 0) - dt * 1.6);
+      if (this.shake > 0) { const k = this.shake * this.shake * 0.25; cam = [cam[0] + (Math.random() - 0.5) * k, cam[1] + (Math.random() - 0.5) * k, cam[2] + (Math.random() - 0.5) * k]; }
+    }
     else {
       this.orbit += dt * 0.035; const sp = p.spawn || p.pos;
       const sy = Math.max(w.surfaceY(Math.floor(sp[0]), Math.floor(sp[2])), SEA) + 14;
@@ -731,7 +850,7 @@ const Game = {
     const eL = w.getLight(Math.floor(cam[0]), Math.floor(cam[1]), Math.floor(cam[2]));
     this.eyeSky += ((eL >> 4) / 15 - this.eyeSky) * Math.min(1, dt * 1.5);
     const aspect = this.canvas.width / this.canvas.height, near = 0.05, far = Math.max(S.renderDist * CS * 1.8, 420);
-    const view = M4.lookDir(fwd, [0, 1, 0]), proj = M4.perspective((this.inGame && p.sprinting ? S.fov + 6 : S.fov) * Math.PI / 180, aspect, near, far);
+    const view = M4.lookDir(fwd, [0, 1, 0]), proj = M4.perspective((this.inGame && p.sprinting ? S.fov + 6 : S.fov - (this.bowDraw || 0) * 12) * Math.PI / 180, aspect, near, far);
     const heldId = p.held ? p.held.id : 0;
     const F = {
       proj, invProj: M4.invert(proj), view, invView: M4.invert(view), camPos: cam, sunDir,
@@ -744,6 +863,8 @@ const Game = {
     if (this.inGame && this.target) { const tg = this.target; F.sel = [tg.x - cam[0], tg.y - cam[1], tg.z - cam[2]]; F.breakProgress = this.breakP; }
     const ents = this.mobs.map(m => ({ parts: m.parts(cam), light: m.light, hurt: m.hurtT > 0.25 || m.burnT > 0.7 ? 0.8 : 0 }));
     for (const r of this.remotes.values()) if (r.pos && !r.dead) ents.push({ parts: r.parts(cam), light: r.light, hurt: r.hurtT > 0.25 ? 0.6 : 0 });
+    for (const a of this.arrows) if (Math.abs(a.pos[0] - cam[0]) < 80 && Math.abs(a.pos[2] - cam[2]) < 80) ents.push({ parts: a.parts(cam), light: a.light, hurt: 0 });
+    for (const tn of this.tnts) ents.push({ parts: tn.parts(cam), light: [Math.max(tn.light[0], 0.6), 1], hurt: 0 });
     const dm = this.drops.length ? this.dropMesh(cam) : null;
     this.renderer.setDropMesh(dm && dm.mesh, dm && dm.ranges);
     let hand = null;

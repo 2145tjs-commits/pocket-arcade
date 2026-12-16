@@ -90,6 +90,7 @@ button.primary:hover{background:#ff9172}
 #netHud,#modeTag{position:absolute;top:max(14px,env(safe-area-inset-top));left:max(16px,env(safe-area-inset-left));font-size:13px;color:#fff;background:rgba(0,0,0,.35);padding:5px 10px;border-radius:999px}
 #modeTag{top:calc(max(14px,env(safe-area-inset-top)) + 34px)}#netHud[hidden]+#modeTag{top:max(14px,env(safe-area-inset-top))}
 #tags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#flash{position:absolute;inset:0;pointer-events:none;background:#fff8e8;opacity:0}
 .tag{position:absolute;left:0;top:0;background:rgba(0,0,0,.45);color:#fff;font-size:13px;padding:2px 8px;border-radius:6px;white-space:nowrap;will-change:transform}
 #chatLog{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:150px;display:grid;gap:3px;max-width:min(520px,70vw);pointer-events:none}
 #chatLog .line{background:rgba(0,0,0,.45);padding:3px 9px;border-radius:6px;font-size:14px;color:#fff;transition:opacity 1s;width:fit-content;max-width:100%;overflow-wrap:anywhere}
@@ -132,6 +133,7 @@ button.primary:hover{background:#ff9172}
   <div id="netHud" hidden></div>
   <div id="modeTag" hidden>Creative</div>
   <div id="tags"></div>
+  <div id="flash"></div>
   <div id="chatLog"></div>
   <input id="chatIn" maxlength="160" placeholder="Say something, Enter to send" autocomplete="off" hidden>
   <div id="debug" hidden></div>
