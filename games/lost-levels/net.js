@@ -5,6 +5,8 @@
 const ICE = { iceServers: [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] },
   { urls: ['stun:stun.cloudflare.com:3478', 'stun:global.stun.twilio.com:3478'] },
+  // relay for networks that block direct connections (ExpressTURN free plan)
+  { urls: ['turn:free.expressturn.com:3478?transport=udp', 'turn:free.expressturn.com:3478?transport=tcp'], username: '000000002112854984', credential: 'ny2gr+cls2startyeJXeey0rdDc=' },
 ] };
 // a relay (TURN) server, if the site has one set up (see functions/api/ice.js): fetched once, used by every connection
 let ICE_READY = null;
