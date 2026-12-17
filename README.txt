@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.47 - Backrooms: the buzz is gone and the light hum is about a third as loud and softer; the room ambience is quieter too.
+
 v12.46 - Backrooms: the fluorescent buzz is much quieter and softer, and the hum is back to its old level.
 
 v12.45 - Backrooms now uses real recorded sound effects (60 CC0 recordings from Freesound, credits in games/lost-levels/sfx/CREDITS.txt): footsteps on carpet, concrete, stone, metal grating, water and grass with no two steps the same in a row, a real fluorescent hum and ballast buzz, recorded room ambience, the entity's heavy steps and moans, horror stingers with a heartbeat for chases, a real jumpscare and screams, Smiler giggles, whispers, the Level 94 giant's footfalls, a power-down for blackouts, flashlight clicks, paper, bottle crinkles, the almond water can and drinking, and distant metal groans, thuds, footsteps and poolroom drips. Everything still runs through the camcorder mic and room echo.

@@ -2828,7 +2828,7 @@ function makeSamples() {
 }
 // ---------- real recordings: CC0 sound effects from Freesound (credits in sfx/CREDITS.txt) ----------
 // Each sound below tries its recordings first and falls back to the old synthesized version until they have loaded.
-const REC_GROUPS = { carpet: 6, concrete: 5, stone: 4, metal: 5, water: 4, grass: 3, giant: 4, heart: 1, moan: 1, sting: 2, jumpscare: 1, scream: 2, giggle: 5, powerdown: 1, click: 1, paper: 1, bottle: 2, canopen: 1, drink: 1, swallow: 1, boom: 1, whisper: 2, groan: 1, drip: 1, hum: 1, buzz: 1, ambience: 1, whispers: 1 };
+const REC_GROUPS = { carpet: 6, concrete: 5, stone: 4, metal: 5, water: 4, grass: 3, giant: 4, heart: 1, moan: 1, sting: 2, jumpscare: 1, scream: 2, giggle: 5, powerdown: 1, click: 1, paper: 1, bottle: 2, canopen: 1, drink: 1, swallow: 1, boom: 1, whisper: 2, groan: 1, drip: 1, hum: 1, ambience: 1, whispers: 1 };
 const REC = {}, recLast = {};
 function loadRec() {
   for (const [g, n] of Object.entries(REC_GROUPS)) for (let i = 0; i < n; i++) {
@@ -2851,7 +2851,7 @@ window.__sfxDebug = { REC, recLoops, state: () => ({ ac: AC && AC.state, amb: !!
 function startRecLoops() { // the real fluorescent hum and ballast buzz replace most of the synthesized hum; a recorded room tone sits under it
   if (!AC || !humNodes) return;
   const loopInto = (g, dest, vol, lp = 0) => { if (recLoops[g] || !REC[g] || !REC[g][0]) return; const s = AC.createBufferSource(); s.buffer = REC[g][0]; s.loop = true; const gn = AC.createGain(); gn.gain.value = vol; let n = s; if (lp) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; f.Q.value = 0.5; n.connect(f); n = f; } n.connect(gn).connect(dest); s.start(AC.currentTime, Math.random() * s.buffer.duration * 0.9); recLoops[g] = gn; };
-  loopInto('hum', humNodes.hg, 1.6); loopInto('buzz', humNodes.hg, 0.22, 2600); // the buzz is just a faint edge on the hum
+  loopInto('hum', humNodes.hg, 0.45, 1400); // a low, soft hum under everything (the buzz loop is no longer used)
   if (recLoops.hum) humNodes.hsyn.gain.setTargetAtTime(0.25, AC.currentTime, 0.5);
   if (!humNodes.amb) { humNodes.amb = AC.createGain(); humNodes.amb.gain.value = 0; humNodes.amb.connect(master); }
   loopInto('ambience', humNodes.amb, 1);
@@ -3129,7 +3129,7 @@ function updateAudio(dt) {
   humNodes.hg.gain.setTargetAtTime(state === 'play' || state === 'menu' ? L.hum * (0.03 + near * 0.05) : 0, t, 0.2);
   humNodes.rg.gain.setTargetAtTime(state === 'play' ? (LV === 3 ? 0.06 : LV === 2 ? 0.08 : 0.04) : 0.02, t, 0.3);
   humNodes.rf.frequency.setTargetAtTime(LV === 3 ? 900 : LV === 2 ? 180 : 380, t, 0.5);
-  if (humNodes.amb) humNodes.amb.gain.setTargetAtTime(state === 'play' ? L.hum * 0.22 : 0, t, 0.4);
+  if (humNodes.amb) humNodes.amb.gain.setTargetAtTime(state === 'play' ? L.hum * 0.12 : 0, t, 0.4);
   const c = creature, cd = c.active ? Math.hypot(c.x - player.x, c.z - player.z) : 99;
   droneNodes.dg.gain.setTargetAtTime(state === 'play' ? clamp(1 - cd / 30, 0, 1) * 0.12 + (c.state === 'chase' ? 0.05 : 0) : 0, t, 0.3);
   droneNodes.pan.pan.setTargetAtTime(c.active ? clamp(-Math.sin(Math.atan2(c.z - player.z, c.x - player.x) + player.yaw + Math.PI / 2), -1, 1) * 0.8 : 0, t, 0.2);
