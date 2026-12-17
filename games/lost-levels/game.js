@@ -412,8 +412,18 @@ function buildTextures(images) {
   // water ripples
   p = pixels(256, (x, y) => { const n = fbm(x / 24, y / 24, 81, 10.67, 4); return [n * 255, n * 255, n * 255, n]; });
   TX.waterN = tex(normalMap(p.height, 5), false);
-  // light panel diffuser
-  { const c = cnv(128, 64), g = c.getContext('2d'); g.fillStyle = '#fffaf0'; g.fillRect(0, 0, 128, 64); g.strokeStyle = 'rgba(160,150,120,0.55)'; g.lineWidth = 1; for (let x = 0; x < 128; x += 8) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 64); g.stroke(); } for (let y = 0; y < 64; y += 8) { g.beginPath(); g.moveTo(0, y); g.lineTo(128, y); g.stroke(); } g.strokeStyle = '#8a8676'; g.lineWidth = 6; g.strokeRect(0, 0, 128, 64); TX.panel = tex(c); }
+  // light panel: a prismatic acrylic lens with three fluorescent tubes behind it. The tubes show as soft bright bands, the lens's
+  // pyramids as a fine sparkle, and the end caps and the reflector between the tubes are dimmer. One tube end has gone grey.
+  { const W = 256, H = 128, c = cnv(W, H), g = c.getContext('2d'), im = g.createImageData(W, H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const v = y / H, u = x / W; let tube = 0;
+      for (const tv of [0.22, 0.5, 0.78]) tube += Math.exp(-((v - tv) ** 2) / 0.0045);
+      const ends = Math.min(1, Math.min(u, 1 - u) / 0.05), aged = 1 - 0.28 * Math.exp(-((u - 0.06) ** 2) / 0.002) * Math.exp(-((v - 0.78) ** 2) / 0.006);
+      const prism = 0.94 + 0.06 * ((x + y) % 4 < 2 ? 1 : 0) * ((x - y + 256) % 4 < 2 ? 1 : 0);
+      const l = (0.74 + 0.26 * Math.min(1, tube)) * (0.82 + 0.18 * ends) * aged * prism, k = (y * W + x) * 4;
+      im.data[k] = 255 * l; im.data[k + 1] = 252 * l; im.data[k + 2] = 238 * l; im.data[k + 3] = 255;
+    }
+    g.putImageData(im, 0, 0); TX.panel = tex(c); }
   // a sketched arrow: each line gone over a few times with a thin marker, never quite on top of itself, and hatching in the head
   { const c = cnv(512, 160), g = c.getContext('2d'); g.lineCap = 'round'; g.lineJoin = 'round';
     let sd = 7; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647); // fixed seed: every arrow is the same sketch
@@ -828,6 +838,7 @@ function buildMaterials() {
   for(const key of ['cabinet','louver','outlet'])MAT[key]=std(TX[key]||null,TX[key+'N']||null,{roughness:key==='outlet' ? .39:.64,side:THREE.DoubleSide});
   MAT.leak=std(TX.leak,null,{transparent:true,depthWrite:false,roughness:.65,polygonOffset:true,polygonOffsetFactor:-1});
   MAT.pipe = baked(new THREE.MeshStandardMaterial({ color: 0x8a7a6a, roughness: 0.55, metalness: 0.3, vertexColors: true }));
+  MAT.tbar = baked(new THREE.MeshStandardMaterial({ color: 0xe2dccb, roughness: 0.42, metalness: 0.25, vertexColors: true })); // painted steel ceiling grid and light frames
   MAT.light = new THREE.MeshBasicMaterial({ map: TX.panel, vertexColors: true, toneMapped: false });
   MAT.arrow = baked(new THREE.MeshStandardMaterial({ map: TX.arrow, transparent: true, depthWrite: false, roughness: 0.95, vertexColors: true, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: -2 }));
   MAT.exitTag = new THREE.MeshBasicMaterial({ map: TX.exitTag, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
@@ -1146,6 +1157,16 @@ function utilityWall(B,axis,i,j,cs,t,wh){
     }
   }
   if(LV===0&&r>.65&&r<.78)plate('louver',u,wh-.35,.56,.26,.023);
+  if(LV===0&&h(171)<.2){ // a strip of wallpaper (one 53 cm roll) letting go from the top: bare drywall behind it, the strip curling out and over
+    const pu=-u*.6+(h(172)-.5)*.6,w=.53,len=.55+h(173)*.9,ya=wh-.06-len,top=wh-.06;
+    face(B.ceil,pu,ya+len/2,w,len,.0015,.62);
+    const seg=7,curl=.35+h(174)*.4,P=s=>{const a=s*Math.PI*curl;return[ya+Math.sin(a)*len/(Math.PI*curl)*1.0,(1-Math.cos(a))*len/(Math.PI*curl)*.9+.003];};
+    for(let k=0;k<seg;k++){
+      const [y0,d0]=P(k/seg),[y1,d1]=P((k+1)/seg),v0=k/seg*len/1.15,v1=(k+1)/seg*len/1.15,uw=w/1.15;
+      B.wall.quad(pt(pu-w/2,y0,d0),pt(pu+w/2,y0,d0),pt(pu+w/2,y1,d1),pt(pu-w/2,y1,d1),[nx,0,nz],[[0,v0],[uw,v0],[uw,v1],[0,v1]],fill4(.95-k*.03)); // printed side
+      B.ceil.quad(pt(pu+w/2,y0,d0-.002),pt(pu-w/2,y0,d0-.002),pt(pu-w/2,y1,d1-.002),pt(pu+w/2,y1,d1-.002),[-nx,0,-nz],[[0,0],[.22,0],[.22,.06],[0,.06]],fill4(.45)); // paper backing
+    }
+  }
   if(LV===1&&h(160)>.7) {
     const u0=cs*.25;
     for(let k=0;k<2;k++)cylinder(B.pipe,...pt(-u0*2,wh-.31-k*.18,.09),...pt(u0*2,wh-.31-k*.18,.09),.057,1.24-k*.5);
@@ -1157,14 +1178,44 @@ function utilityWall(B,axis,i,j,cs,t,wh){
   }
   if(LV===0 && h(170)<.31)face(B.leak,(h(171)-.5)*1.5,wh*.5,1.6+h(173)*.9,wh-.02,.0065,1);
 }
-function ceilingDetails(B,i,j,x0,z0,wh) {
+// where a cell's ceiling is missing a tile (the same place ceilingDetails hangs the fallen one)
+function ceilHole(i,j,x0,z0){ return chash(120,i,j)<.09 ? {x:x0+.9,z:z0+(chash(127,i,j)<.5 ? .9:2.7)} : null; }
+// the suspended ceiling's T-bar grid: 24 mm painted steel on a 600 mm module, hanging just below the tiles.
+// Each cell lays the lines on its own west and south edges and between, so neighbours never double up; a light fixture interrupts it.
+function ceilingGrid(B,i,j,x0,z0,wh,li,cs){
+  const W=.012,D=.011,y=wh-.002,n=Math.round(cs/.6);
+  const lx0=x0+1.2,lx1=x0+2.4,lz0=z0+1.8,lz1=z0+2.4; // the 2x4 troffer's opening
+  const inLight=(x,z)=>li&&x>lx0+.01&&x<lx1-.01&&z>lz0+.01&&z<lz1-.01;
+  const bar=(ax,az,bx,bz,alongX)=>{
+    const ox=alongX?0:W,oz=alongX?W:0;
+    B.tbar.quad([ax-ox,y-D,az-oz],[bx-ox,y-D,bz-oz],[bx+ox,y-D,bz+oz],[ax+ox,y-D,az+oz],[0,-1,0],FULL_UV,[.95,.95,.95,.95]);
+    if(alongX){ B.tbar.quad([bx,y-D,bz+W],[ax,y-D,az+W],[ax,y,az+W],[bx,y,bz+W],[0,0,1],FULL_UV,[.8,.8,.6,.6]); B.tbar.quad([ax,y-D,az-W],[bx,y-D,bz-W],[bx,y,bz-W],[ax,y,az-W],[0,0,-1],FULL_UV,[.8,.8,.6,.6]); }
+    else { B.tbar.quad([ax+W,y-D,az],[bx+W,y-D,bz],[bx+W,y,bz],[ax+W,y,az],[1,0,0],FULL_UV,[.8,.8,.6,.6]); B.tbar.quad([bx-W,y-D,bz],[ax-W,y-D,az],[ax-W,y,az],[bx-W,y,bz],[-1,0,0],FULL_UV,[.8,.8,.6,.6]); }
+  };
+  for(let k=0;k<n;k++)for(let s=0;s<n;s++){
+    const a=x0+k*.6,b=z0+s*.6;
+    if(!inLight(a+.3,b))bar(a,b,a+.6,b,true);   // runs along x on the line z=b
+    if(!inLight(a,b+.3))bar(a,b,a,b+.6,false);  // runs along z on the line x=a
+  }
+}
+function ceilingDetails(B,i,j,x0,z0,wh,hole) {
   const r=chash(120,i,j);
+  if(hole){ // the void above a missing tile: the slab, a flex duct and a sheet-metal trunk, a hanger wire, in the dark
+    const {x,z}=hole,h=.3,top=wh+.62,k=.16,kk=.3;
+    B.pipe.quad([x-h,top,z-h],[x+h,top,z-h],[x+h,top,z+h],[x-h,top,z+h],[0,-1,0],FULL_UV,[k*.6,k*.6,k*.6,k*.6]);
+    B.ceil.quad([x-h,wh,z-h],[x+h,wh,z-h],[x+h,top,z-h],[x-h,top,z-h],[0,0,1],[[0,0],[.25,0],[.25,.25],[0,.25]],[kk,kk,k*.5,k*.5]);
+    B.ceil.quad([x+h,wh,z+h],[x-h,wh,z+h],[x-h,top,z+h],[x+h,top,z+h],[0,0,-1],[[0,0],[.25,0],[.25,.25],[0,.25]],[kk,kk,k*.5,k*.5]);
+    B.ceil.quad([x-h,wh,z+h],[x-h,wh,z-h],[x-h,top,z-h],[x-h,top,z+h],[1,0,0],[[0,0],[.25,0],[.25,.25],[0,.25]],[kk,kk,k*.5,k*.5]);
+    B.ceil.quad([x+h,wh,z-h],[x+h,wh,z+h],[x+h,top,z+h],[x+h,top,z-h],[-1,0,0],[[0,0],[.25,0],[.25,.25],[0,.25]],[kk,kk,k*.5,k*.5]);
+    const sag=chash(128,i,j)*.08;
+    for(let s=0;s<6;s++){const t0=s/6,t1=(s+1)/6,yy=t=>wh+.36-sag*4*t*(1-t);cylinder(B.pipe,x-h+t0*2*h,yy(t0),z-.05,x-h+t1*2*h,yy(t1),z-.05,.12,.26);}
+    box3(B.pipe,x-h,wh+.44,z+.1,x+h,wh+.58,z+.28,.22);
+    cylinder(B.pipe,x+.18,wh+.02,z+.05,x+.18,top,z+.05,.003,.4);
+  }
   const x=x0+.9,z=z0+(chash(127,i,j)<.5 ? .9:2.7);
   const plate=(bucket,w,d,y,k)=>bucket.quad([x-w,y,z-d],[x+w,y,z-d],[x+w,y,z+d],[x-w,y,z+d],[0,-1,0],FULL_UV,fill4(k));
   if(r>.34)return;
-  plate(B.pipe,.307,.307,wh-.01,.34);
-  if(r>.09){plate(B.louver,.29,.29,wh-.015,1.27);return;}
-  plate(B.pipe,.29,.29,wh-.016,.011);
+  if(r>.09){plate(B.pipe,.307,.307,wh-.01,.34);plate(B.louver,.29,.29,wh-.015,1.27);return;}
   // A fallen acoustic tile and the loose lead underneath it.
   const y=wh-.024,drop=.12+chash(121,i,j)*.27;
   B.ceil.quad([x-.28,y,z-.28],[x+.28,y,z-.28],[x+.28,y-drop,z+.11],[x-.28,y-drop,z+.11],
@@ -1346,7 +1397,7 @@ const BEAM = [{ rt: 0.45, rb: 1.5, h: 2.5, flat: 0.6, s: 0.07 }, { rt: 1.0, rb: 
 let lightList = [], itemList = [], picked = new Set(), exitObj = null;
 function buildChunk(cx, cz) {
   const cs = L.cs, wh = L.wh, t = LV === 2 ? 0.16 : 0.11, ts = LV === 1 ? 4 : LV === 2 ? 2 : LV === 3 ? 1.6 : LV === 4 ? 1.4 : L.wall === 'wallpaper' ? 1.15 : 2.45; // wallpaper at its real print size: stripes about 17 cm wide
-  const B = { plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), off0: new Builder(), off1: new Builder(), off2: new Builder(), off3: new Builder(), off4: new Builder(), off5: new Builder(), screen: new Builder(), outlet:new Builder(), louver:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
+  const B = { plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), off0: new Builder(), off1: new Builder(), off2: new Builder(), off3: new Builder(), off4: new Builder(), off5: new Builder(), screen: new Builder(), outlet:new Builder(), louver:new Builder(), tbar:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
   const words = [];
   const grp = new THREE.Group(), lights = [], items = [];
   const i0 = cx * N, j0 = cz * N;
@@ -1357,6 +1408,8 @@ function buildChunk(cx, cz) {
     const wE = edge(0, i, j), wW = edge(0, i - 1, j), wN = edge(1, i, j), wS = edge(1, i, j - 1);
     const pit = pitCell(i, j);
     const xs = [x0, x0 + 0.38, (x0+x1)/2, x1 - 0.38, x1], zs = [z0, z0 + 0.38, (z0+z1)/2, z1 - 0.38, z1];
+    const hole = LV === 0 ? ceilHole(i, j, x0, z0) : null; // a missing ceiling tile: cut out, so you see up into the void above
+    if (hole) { for (const v of [hole.x - 0.3, hole.x + 0.3]) if (!xs.includes(v)) xs.push(v); for (const v of [hole.z - 0.3, hole.z + 0.3]) if (!zs.includes(v)) zs.push(v); xs.sort((a, b) => a - b); zs.sort((a, b) => a - b); }
     if (pit) { for (const v of [pit.x0, pit.x1]) if (!xs.includes(v)) xs.push(v); for (const v of [pit.z0, pit.z1]) if (!zs.includes(v)) zs.push(v); xs.sort((a, b) => a - b); zs.sort((a, b) => a - b); }
     const nx_ = xs.length - 1, nz_ = zs.length - 1;
     const onPit = (a, c) => pit && xs[a] >= pit.x0 && xs[a] <= pit.x1 && zs[c] >= pit.z0 && zs[c] <= pit.z1;
@@ -1367,7 +1420,8 @@ function buildChunk(cx, cz) {
       if (!(pit && xa >= pit.x0 && xb <= pit.x1 && za >= pit.z0 && zb <= pit.z1))
       B.floor.quad([xa, fy, zb], [xb, fy, zb], [xb, fy, za], [xa, fy, za], [0, 1, 0], [[xa / fts, zb / fts], [xb / fts, zb / fts], [xb / fts, za / fts], [xa / fts, za / fts]], [shade(a, c + 1), shade(a + 1, c + 1), shade(a + 1, c), shade(a, c)], [x0 + cs / 2, z0 + cs / 2]);
       const cts = LV === 0 ? 2.4 : ts;
-      if (LV !== 4 || house(i, j)) B.ceil.quad([xa, wh, za], [xb, wh, za], [xb, wh, zb], [xa, wh, zb], [0, -1, 0], [[xa / cts, za / cts], [xb / cts, za / cts], [xb / cts, zb / cts], [xa / cts, zb / cts]], [shade(a, c) * 0.9 + 0.05, shade(a + 1, c) * 0.9 + 0.05, shade(a + 1, c + 1) * 0.9 + 0.05, shade(a, c + 1) * 0.9 + 0.05], [x0 + cs / 2, z0 + cs / 2]);
+      const inHole = hole && xa >= hole.x - 0.301 && xb <= hole.x + 0.301 && za >= hole.z - 0.301 && zb <= hole.z + 0.301;
+      if ((LV !== 4 || house(i, j)) && !inHole) B.ceil.quad([xa, wh, za], [xb, wh, za], [xb, wh, zb], [xa, wh, zb], [0, -1, 0], [[xa / cts, za / cts], [xb / cts, za / cts], [xb / cts, zb / cts], [xa / cts, zb / cts]], [shade(a, c) * 0.9 + 0.05, shade(a + 1, c) * 0.9 + 0.05, shade(a + 1, c + 1) * 0.9 + 0.05, shade(a, c + 1) * 0.9 + 0.05], [x0 + cs / 2, z0 + cs / 2]);
     }
     if (pool) {
       // pool walls and water surface
@@ -1436,7 +1490,7 @@ function buildChunk(cx, cz) {
     else if (pr) { const mx = x0 + cs / 2, mz = z0 + cs / 2; wallBox(B.wall, mx - pr, mz - pr, mx + pr, mz + pr, fy, wh, ts);
       if (LV === 0)trimBox(B.trim,mx-pr-.019,mz-pr-.019,mx+pr+.019,mz+pr+.019,.12);
       if (LV === 1) trimBox(B.trim, mx - pr - 0.01, mz - pr - 0.01, mx + pr + 0.01, mz + pr + 0.01, 0.9); }
-    if(LV===0)ceilingDetails(B,i,j,x0,z0,wh);
+    if(LV===0){ceilingDetails(B,i,j,x0,z0,wh,hole);ceilingGrid(B,i,j,x0,z0,wh,lightIn(i,j),cs);}
     if(LV!==3 && LV!==4) {
       if(wE)utilityWall(B,0,i,j,cs,t,wh);
       if(wN)utilityWall(B,1,i,j,cs,t,wh);
@@ -1452,8 +1506,11 @@ function buildChunk(cx, cz) {
       if (bulb) { cylinder(B.pipe, mx, ly + 0.05, mz, mx, wh, mz, 0.008, 0.3); trimBox(B.pipe, mx - 0.05, mz - 0.05, mx + 0.05, mz + 0.05, 0); }
       if(LV===0 && !bulb) {
         const a=hw+.035,b=hd+.035,y=ly+.005;
-        B.pipe.quad([mx-a,y,mz-b],[mx+a,y,mz-b],[mx+a,y,mz+b],[mx-a,y,mz+b],[0,-1,0],
-          [[0,0],[1,0],[1,1],[0,1]],[.28,.28,.28,.28]);
+        B.tbar.quad([mx-a,y,mz-b],[mx+a,y,mz-b],[mx+a,y,mz+b],[mx-a,y,mz+b],[0,-1,0],
+          [[0,0],[1,0],[1,1],[0,1]],[.62,.62,.62,.62]);
+        // the door frame's lip stands a little proud of the lens
+        for (const [ax, az, bx, bz, nx, nz] of [[mx - a, mz - b, mx + a, mz - b, 0, -1], [mx + a, mz + b, mx - a, mz + b, 0, 1], [mx - a, mz + b, mx - a, mz - b, -1, 0], [mx + a, mz - b, mx + a, mz + b, 1, 0]])
+          B.tbar.quad([ax, y - 0.022, az], [bx, y - 0.022, bz], [bx, y, bz], [ax, y, az], [nx, 0, nz], FULL_UV, [.7, .7, .5, .5]);
       }
       const start = B.light.c.length;
       const k = li.off ? 0.05 : 1;
@@ -1533,10 +1590,10 @@ function buildChunk(cx, cz) {
     if (ni >= i0 && ni < i0 + N && nj >= j0 && nj < j0 + N && !save.notes.includes(n) && !picked.has('note' + n)) items.push(makeItem('note', (ni + 0.5) * cs, floorAt((ni + 0.5) * cs, (nj + 0.5) * cs), (nj + 0.5) * cs, 'note' + n, n));
   });
   const baker = makeBaker(i0, j0);
-  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak','plant','bush','steel','sheet','door','party0','party1','party2','party3','party4','off0','off1','off2','off3','off4','off5']) if (B[k].p.length) B[k].bake(baker);
+  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak','tbar','plant','bush','steel','sheet','door','party0','party1','party2','party3','party4','off0','off1','off2','off3','off4','off5']) if (B[k].p.length) B[k].bake(baker);
   const add = (b, m, cast) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = !!cast; mesh.userData.floorLike = !cast; mesh.userData.staticRoom = true; grp.add(mesh); return mesh; } return null; };
   add(B.wall, MAT[L.wall], true); add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]);
-  add(B.trim, MAT.trim, true);
+  add(B.trim, MAT.trim, true); add(B.tbar, MAT.tbar);
   add(B.roof, MAT.roof, true); add(B.bark, MAT.bark, true); add(B.leaf, MAT.leaf, true); add(B.paint, MAT.paint, true); add(B.win, MAT.win); add(B.glow, MAT.glow);
   for(const k of ['outlet','louver','cabinet','leak'])add(B[k],MAT[k],k==='cabinet');
   add(B.plant, MAT.plant); add(B.bush, MAT.bush); add(B.steel, MAT.steel, true); add(B.sheet, MAT.sheet, true); add(B.door, MAT.door, true);
@@ -4378,4 +4435,4 @@ function stirWater(dt) {
   water.update(dt, player.x, player.z, on);
 }
 // for automated checks: jump levels and poke the creature
-window.__debug = { beginLevel, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; } };
+window.__debug = { beginLevel, chash, ceilHole, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; } };
