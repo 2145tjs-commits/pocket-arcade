@@ -763,7 +763,15 @@ function floorAt(x, z) { const i = Math.floor(x / L.cs), j = Math.floor(z / L.cs
 const _uw = new THREE.Color(), _df = new THREE.Color();
 function darkFog(hall) { if (L.outdoor) return _df.copy(OUT.fog).clone(); return _df.set(L.fog).multiplyScalar(hall ? 0.16 : LV === 3 ? 0.16 : 0.07).clone(); }
 function darkZone(i, j) { return Math.hypot(i, j) > 3 && cnoise(i * 0.065 + 40, j * 0.065 - 17, 77) > L.darkT; }
-function lightIn(i, j) {
+// light switches and breakers override whether a fixture is lit; the chunk is rebuilt so its baked light follows
+const LSW = new Map();
+function lightIn(i, j) { const r = lightInRaw(i, j), k = i + ',' + j; return r && LSW.has(k) ? { ...r, off: LSW.get(k) } : r; }
+function rebuildCells(cells) {
+  const ks = new Set(cells.map(([i, j]) => `${Math.floor(i / N)},${Math.floor(j / N)}`));
+  for (const k of ks) { const c = chunks.get(k); if (!c) continue; disposeChunk(c); const [x, z] = k.split(',').map(Number); chunks.set(k, buildChunk(x, z)); }
+  refreshLists();
+}
+function lightInRaw(i, j) {
   if (L.lightsOut) return nearExit(i, j) ? { off: false, flicker: chash(33, i, j) < 0.5 } : (i === 0 && j === 0) ? { off: false, flicker: true } : null; // only the way out (and where you woke) is lit
   if (darkZone(i, j)) return null;
   if (L.office) return chash(31, i, j) < (nearStart(i, j) ? 0.85 : 0.62) ? { off: chash(32, i, j) < 0.13, flicker: chash(33, i, j) < 0.14 } : null; // a lot of dead and dying panels
@@ -1185,7 +1193,14 @@ function utilityWall(B,axis,i,j,cs,t,wh,items){
     }
   }
   if(LV===0&&r>.65&&r<.78)plate('louver',u,wh-.35,.56,.26,.023);
-  if(LV===0&&h(171)<.2){ // a strip of wallpaper (one 53 cm roll) letting go from the top: bare drywall behind it, the strip curling out and over
+  if(LV===0&&!L.lightsOut&&items&&h(175)<.13&&!(r>.938)){ // a light switch for this room, by the opening
+    const su=-u*.85,sy=1.22,c=pt(su,sy,.012);
+    face(B.tbar,su,sy,.075,.118,.008,.95);
+    for(const a of [-1,1])B.tbar.quad(pt(su+a*.0375,sy-.059,.001),pt(su+a*.0375,sy-.059,.008),pt(su+a*.0375,sy+.059,.008),pt(su+a*.0375,sy+.059,.001),[a*nz,0,-a*nx],FULL_UV,fill4(.7));
+    items.push(makeItem('switch',c[0],sy,c[2],'sw'+axis+'_'+i+'_'+j,Math.atan2(nx,nz)));
+    items[items.length-1].cell=[axis===0?i+(nx>0?1:0):i,axis===1?j+(nz>0?1:0):j];
+  }
+  if(LV===0&&L.wall==='wallpaper'&&h(171)<.2){ // a strip of wallpaper (one 53 cm roll) letting go from the top: bare drywall behind it, the strip curling out and over
     const pu=-u*.6+(h(172)-.5)*.6,w=.53,len=.55+h(173)*.9,ya=wh-.06-len,top=wh-.06;
     face(B.ceil,pu,ya+len/2,w,len,.0015,.62);
     const seg=7,curl=.35+h(174)*.4,P=s=>{const a=s*Math.PI*curl;return[ya+Math.sin(a)*len/(Math.PI*curl)*1.0,(1-Math.cos(a))*len/(Math.PI*curl)*.9+.003];};
@@ -1575,7 +1590,7 @@ function buildChunk(cx, cz) {
       const k = li.off ? 0.05 : 1;
       B.light.quad([mx - hw, ly, mz - hd], [mx + hw, ly, mz - hd], [mx + hw, ly, mz + hd], [mx - hw, ly, mz + hd], [0, -1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], [k, k, k, k]);
       if (LV === 1) { cylinder(B.pipe, mx - 0.8, ly, mz, mx - 0.8, wh, mz, 0.015, 0.5); cylinder(B.pipe, mx + 0.8, ly, mz, mx + 0.8, wh, mz, 0.015, 0.5); }
-      lights.push({ x: mx, y: ly - 0.1, z: mz, off: li.off, flicker: li.flicker, start, count: 6, phase: chash(34, i, j) * 100, level: k });
+      lights.push({ i, j, x: mx, y: ly - 0.1, z: mz, off: li.off, flicker: li.flicker, start, count: 6, phase: chash(34, i, j) * 100, level: k });
     }
     // the same arrow painted on the floor, pointing along the shortest way out (needs two straight steps that way)
     if (LV !== 3 && !pool && chash(60, i, j) < (LV === 2 ? 0.035 : LV === 1 ? 0.06 : 0.05) && Math.hypot(exitCell.i - i, exitCell.j - j) > 3) {
@@ -1696,6 +1711,9 @@ function updateChunks(px, pz, budget = 2) {
   order.sort((a, b) => a[0] - b[0]);
   for (const [, x, z, k] of order.slice(0, budget)) chunks.set(k, buildChunk(x, z));
   for (const [k, c] of chunks) if (!want.has(k)) { disposeChunk(c); chunks.delete(k); }
+  refreshLists();
+}
+function refreshLists() {
   lightList = []; itemList = [];
   for (const c of chunks.values()) { lightList.push(...c.lights); itemList.push(...c.items.filter((it) => !it.taken)); }
 }
@@ -1709,6 +1727,12 @@ const itemMat = {
 };
 function makeItem(type, x, y, z, key, note) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ihash(Math.floor(x * 10), Math.floor(z * 10), 3) * 6.28;
+  if (type === 'switch') { // a rocker toggle on a painted plate
+    g.rotation.y = note; itemMat.rocker = itemMat.rocker || new THREE.MeshStandardMaterial({ color: 0xeae4d2, roughness: 0.4 });
+    const pivot = new THREE.Group(); pivot.position.z = 0.002; g.add(pivot);
+    const tog = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.034, 0.012), itemMat.rocker); tog.position.z = 0.006; tog.castShadow = true; pivot.add(tog);
+    return { type, mesh: g, key, note, x, y, z, taken: false, pivot };
+  }
   if (type === 'breaker') { // the panel's main switch: a red lever on a dark boss, hinged so it can be thrown down and back up
     g.rotation.y = note; itemMat.lever = itemMat.lever || new THREE.MeshStandardMaterial({ color: 0x9a1d14, roughness: 0.5, metalness: 0.2 }); itemMat.boss = itemMat.boss || new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.6, metalness: 0.4 });
     const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.03, 12), itemMat.boss); boss.rotation.x = Math.PI / 2; boss.position.z = 0.015; g.add(boss);
@@ -2947,15 +2971,30 @@ let interactTarget = null;
 function throwBreaker(it) {
   if (levelTime < (it.cool || 0)) return; it.cool = levelTime + 1.2; it.anim = 0;
   const n = { lit: 0 };
-  for (const l of lightList) if ((l.x - it.x) ** 2 + (l.z - it.z) ** 2 < 24 * 24) { if (l.off || l.flicker) n.lit++; l.fixed = levelTime + 120; l.dirOff = 0; }
+  const relit = [];
+  for (const l of lightList) if ((l.x - it.x) ** 2 + (l.z - it.z) ** 2 < 24 * 24) { if (l.off || l.flicker) n.lit++; if (l.off && l.i != null) { LSW.set(l.i + ',' + l.j, false); relit.push([l.i, l.j]); } l.fixed = levelTime + 120; l.dirOff = 0; }
+  if (relit.length) rebuildCells(relit);
   if (DIR.ev && DIR.ev.kind === 'cascade') { DIR_EVENTS.cascade.stop(DIR.ev); DIR.ev = null; DIR.next = levelTime + 30; }
   rec('metal', { vol: 0.55, rate: 0.5 }); rec('click', { vol: 0.6, rate: 0.55 }); tone(60, 0.6, 'sawtooth', 0.03, 120);
   player.noiseKick = 1; camShake = Math.max(camShake, 0.15);
   toast(n.lit ? 'Breaker reset. The lights hum back on' : 'Breaker thrown. Nothing changes, but it was loud');
 }
+// A wall switch turns the room's lights (its own cell and the cells around it) off, or back on.
+function flipSwitch(it) {
+  if (levelTime < (it.cool || 0)) return; it.cool = levelTime + 0.4;
+  const [ci, cj] = it.cell || cellOf(it.x, it.z), cells = [];
+  for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const li = lightInRaw(ci + di, cj + dj); if (li) cells.push([ci + di, cj + dj, li]); }
+  const anyOn = cells.some(([i, j]) => { const l = lightIn(i, j); return l && !l.off; });
+  for (const [i, j] of cells) LSW.set(i + ',' + j, anyOn);
+  rec('click', { vol: 0.5, rate: 1.4, wet: false });
+  if (!anyOn) setTimeout(() => rec('click', { vol: 0.2, rate: 0.9 }), 120); // the tubes' starters ticking
+  rebuildCells(cells.map(([i, j]) => [i, j]));
+  toast(cells.length ? (anyOn ? 'Lights off' : 'Lights on') : 'The switch clicks. Nothing on this circuit');
+}
 function interact() {
   const it = interactTarget; if (!it || it.taken) return;
   if (it.type === 'breaker') { throwBreaker(it); return; }
+  if (it.type === 'switch') { flipSwitch(it); return; }
   interactTarget=null;
   it.taken = true; it.mesh.visible = false; picked.add(it.key);
   if (it.type === 'water') { save.water++; toast('Picked up almond water  [Q to drink]'); sfxPickup('water'); }
@@ -3516,7 +3555,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   if (L.outdoor && !GRASS.mesh && !software) buildGrass();
   acoustics?.set(LV); seed = netSeed || Math.floor(Math.random() * 1e6) + 1;
   for (const c of chunks.values()) disposeChunk(c);
-  chunks.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear(); officeCache.clear();
+  chunks.clear(); LSW.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear(); officeCache.clear();
   if (netExit) exitCell = { i: netExit[0], j: netExit[1] };
   else if (L.run) exitCell = { i: L.exitDist, j: 0 };
   else { const a = Math.random() * Math.PI * 2, d = L.exitDist + Math.floor(Math.random() * 5); exitCell = { i: Math.round(Math.cos(a) * d), j: Math.round(Math.sin(a) * d) }; }
@@ -3803,7 +3842,7 @@ function drawHUD() {
   if (state === 'play') {
     g.fillStyle = interactTarget ? '#fff' : 'rgba(255,255,255,0.4)'; g.beginPath(); g.arc(W / 2, H / 2, interactTarget ? 3 : 1.8, 0, 7); g.fill();
     if (interactTarget) {
-      const n = { breaker: 'Throw the breaker', water: 'Pick up almond water', battery: 'Pick up batteries', note: 'Read note', soda: 'Drink the soda', ration: 'Eat the Royal Ration' }[interactTarget.type];
+      const n = { switch: 'Flip the light switch', breaker: 'Throw the breaker', water: 'Pick up almond water', battery: 'Pick up batteries', note: 'Read note', soda: 'Drink the soda', ration: 'Eat the Royal Ration' }[interactTarget.type];
       g.font = `600 15px ${UI}`; const tw = g.measureText(n).width + 50, px = W / 2 - tw / 2, py = H / 2 + 34;
       g.fillStyle = 'rgba(0,0,0,0.55)'; pill(px, py, tw, 30, 15); g.fill(); g.strokeStyle = 'rgba(255,255,255,0.18)'; g.stroke();
       g.fillStyle = '#e8d27a'; pill(px + 6, py + 5, 20, 20, 4); g.fill(); g.fillStyle = '#17140a'; g.font = `700 13px ${UI}`; g.textAlign = 'center'; g.fillText(window.__touch?'USE':'E', px + 16, py + 15.5,19);

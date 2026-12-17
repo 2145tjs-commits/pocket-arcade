@@ -4,6 +4,8 @@ wallpaper_*      ambientCG  Wallpaper001A     https://ambientcg.com/a/Wallpaper0
 carpet_*         ambientCG  Carpet016         https://ambientcg.com/a/Carpet016
 ceiling_*        ambientCG  OfficeCeiling001  https://ambientcg.com/a/OfficeCeiling001
 concrete_*       Poly Haven concrete_slab_wall          https://polyhaven.com/a/concrete_slab_wall
+metal_*          ambientCG  MetalPlates013    https://ambientcg.com/a/MetalPlates013
+tile_*           ambientCG  Tiles107          https://ambientcg.com/a/Tiles107
 floorConcrete_*  Poly Haven concrete_floor_damaged_01   https://polyhaven.com/a/concrete_floor_damaged_01
 
 Maps were resized to 1024 px and saved as WebP. _c colour, _n normal (OpenGL), _r roughness, _h height, _ao occlusion.
