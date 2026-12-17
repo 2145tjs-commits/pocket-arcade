@@ -2828,7 +2828,7 @@ function makeSamples() {
 }
 // ---------- real recordings: CC0 sound effects from Freesound (credits in sfx/CREDITS.txt) ----------
 // Each sound below tries its recordings first and falls back to the old synthesized version until they have loaded.
-const REC_GROUPS = { carpet: 6, concrete: 5, stone: 4, metal: 5, water: 4, grass: 3, giant: 4, heart: 1, moan: 1, sting: 2, jumpscare: 1, scream: 2, giggle: 5, powerdown: 1, click: 1, paper: 1, bottle: 2, canopen: 1, drink: 1, swallow: 1, boom: 1, whisper: 2, groan: 1, drip: 1, hum: 1, ambience: 1, whispers: 1 };
+const REC_GROUPS = { carpet: 6, concrete: 5, stone: 4, metal: 5, water: 4, grass: 3, giant: 4, heart: 1, moan: 1, sting: 2, jumpscare: 1, scream: 2, giggle: 5, powerdown: 1, click: 1, paper: 1, bottle: 2, canopen: 1, drink: 1, swallow: 1, boom: 1, whisper: 2, groan: 1, drip: 1, hum: 1, buzz: 1, ambience: 1, whispers: 1 };
 const REC = {}, recLast = {};
 function loadRec() {
   for (const [g, n] of Object.entries(REC_GROUPS)) for (let i = 0; i < n; i++) {
@@ -2851,7 +2851,7 @@ window.__sfxDebug = { REC, recLoops, state: () => ({ ac: AC && AC.state, amb: !!
 function startRecLoops() { // the real fluorescent hum and ballast buzz replace most of the synthesized hum; a recorded room tone sits under it
   if (!AC || !humNodes) return;
   const loopInto = (g, dest, vol, lp = 0) => { if (recLoops[g] || !REC[g] || !REC[g][0]) return; const s = AC.createBufferSource(); s.buffer = REC[g][0]; s.loop = true; const gn = AC.createGain(); gn.gain.value = vol; let n = s; if (lp) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; f.Q.value = 0.5; n.connect(f); n = f; } n.connect(gn).connect(dest); s.start(AC.currentTime, Math.random() * s.buffer.duration * 0.9); recLoops[g] = gn; };
-  loopInto('hum', humNodes.hg, 0.45, 1400); // a low, soft hum under everything (the buzz loop is no longer used)
+  loopInto('hum', humNodes.hg, 0.45, 1400); loopInto('buzz', humNodes.hg, 0.08, 2400); // a low, soft hum with a quiet ballast buzz on top
   if (recLoops.hum) humNodes.hsyn.gain.setTargetAtTime(0.25, AC.currentTime, 0.5);
   if (!humNodes.amb) { humNodes.amb = AC.createGain(); humNodes.amb.gain.value = 0; humNodes.amb.connect(master); }
   loopInto('ambience', humNodes.amb, 1);

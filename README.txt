@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.48 - Backrooms: the fluorescent buzz is back, kept quiet and soft on top of the low hum.
+
 v12.47 - Backrooms: the buzz is gone and the light hum is about a third as loud and softer; the room ambience is quieter too.
 
 v12.46 - Backrooms: the fluorescent buzz is much quieter and softer, and the hum is back to its old level.
