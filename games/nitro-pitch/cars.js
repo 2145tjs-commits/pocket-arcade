@@ -45,7 +45,7 @@ export async function loadCars() {
     return { root: g, length: sz.z, height: sz.y };
   };
   glbCars[5] = prep(fen.scene, Math.PI / 2); // modelled nose toward -x
-  glbCars[6] = prep(dom.scene, 0);
+  glbCars[6] = prep(dom.scene, Math.PI); // modelled nose toward -z: turn it round so it drives (and boosts) the right way
   ballModel = ball.scene;
   texture = await new THREE.TextureLoader().loadAsync('assets/tex.png');
   texture.colorSpace = THREE.SRGBColorSpace;

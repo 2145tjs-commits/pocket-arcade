@@ -655,14 +655,29 @@ await loadCars();
 // the ball model rides inside the physics ball's mesh; the plain sphere stays as its stand-in for picking and shadows
 { const bm = buildBall(R); bm.traverse((o) => { if (o.isMesh) stadiumShade(o.material); }); applyEnv(bm); ballMesh.add(bm); ballMesh.material.visible = false; }
 let carViews = [];
+function bodyBox(model) {
+  const fl = model.userData.flame, parent = fl && fl.parent; if (parent) parent.remove(fl);
+  const box = new THREE.Box3().setFromObject(model); if (parent) parent.add(fl); return box;
+}
 function makeCarView(car) {
   const outer = new THREE.Group();
   const look = car.look || null, boost = look && BOOSTS.find((b) => b.id === look.boost);
   const model = buildCar(TINT[car.team], boost && boost.color != null ? boost.color : FLAME[car.team], car.style, look);
   if (boost && boost.id === 'prism') model.userData.prism = true;
-  const box = new THREE.Box3().setFromObject(model), len = box.max.z - box.min.z, k = (CAR_LENGTHS[car.style] || 2.18) / len;
-  model.scale.setScalar(k); model.position.y = -car.hb.rest - box.min.y * k + 0.02; model.position.z = -((box.max.z + box.min.z) / 2) * k;
+  const box = bodyBox(model), len = box.max.z - box.min.z, k = (CAR_LENGTHS[car.style] || 2.18) / len;
+  model.scale.setScalar(k); model.position.y = -car.hb.rest - box.min.y * k + 0.02; model.position.z = car.hb.oz - ((box.max.z + box.min.z) / 2) * k; // the body sits in its hitbox
   outer.add(model);
+  // hitbox overlay (Settings > Show hitboxes, or H): the box and the four wheels, like RL's training view
+  const hb = car.hb, hbox = new THREE.Group(), lineMat = new THREE.LineBasicMaterial({ color: 0xc6ff4a, transparent: true, opacity: 0.95, depthTest: false });
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(hb.hx * 2, hb.hy * 2, hb.hz * 2)), lineMat); edges.position.z = hb.oz; edges.renderOrder = 20; hbox.add(edges);
+  const wheelRings = hb.wheels.map((w) => {
+    const pts = []; for (let i = 0; i <= 32; i++) { const a = (i / 32) * Math.PI * 2; pts.push(new THREE.Vector3(0, Math.sin(a) * w.r, Math.cos(a) * w.r)); }
+    const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x5dff8a, transparent: true, opacity: 0.95, depthTest: false }));
+    const hub = new THREE.Mesh(new THREE.CircleGeometry(w.r * 0.18, 12), new THREE.MeshBasicMaterial({ color: 0x5dff8a, transparent: true, opacity: 0.8, depthTest: false, side: THREE.DoubleSide }));
+    hub.rotation.y = Math.PI / 2; ring.add(hub);
+    ring.position.set(w.x, w.y, w.z); ring.renderOrder = 21; hbox.add(ring); return ring;
+  });
+  hbox.visible = false; outer.add(hbox);
   const shadow = blob(0.6, 0.48); shadow.scale.set(0.95, 1.5, 1); scene.add(shadow);
   // name tag
   const tc = document.createElement('canvas'); tc.width = 256; tc.height = 64; const g = tc.getContext('2d');
@@ -671,7 +686,7 @@ function makeCarView(car) {
   scene.add(outer);
   applyEnv(model); shadeTree(model);
   model.traverse((o) => { if (o.isMesh && o !== model.userData.flame && !o.material.transparent) o.castShadow = true; });
-  return { car, outer, model, shadow, tag, flame: model.userData.flame };
+  return { car, outer, model, shadow, tag, flame: model.userData.flame, hbox, wheelRings };
 }
 function rebuildCars() { for (const v of carViews) { scene.remove(v.outer, v.shadow, v.tag); } carViews = game.cars.map(makeCarView); }
 
@@ -1004,6 +1019,10 @@ addEventListener('keydown', (e) => {
   if (!replay || !replayActive(performance.now())) return;
   if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyR') { replay.skip = true; if (game && NET.role !== 'guest') game.stateT = Math.min(game.stateT, 1.4); }
 });
+addEventListener('keydown', (e) => { // H shows or hides the hitboxes
+  if (e.code !== 'KeyH' || e.repeat || /INPUT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) return;
+  settings.hitboxes = !settings.hitboxes; persist(); const cb = document.getElementById('hitboxes'); if (cb) cb.checked = settings.hitboxes;
+});
 function syncScene(dt) {
   const b = game.ball, t = performance.now() / 1000;
   ballMesh.visible = !b.exploded; ballShadow.visible = false; // the real shadow from the overhead light takes its place
@@ -1015,6 +1034,7 @@ function syncScene(dt) {
     v.outer.visible = alive; v.shadow.visible = false; v.tag.visible = alive && !(humans.length === 1 && c === humans[0]);
     if (!alive) continue;
     v.outer.position.copy(c.pos); v.outer.quaternion.copy(c.q);
+    if (v.hbox) { v.hbox.visible = !!settings.hitboxes; if (settings.hitboxes) v.wheelRings.forEach((r, i) => { const on = !c.wheelOn || c.wheelOn[i]; r.material.opacity = on ? 0.95 : 0.3; r.children[0].material.opacity = on ? 0.8 : 0.15; }); }
     v.shadow.position.set(c.pos.x, 0.02, c.pos.z); const s2 = Math.max(0.3, 1 - c.pos.y / 12); v.shadow.material.opacity = 0.4 * s2;
     _m.set(0, 0, 1).applyQuaternion(c.q); v.shadow.rotation.z = Math.atan2(_m.x, _m.z);
     v.tag.position.set(c.pos.x, c.pos.y + 2.0, c.pos.z);
@@ -1168,7 +1188,7 @@ function refreshPreview() {
   if (previewCar) scene.remove(previewCar);
   const team = garageSlot, boost = BOOSTS.find((b) => b.id === look.boost);
   const model = buildCar(TINT[team], boost && boost.color != null ? boost.color : FLAME[team], style, look);
-  const box = new THREE.Box3().setFromObject(model), len = box.max.z - box.min.z, k = (CAR_LENGTHS[style] || 2.18) / len;
+  const box = bodyBox(model), len = box.max.z - box.min.z, k = (CAR_LENGTHS[style] || 2.18) / len;
   model.scale.setScalar(k); model.position.set(0, -box.min.y * k + 0.06, -((box.max.z + box.min.z) / 2) * k);
   previewCar = new THREE.Group(); previewCar.add(model); previewCar.userData.model = model; previewCar.position.set(0, 0, -26); // clear of the ball at centre spot
   if (model.userData.flame) { model.userData.flame.visible = true; if (boost && boost.id === 'prism') model.userData.prism = true; }
@@ -1250,6 +1270,7 @@ function setupMenu() {
   sl('fov', 'fov', (v) => v + '°'); sl('dist', 'dist', (v) => v.toFixed(2) + '×');
   $('shake').checked = settings.shake; $('shake').onchange = () => { settings.shake = $('shake').checked; persist(); };
   $('ballcam').checked = settings.ballCam; $('ballcam').onchange = () => { settings.ballCam = $('ballcam').checked; persist(); };
+  $('hitboxes').checked = !!settings.hitboxes; $('hitboxes').onchange = () => { settings.hitboxes = $('hitboxes').checked; persist(); };
   $('resume').onclick = togglePause;
   $('restart').onclick = () => { if (NET.role === 'off') start(settings.mode); };
   $('quit').onclick = () => { if (NET.role !== 'off') { leaveOnline(); return; } running = false; game = null; humans = []; for (const v of carViews) scene.remove(v.outer, v.shadow, v.tag); carViews = []; $('pause').hidden = true; $('menu').hidden = false; setTab(menuTab); };
@@ -1259,7 +1280,7 @@ function setupMenu() {
 setupMenu();
 setupTabs();
 setupOnline();
-window.__np = { scene, sun, renderer, get game() { return game; }, get NET() { return NET; }, start, step: (n) => { for (let i = 0; i < n; i++) step(game, STEP, readInputs()); }, views };
+window.__np = { scene, sun, renderer, get game() { return game; }, get carViews() { return carViews; }, measureStyles: () => [0, 1, 2, 3, 4, 5, 6].map((st) => { const m = buildCar(0x3388ff, 0xffaa00, st, null), b = bodyBox(m), k = (CAR_LENGTHS[st] || 2.18) / (b.max.z - b.min.z); return { st, len: +((b.max.z - b.min.z) * k).toFixed(3), wid: +((b.max.x - b.min.x) * k).toFixed(3), ht: +((b.max.y - b.min.y) * k).toFixed(3) }; }), get NET() { return NET; }, start, step: (n) => { for (let i = 0; i < n; i++) step(game, STEP, readInputs()); }, views };
 
 /* ================= online =================
    One player hosts: their screen runs the match and streams it to everyone else 30 times a second.

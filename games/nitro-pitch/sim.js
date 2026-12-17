@@ -6,12 +6,36 @@ import * as THREE from './vendor/three.module.js';
 // ---------- arena ----------
 // A rounded box: vertical corners rounded with radius RC, floor and ceiling edges rounded with radius RE.
 export const F = { W: 40.96, L: 51.2, H: 20.44, RC: 11.5, RE: 2.56, GW: 8.93, GH: 6.43, GD: 8.8, R: 1.62 }; // ball radius: its diameter is about 1.49x the car's length
-export const CAR = { hx: 0.71, hy: 0.30, hz: 1.0, rest: 0.64 }; // hitbox half sizes; rest = centre height above a surface
-// Each car's hitbox is taken from its own model: length and width from the model's footprint at its in-game size,
-// and the body box from 30% to 95% of the model's height (the wheels hang below it). Sizes are the GLB bounding boxes.
-const fromModel = (len, wid, ht, target) => { const s = target / len, h = ht * s; return { hx: wid * s / 2, hy: 0.325 * h, hz: target / 2, rest: 0.625 * h }; };
+// ---------- cars: Rocket League's six hitbox types, with their wheels ----------
+// RocketSim's car configs in Unreal units (x forward, y side, z up): box size [length, width, height], where the box sits
+// relative to the car's origin [forward, up], and each axle's wheels [radius, suspension rest length, forward, side, up].
+const RL_CARS = {
+  octane: { box: [120.507, 86.6994, 38.6591], off: [13.8757, 20.755], front: [12.5, 38.755, 51.25, 25.9, 20.755], back: [15, 37.055, -33.75, 29.5, 20.755] },
+  dominus: { box: [130.427, 85.7799, 33.8], off: [9, 15.75], front: [12, 33.95, 50.3, 31.1, 15.75], back: [13.5, 33.85, -34.75, 33, 15.75] },
+  plank: { box: [131.32, 87.1704, 31.8944], off: [9.00857, 12.0942], front: [12.5, 31.9242, 49.97, 27.8, 12.0942], back: [17, 27.9242, -35.43, 20.28, 12.0942] },
+  breakout: { box: [133.992, 83.021, 32.8], off: [12.5, 11.75], front: [13.5, 29.7, 51.5, 26.67, 11.75], back: [15, 29.666, -35.75, 35, 11.75] },
+  hybrid: { box: [129.519, 84.6879, 36.6591], off: [13.8757, 20.755], front: [12.5, 38.755, 51.25, 25.9, 20.755], back: [15, 37.055, -34.75, 29.5, 20.755] },
+  merc: { box: [123.22, 79.2103, 44.1591], off: [11.3757, 21.505], front: [15, 39.505, 51.25, 25.9, 21.505], back: [15, 39.505, -33.75, 29.5, 21.505] },
+};
+export const CAR_STYLE_HITBOX = ['octane', 'breakout', 'merc', 'hybrid', 'plank', 'octane', 'dominus']; // Octane, Coupe, Pickup, Sedan, Fastback, Fennec, Dominus
 export const CAR_LENGTHS = [2.18, 2.18, 2.18, 2.18, 2.18, 2.2, 2.35]; // in-game length of each car style's model
-export const HITBOXES = [CAR, CAR, CAR, CAR, CAR, fromModel(3.013, 1.420, 1.142, CAR_LENGTHS[5]), fromModel(4.357, 2.574, 1.370, CAR_LENGTHS[6])];
+// Each model's body at its in-game size [length, width including the wheels, height], measured from the models.
+const MODEL_DIMS = [[2.18, 1.133, 0.955], [2.18, 0.895, 0.645], [2.18, 0.964, 0.783], [2.18, 0.835, 0.62], [2.18, 0.821, 0.66], [2.2, 1.037, 0.834], [2.35, 1.388, 0.739]];
+// The box hugs the model the way RL's boxes hug its cars: 91.7% of the body's length, as wide as the wheels, and from just
+// above the wheel hubs (35% of the height) to the roof. The car turns about `pos`, `oz` behind the box's centre (RL's
+// centre-of-mass offset for that type), and the four wheels sit where that RL type has them, at its front and rear sizes.
+// In car space x is the side, y is up and z is forward; a wheel's bottom touches the ground when the car is at rest.
+function rlHitbox(type, dims) {
+  const t = RL_CARS[type], [len, wid, ht] = dims, k = (len * 0.917) / t.box[0], side = wid / (t.box[1] * k), rest = 0.66 * ht;
+  const wheels = [];
+  for (const [w, front] of [[t.front, true], [t.back, false]]) for (const sd of [-1, 1]) {
+    const r = Math.min(w[0] * k, 0.3 * ht);
+    wheels.push({ x: sd * Math.min(w[3] * k * side, wid / 2 - r * 0.35), z: w[2] * k, r, y: r - rest, front });
+  }
+  return { type, hx: wid / 2, hy: 0.31 * ht, hz: (len * 0.917) / 2, oz: t.off[0] * k, rest, wheels };
+}
+export const HITBOXES = CAR_STYLE_HITBOX.map((t, i) => rlHitbox(t, MODEL_DIMS[i]));
+export const CAR = HITBOXES[0];
 
 const GRAV = 6.5;
 const BR = F.R - 0.9275; // bot height/reach thresholds were tuned for the old 0.9275 ball
@@ -171,6 +195,7 @@ export function step(g, dt, inputs) {
 
 // ---------- cars ----------
 const _f = V(), _u = V(), _r = V(), _t = V(), _t2 = V(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
+const _wp = V(), _wn = V(), _wn2 = V();
 function axes(c) { _f.copy(FWD).applyQuaternion(c.q); _u.copy(UP).applyQuaternion(c.q); _r.crossVectors(_f, _u); }
 function updateCar(g, c, inp, dt) {
   if (c.demoT > 0) {
@@ -264,11 +289,22 @@ function updateCar(g, c, inp, dt) {
   const d = arenaSD(c.pos, _n);
   axes(c);
   const wheelsDown = _u.dot(_n) > 0.55;
-  if (wheelsDown && _n.y > -0.3 && c.noGroundT <= 0 && d < c.hb.rest + (c.onGround ? 0.35 : 0.08) && (c.onGround || c.vel.dot(_n) < 3)) {
+  // wheels: each one looks for the surface straight below it; like RL, the car is on the ground when 3 or more touch
+  const reach = c.hb.rest + (c.onGround ? 0.35 : 0.08); let touching = 0; _wn.set(0, 0, 0);
+  c.wheelOn = c.wheelOn || [false, false, false, false];
+  c.hb.wheels.forEach((w, i) => {
+    _wp.set(w.x, 0, w.z).applyQuaternion(c.q).add(c.pos);
+    const sd = arenaSD(_wp, _wn2), down = Math.max(0.3, _u.dot(_wn2));
+    const on = wheelsDown && sd / down < reach && _u.dot(_wn2) > 0.55;
+    c.wheelOn[i] = on; if (on) { touching++; _wn.add(_wn2); }
+  });
+  c.wheelsTouching = touching;
+  if (touching) _wn.normalize(); else _wn.copy(_n);
+  if (wheelsDown && _n.y > -0.3 && c.noGroundT <= 0 && touching >= 3 && d < reach && (c.onGround || c.vel.dot(_n) < 3)) {
     if (!c.onGround) { c.jumped = c.dodged = false; c.flipT = 0; c.canFlip = false; c.spinYaw = Math.max(-4, Math.min(4, c.ang.dot(_n))); c.ang.set(0, 0, 0); c.landT = 0.45; g.events.push({ type: 'land', car: c }); }
     c.onGround = true; c.normal.copy(_n);
     c.pos.addScaledVector(_n, c.hb.rest - d);
-    _q2.setFromUnitVectors(_u, _n); _q.identity().slerp(_q2, 1 - Math.exp(-(c.landT > 0.2 ? 12 : 28) * dt)); c.q.premultiply(_q).normalize();
+    _q2.setFromUnitVectors(_u, _wn); _q.identity().slerp(_q2, 1 - Math.exp(-(c.landT > 0.2 ? 12 : 28) * dt)); c.q.premultiply(_q).normalize(); // settle onto what the wheels are on
     const vn = c.vel.dot(_n); if (vn < 0) c.vel.addScaledVector(_n, -vn);
     // the ceiling only holds you while you drive
     if (_n.y < -0.7 && Math.abs(inp.throttle) < 0.1 && !boosting) { c.onGround = false; c.noGroundT = 0.2; }
@@ -298,22 +334,42 @@ function updateCar(g, c, inp, dt) {
   }
 }
 
+// a car's hitbox as a centre, three axes and half sizes
+const _boxA = { c: V(), ax: [V(), V(), V()], h: [0, 0, 0] }, _boxB = { c: V(), ax: [V(), V(), V()], h: [0, 0, 0] }, _sat = V(), _d = V();
+function carBox(c, o) {
+  o.ax[0].set(1, 0, 0).applyQuaternion(c.q); o.ax[1].set(0, 1, 0).applyQuaternion(c.q); o.ax[2].set(0, 0, 1).applyQuaternion(c.q);
+  o.c.copy(c.pos).addScaledVector(o.ax[2], c.hb.oz); o.h[0] = c.hb.hx; o.h[1] = c.hb.hy; o.h[2] = c.hb.hz; return o;
+}
+// separating axis test between two boxes: returns how deep they overlap (out = push direction from A to B), or -1
+function boxOverlap(A, B, out) {
+  _d.subVectors(B.c, A.c); let best = Infinity;
+  const tryAxis = (L) => {
+    const l2 = L.lengthSq(); if (l2 < 1e-8) return true; L.divideScalar(Math.sqrt(l2));
+    let ra = 0, rb = 0; for (let i = 0; i < 3; i++) { ra += A.h[i] * Math.abs(A.ax[i].dot(L)); rb += B.h[i] * Math.abs(B.ax[i].dot(L)); }
+    const dist = _d.dot(L), o = ra + rb - Math.abs(dist); if (o <= 0) return false;
+    if (o < best) { best = o; out.copy(L).multiplyScalar(dist < 0 ? -1 : 1); } return true;
+  };
+  for (let i = 0; i < 3; i++) { if (!tryAxis(_sat.copy(A.ax[i]))) return -1; if (!tryAxis(_sat.copy(B.ax[i]))) return -1; }
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (!tryAxis(_sat.crossVectors(A.ax[i], B.ax[j]))) return -1;
+  return best;
+}
 function carVsCar(g, a, b) {
   if (a.demoT > 0 || b.demoT > 0) return;
-  _t.subVectors(b.pos, a.pos); const d = _t.length();
-  if (d > 1.92 || d < 1e-4) return;
-  _t.divideScalar(d);
+  if (a.pos.distanceToSquared(b.pos) > 9) return; // nowhere near
+  const pen = boxOverlap(carBox(a, _boxA), carBox(b, _boxB), _t);
+  if (pen < 0) return;
   const va = a.vel.dot(_t), vb = b.vel.dot(_t);
   if (a.team !== b.team) {
     if (a.supersonic && va > 0.6 * a.vel.length()) { demolish(g, b, a); return; }
     if (b.supersonic && -vb > 0.6 * b.vel.length()) { demolish(g, a, b); return; }
   }
   const approach = va - vb;
-  a.pos.addScaledVector(_t, -(1.92 - d) / 2); b.pos.addScaledVector(_t, (1.92 - d) / 2);
+  a.pos.addScaledVector(_t, -pen / 2); b.pos.addScaledVector(_t, pen / 2);
   if (approach > 0) {
     a.vel.addScaledVector(_t, -approach * 0.65); b.vel.addScaledVector(_t, approach * 0.65);
     const hitter = va > -vb ? b : a; if (approach > 6) { hitter.vel.y += approach * 0.18; hitter.onGround = false; hitter.noGroundT = 0.1; }
-    g.events.push({ type: 'bump', pos: a.pos.clone().lerp(b.pos, 0.5), power: Math.min(1, approach / 20) });
+    // only real impacts make a bump (not two cars pushing against each other)
+    if (approach > 1.2 && g.time - Math.max(a.bumpT || -9, b.bumpT || -9) > 0.3) { a.bumpT = b.bumpT = g.time; g.events.push({ type: 'bump', pos: a.pos.clone().lerp(b.pos, 0.5), power: Math.min(1, approach / 20) }); }
   }
 }
 function demolish(g, victim, by) {
@@ -365,14 +421,15 @@ const _loc = V(), _cl = V(), _cp = V(), _rel = V(), _dir = V(), _qi = new THREE.
 function ballVsCar(g, c) {
   const b = g.ball;
   _qi.copy(c.q).invert();
-  _loc.subVectors(b.pos, c.pos).applyQuaternion(_qi);
-  const hb = c.hb; _cl.set(Math.max(-hb.hx, Math.min(hb.hx, _loc.x)), Math.max(-hb.hy, Math.min(hb.hy, _loc.y)), Math.max(-hb.hz, Math.min(hb.hz, _loc.z)));
+  const hb = c.hb; _cp.set(0, 0, hb.oz).applyQuaternion(c.q).add(c.pos); // the box's centre
+  _loc.subVectors(b.pos, _cp).applyQuaternion(_qi);
+  _cl.set(Math.max(-hb.hx, Math.min(hb.hx, _loc.x)), Math.max(-hb.hy, Math.min(hb.hy, _loc.y)), Math.max(-hb.hz, Math.min(hb.hz, _loc.z)));
   _t.subVectors(_loc, _cl); let dist = _t.length();
   if (dist >= F.R) return;
   if (dist < 1e-5) { _t.set(0, 1, 0); dist = 0; } else _t.divideScalar(dist);
   _bn.copy(_t).applyQuaternion(c.q);
   b.pos.addScaledVector(_bn, F.R - dist);
-  _cp.copy(_cl).applyQuaternion(c.q).add(c.pos);
+  _cp.add(_t2.copy(_cl).applyQuaternion(c.q)); // the contact point on the box
   _rel.copy(c.ang).cross(_t2.subVectors(_cp, c.pos)).add(c.vel); // car surface velocity at the contact point
   _rel.subVectors(b.vel, _rel);
   const vn = _rel.dot(_bn);
