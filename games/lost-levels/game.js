@@ -1889,6 +1889,7 @@ function updateGiant(dt) {
 function sfxMoan(dist) {
   if (!AC) return;
   const v = clamp(1 - dist / 120, 0.08, 1);
+  if (rec('moan', { vol: 1.3 * v, rate: 0.9, pan: Math.random() * 1.2 - 0.6, freq: 1800 * v + 300, vary: 0.08 })) { tone(38, 4.5, 'sine', 0.12 * v, 26); return; }
   tone(38, 4.5, 'sawtooth', 0.25 * v, 26); tone(76, 4, 'sine', 0.12 * v, 52);
   setTimeout(() => tone(140, 3, 'triangle', 0.04 * v, 95), 900);
   burstNoise(4, 160, 0.3 * v, 'lowpass', 1);
@@ -2825,6 +2826,36 @@ function makeSamples() {
   SAMPLES.metal = buf(0.5, (d, sr) => { for (let i = 0; i < d.length; i++) { const t = i / sr; d[i] = (Math.sin(2 * Math.PI * 2380 * t) * 0.5 + Math.sin(2 * Math.PI * 3710 * t) * 0.3 + Math.sin(2 * Math.PI * 5230 * t) * 0.2) * Math.exp(-t * 18) + (Math.random() * 2 - 1) * Math.exp(-t * 300) * 0.6; } });
   SAMPLES.hiss = buf(2, (d) => { for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (Math.random() < 0.0004 ? 3 : 1); });
 }
+// ---------- real recordings: CC0 sound effects from Freesound (credits in sfx/CREDITS.txt) ----------
+// Each sound below tries its recordings first and falls back to the old synthesized version until they have loaded.
+const REC_GROUPS = { carpet: 6, concrete: 5, stone: 4, metal: 5, water: 4, grass: 3, giant: 4, heart: 1, moan: 1, sting: 2, jumpscare: 1, scream: 2, giggle: 5, powerdown: 1, click: 1, paper: 1, bottle: 2, canopen: 1, drink: 1, swallow: 1, boom: 1, whisper: 2, groan: 1, drip: 1, hum: 1, buzz: 1, ambience: 1, whispers: 1 };
+const REC = {}, recLast = {};
+function loadRec() {
+  for (const [g, n] of Object.entries(REC_GROUPS)) for (let i = 0; i < n; i++) {
+    fetch('sfx/' + g + (n > 1 ? i : '') + '.mp3').then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+      .then((b) => AC.decodeAudioData(b)).then((buf) => { (REC[g] = REC[g] || [])[i] = buf; if (g === 'hum' || g === 'buzz' || g === 'ambience') startRecLoops(); })
+      .catch((e) => { console.warn('sfx', g, i, e && e.message || e); /* keep the synthesized version */ });
+  }
+}
+function rec(g, { vol = 0.5, rate = 1, pan = 0, at = 0, wet = true, freq = 0, type = 'lowpass', q = 0.7, vary = 0.05 } = {}) {
+  const list = REC[g] && REC[g].filter(Boolean); if (!AC || !list || !list.length || vol <= 0.002) return false;
+  let k = Math.floor(Math.random() * list.length); if (list.length > 2 && k === recLast[g]) k = (k + 1) % list.length; recLast[g] = k; // never the same step twice in a row
+  const s = AC.createBufferSource(); s.buffer = list[k]; s.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * vary);
+  const gn = AC.createGain(); gn.gain.value = vol; const p = AC.createStereoPanner(); p.pan.value = clamp(pan, -1, 1);
+  let n = s; if (freq) { const f = AC.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; n.connect(f); n = f; }
+  n.connect(gn).connect(p).connect(master); if (wet) p.connect(acoustics.send); s.start(AC.currentTime + Math.max(0, at));
+  return true;
+}
+const recLoops = {};
+window.__sfxDebug = { REC, recLoops, state: () => ({ ac: AC && AC.state, amb: !!(humNodes && humNodes.amb) }), fire: () => { for (const s of ['carpet', 'concrete', 'metal', 'water', 'grass', 'tile']) sfxStep(s, false, false); sfxStep('carpet', true, false); sfxStep('carpet', false, true); sfxCreatureStep(10, 0.5); sfxGiantStep(30, 1); sfxMoan(20); sfxChase(); sfxJumpscare(); sfxSmilerRush(0.3); sfxWhisper(); sfxPickup('battery'); sfxPickup('water'); sfxCan(); sfxBlackout(); sfxPaper(); sfxClick(); sfxDrink(); for (let i = 0; i < 6; i++) sfxDistant(); } };
+function startRecLoops() { // the real fluorescent hum and ballast buzz replace most of the synthesized hum; a recorded room tone sits under it
+  if (!AC || !humNodes) return;
+  const loopInto = (g, dest, vol) => { if (recLoops[g] || !REC[g] || !REC[g][0]) return; const s = AC.createBufferSource(); s.buffer = REC[g][0]; s.loop = true; const gn = AC.createGain(); gn.gain.value = vol; s.connect(gn).connect(dest); s.start(AC.currentTime, Math.random() * s.buffer.duration * 0.9); recLoops[g] = gn; };
+  loopInto('hum', humNodes.hg, 2.2); loopInto('buzz', humNodes.hg, 0.9);
+  if (recLoops.hum) humNodes.hsyn.gain.setTargetAtTime(0.25, AC.currentTime, 0.5);
+  if (!humNodes.amb) { humNodes.amb = AC.createGain(); humNodes.amb.gain.value = 0; humNodes.amb.connect(master); }
+  loopInto('ambience', humNodes.amb, 1);
+}
 function play(name, { vol = 0.3, rate = 1, pan = 0, at = 0, freq = 0, type = 'lowpass', q = 0.7, wet = true } = {}) {
   if (!AC || !SAMPLES[name]) return;
   const s = AC.createBufferSource(); s.buffer = SAMPLES[name]; s.playbackRate.value = rate;
@@ -2854,17 +2885,17 @@ function ensureAudio() {
     const sw = AC.createOscillator(); sw.frequency.value = 0.42; const swg = AC.createGain(); swg.gain.value = 170; sw.connect(swg); sw.start();
     for (const [f0, ty] of [[760, 'square'], [771, 'sawtooth']]) { const o = AC.createOscillator(); o.type = ty; o.frequency.value = f0; swg.connect(o.frequency); const og = AC.createGain(); og.gain.value = 0.5; o.connect(og).connect(sg); o.start(); }
     sirenNode = sg; }
-  makeSamples();
+  makeSamples(); setTimeout(loadRec, 0);
   hissSrc.buffer=SAMPLES.hiss; hissSrc.connect(hissF).connect(hiss).connect(limiter); hissSrc.start();
   noiseBuf = AC.createBuffer(1, AC.sampleRate * 3, AC.sampleRate); const d = noiseBuf.getChannelData(0);
   let b = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b = (b + 0.02 * w) / 1.02; d[i] = w * 0.5 + b * 3; }
   // fluorescent hum: mains hum plus a buzzing ballast
-  const hg = AC.createGain(); hg.gain.value = 0; hg.connect(master);
-  const oscs = [120, 240, 360, 600].map((f, k) => { const o = AC.createOscillator(); o.type = k === 3 ? 'sawtooth' : 'sine'; o.frequency.value = f; const g = AC.createGain(); g.gain.value = [0.5, 0.25, 0.12, 0.03][k]; o.connect(g).connect(hg); o.start(); return o; });
+  const hg = AC.createGain(); hg.gain.value = 0; hg.connect(master); const hsyn = AC.createGain(); hsyn.connect(hg);
+  const oscs = [120, 240, 360, 600].map((f, k) => { const o = AC.createOscillator(); o.type = k === 3 ? 'sawtooth' : 'sine'; o.frequency.value = f; const g = AC.createGain(); g.gain.value = [0.5, 0.25, 0.12, 0.03][k]; o.connect(g).connect(hsyn); o.start(); return o; });
   const lfo = AC.createOscillator(); lfo.frequency.value = 0.13; const lg = AC.createGain(); lg.gain.value = 0.006; lfo.connect(lg).connect(hg.gain); lfo.start();
   // room tone
   const rt = AC.createBufferSource(); rt.buffer = noiseBuf; rt.loop = true; const rf = AC.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 400; const rg = AC.createGain(); rg.gain.value = 0; rt.connect(rf).connect(rg).connect(master); rt.start();
-  humNodes = { hg, rg, oscs, rf };
+  humNodes = { hg, rg, oscs, rf, hsyn };
   // creature drone
   const dg = AC.createGain(); dg.gain.value = 0; const pan = AC.createStereoPanner(); dg.connect(pan).connect(master);
   for (const f of [41, 43.5, 61]) { const o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; const flt = AC.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = 180; o.connect(flt).connect(dg); o.start(); }
@@ -2891,9 +2922,11 @@ function tone(freq, dur, type, vol, to, panV = 0) {
   o.type = type; o.frequency.setValueAtTime(freq, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); o.connect(g).connect(p).connect(master);p.connect(acoustics.send); o.start(t); o.stop(t + dur + 0.05);
 }
+const STEP_REC = { carpet: 'carpet', concrete: 'concrete', metal: 'metal', water: 'water', grass: 'grass' };
 function sfxStep(surface, run, crouch) {
   const v=(run?1:crouch ? .35:.68)*(.89+Math.random()*.22);
   const pan=(footSide*=-1)*.14,hz=95+Math.random()*17;
+  if (rec(STEP_REC[surface] || 'stone', { vol: (surface === 'carpet' ? 0.75 : 0.5) * v, rate: run ? 1.05 : crouch ? 0.93 : 1, pan, vary: 0.06, freq: crouch ? 2400 : 0 })) return;
   tone(hz,.145,'sine',.052*v,44,pan);
   const room=LV;
   setTimeout(()=>{
@@ -2914,6 +2947,11 @@ function sfxStep(surface, run, crouch) {
 function sfxCreatureStep(dist, ang) {
   const v = clamp(1 - dist / 45, 0, 1); if (v <= 0) return;
   const rel = Math.sin(ang + player.yaw + Math.PI / 2);
+  if (rec(LV === 3 ? 'water' : LV === 2 ? 'metal' : 'concrete', { vol: 1.1 * v * v, rate: 0.6, pan: -rel * 0.8, freq: 1400, vary: 0.08 })) {
+    rec('giant', { vol: 0.3 * v * v, rate: 1.6, pan: -rel * 0.8, vary: 0.1 });
+    if (LV === 2 && Math.random() < 0.4) tone(700 + Math.random() * 200, 0.4, 'triangle', 0.05 * v, 500, -rel);
+    return;
+  }
   burstNoise(0.22, 120, 0.7 * v * v, 'lowpass', 1, -rel * 0.8); tone(55, 0.25, 'sine', 0.25 * v * v, 35, -rel * 0.8);
   if (LV === 2 && Math.random() < 0.4) tone(700 + Math.random() * 200, 0.4, 'triangle', 0.05 * v, 500, -rel); // the pipes knock
 }
@@ -2928,20 +2966,23 @@ function swell(freqs, dur, vol, { from = 300, to = 2400, type = 'sawtooth', vib 
 }
 function sfxChase() { // a low brass stab, a scrape that rises, and your own pulse jumping
   if (!AC) return;
+  if (rec('sting', { vol: 0.75, wet: false, vary: 0 })) { [0.2, 0.62, 1.0, 1.36].forEach((d, i) => rec('heart', { vol: 0.9 - i * 0.12, at: d, wet: false, vary: 0.02 })); return; }
   swell([55, 55.7, 82.4, 110.6], 2.2, 0.16, { from: 160, to: 1400, vib: 3 });
   const t = AC.currentTime, s = AC.createBufferSource(); s.buffer = noiseBuf; const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6; f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(3600, t + 1.4);
   const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 1.2); g.gain.exponentialRampToValueAtTime(0.0008, t + 1.6); s.connect(f).connect(g).connect(master); s.start(t, Math.random()); s.stop(t + 1.7);
   [0, 0.42, 0.8].forEach((d) => setTimeout(() => { tone(58, 0.14, 'sine', 0.3, 40); setTimeout(() => tone(52, 0.12, 'sine', 0.2, 38), 150); }, d * 1000));
 }
 function sfxPickup(kind) {
+  if (kind === 'battery' ? rec('click', { vol: 0.5, rate: 0.8 }) && (play('metal', { vol: 0.1, rate: 1.1, at: 0.05 }), true) : rec('bottle', { vol: 0.55 })) return;
   if (kind === 'battery') { play('metal', { vol: 0.16, rate: 1 }); play('metal', { vol: 0.12, rate: 1.18, at: 0.09 }); burstNoise(0.06, 3000, 0.05, 'bandpass', 3); return; }
   play('plastic', { vol: 0.32, rate: 0.9 + Math.random() * 0.2 }); play('slosh', { vol: 0.22, at: 0.05, rate: 1.1, freq: 1400 }); burstNoise(0.03, 2200, 0.08, 'bandpass', 5);
 }
-function sfxCan() { burstNoise(0.05, 2400, 0.12, 'bandpass', 3); setTimeout(() => { burstNoise(0.45, 5200, 0.1, 'highpass', 0.7); play('slosh', { vol: 0.14, rate: 1.6, freq: 2200, type: 'highpass' }); }, 60); for (let k = 0; k < 2; k++) play('gulp', { vol: 0.24, rate: 1.05, at: 0.5 + k * 0.32, wet: false }); }
-function sfxBlackout() { if (!AC) return; burstNoise(0.12, 900, 0.25, 'lowpass', 1); tone(120, 0.5, 'sawtooth', 0.04, 40); setTimeout(() => burstNoise(0.6, 140, 0.18, 'lowpass', 1), 80); }
-function sfxPaper() { play('paper', { vol: 0.34, rate: 0.85 + Math.random() * 0.3 }); play('paper', { vol: 0.16, rate: 1.3, at: 0.22 }); }
-function sfxClick() { burstNoise(0.03, 3000, 0.15, 'bandpass', 4); }
+function sfxCan() { if (rec('canopen', { vol: 0.7 })) { rec('swallow', { vol: 0.55, at: 0.7 }); rec('swallow', { vol: 0.45, at: 1.15 }); return; } burstNoise(0.05, 2400, 0.12, 'bandpass', 3); setTimeout(() => { burstNoise(0.45, 5200, 0.1, 'highpass', 0.7); play('slosh', { vol: 0.14, rate: 1.6, freq: 2200, type: 'highpass' }); }, 60); for (let k = 0; k < 2; k++) play('gulp', { vol: 0.24, rate: 1.05, at: 0.5 + k * 0.32, wet: false }); }
+function sfxBlackout() { if (!AC) return; if (rec('powerdown', { vol: 0.9, rate: 0.85 })) { rec('click', { vol: 0.4, rate: 0.7 }); tone(120, 0.5, 'sawtooth', 0.025, 40); return; } burstNoise(0.12, 900, 0.25, 'lowpass', 1); tone(120, 0.5, 'sawtooth', 0.04, 40); setTimeout(() => burstNoise(0.6, 140, 0.18, 'lowpass', 1), 80); }
+function sfxPaper() { if (rec('paper', { vol: 0.6, rate: 0.95 })) return; play('paper', { vol: 0.34, rate: 0.85 + Math.random() * 0.3 }); play('paper', { vol: 0.16, rate: 1.3, at: 0.22 }); }
+function sfxClick() { if (rec('click', { vol: 0.5, wet: false })) return; burstNoise(0.03, 3000, 0.15, 'bandpass', 4); }
 function sfxDrink() { // the cap, the bottle, three gulps and a breath
+  if (rec('drink', { vol: 0.75, wet: false })) { rec('bottle', { vol: 0.3, rate: 1.1 }); rec('swallow', { vol: 0.5, at: 2.0, wet: false }); setTimeout(() => burstNoise(0.5, 700, 0.05, 'bandpass', 0.7), 2600); return; }
   burstNoise(0.04, 2600, 0.1, 'bandpass', 4); play('plastic', { vol: 0.2, rate: 1.2, at: 0.05 });
   for (let k = 0; k < 3; k++) { play('gulp', { vol: 0.32, rate: 0.9 + Math.random() * 0.15, at: 0.35 + k * 0.38, wet: false }); play('slosh', { vol: 0.12, rate: 1.4, at: 0.33 + k * 0.38, freq: 900 }); }
   setTimeout(() => burstNoise(0.5, 700, 0.05, 'bandpass', 0.7), 1650);
@@ -2949,6 +2990,11 @@ function sfxDrink() { // the cap, the bottle, three gulps and a breath
 function sfxDistant() {
   if (!AC) return;
   const r = Math.random(), pan = Math.random() * 2 - 1;
+  if (LV === 3 && rec('drip', { vol: 0.35, pan, rate: 0.85 + Math.random() * 0.4 })) { rec('drip', { vol: 0.15, pan: -pan, at: 0.45, rate: 0.9 }); return; }
+  if (LV !== 3 && r < 0.25 && rec('groan', { vol: 0.32, pan, rate: 0.55 + Math.random() * 0.25, freq: 1200 })) return;
+  if (LV !== 3 && r < 0.45 && rec('boom', { vol: 0.28, pan, rate: 0.7, freq: 500 })) return;
+  if (LV !== 3 && r < 0.7) { let ok = false; for (let k = 0; k < 4; k++) ok = rec(LV === 2 ? 'metal' : 'concrete', { vol: 0.12, pan, at: k * 0.48, freq: 700, rate: 0.85 }) || ok; if (ok) return; }
+  if (r < 0.82 && rec('whispers', { vol: 0.07, pan, freq: 2600, type: 'bandpass', q: 0.8 })) return;
   if (LV===3) {
     // Short, pitched drops followed by softer returns from the far tiled wall.
     for(let i=0;i<4;i++)setTimeout(()=>{if(state==='play' && LV===3)tone(730,.15,'sine',.038*Math.pow(.54,i),1180,pan*(i%2?-1:1));},i*155);
@@ -2963,6 +3009,7 @@ function sfxDistant() {
 }
 function sfxJumpscare() { // an impact, a screech with a voice-like formant, a dissonant string cluster and a burst of tape static
   if (!AC) return;
+  if (rec('jumpscare', { vol: 0.95, wet: false, vary: 0 })) { rec('scream', { vol: 0.8, rate: 0.92, vary: 0.06 }); tone(46, 1.4, 'sine', 0.45, 24); play('hiss', { vol: 0.2, wet: false, freq: 2000, type: 'highpass' }); return; }
   tone(46, 1.4, 'sine', 0.55, 24); burstNoise(0.9, 140, 0.7, 'lowpass', 1);
   const t = AC.currentTime, o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(980, t + 0.25); o.frequency.exponentialRampToValueAtTime(380, t + 1.3);
   const v = AC.createOscillator(); v.frequency.value = 23; const vg = AC.createGain(); vg.gain.value = 40; v.connect(vg).connect(o.frequency);
@@ -2976,6 +3023,7 @@ function sfxGiantStep(dist, ang) { // Level 94's giant: each footfall is a deep 
   if (!AC) return;
   const v = clamp(1 - dist / 140, 0, 1); if (v <= 0) return;
   const rel = Math.sin(ang + player.yaw + Math.PI / 2) * 0.7;
+  if (rec('giant', { vol: 1.4 * v * v, rate: 0.8, pan: -rel, vary: 0.06 })) { tone(36, 1.1, 'sine', 0.4 * v * v, 22, -rel); camShake = Math.max(camShake, v * v * 0.9); return; }
   tone(36, 1.1, 'sine', 0.7 * v * v, 22, -rel); burstNoise(0.9, 90, 0.9 * v * v, 'lowpass', 1.2, -rel);
   burstNoise(0.35, 1400, 0.06 * v, 'bandpass', 1, -rel); // the grass and dirt it kicks up
   if (Math.random() < 0.35) setTimeout(() => burstNoise(0.18, 2600, 0.05 * v, 'bandpass', 3, -rel), 120); // something rattles
@@ -3025,6 +3073,7 @@ function toggleNightshot() {
   toast(nightshot ? 'NightShot on (N)' : 'NightShot off', 1.4);
 }
 function sfxSmilerRush(pan) { // a wet click, a rising giggle-screech and a low drop under it
+  if (rec('giggle', { vol: 0.85, rate: 0.82, pan, vary: 0.1 })) { rec('scream', { vol: 0.35, rate: 1.25, pan, at: 0.35 }); tone(120, 1.1, 'sine', 0.18, 45); return; }
   burstNoise(0.06, 2600, 0.25, 'bandpass', 6, pan); tone(700, 0.9, 'sawtooth', 0.09, 2400, pan); setTimeout(() => tone(1150, 0.7, 'square', 0.05, 2900, pan), 120);
   tone(120, 1.1, 'sine', 0.22, 45); burstNoise(1.0, 3400, 0.16, 'bandpass', 3, pan);
 }
@@ -3071,7 +3120,7 @@ function updateSmilers(dt, t) {
   SMILE.list = SMILE.list.filter((sm) => sm.state !== 'gone');
   SMILE.hit = Math.max(0, (SMILE.hit || 0) - dt);
 }
-function sfxWhisper() { burstNoise(0.9, 2400 + Math.random() * 1500, 0.04, 'bandpass', 8, Math.random() * 2 - 1); }
+function sfxWhisper() { if (rec('whisper', { vol: 0.28, pan: Math.random() * 2 - 1, rate: 0.9, vary: 0.12 })) return; burstNoise(0.9, 2400 + Math.random() * 1500, 0.04, 'bandpass', 8, Math.random() * 2 - 1); }
 let heartT = 0, distantT = 8, whisperT = 5;
 function updateAudio(dt) {
   if (!AC) return;
@@ -3080,6 +3129,7 @@ function updateAudio(dt) {
   humNodes.hg.gain.setTargetAtTime(state === 'play' || state === 'menu' ? L.hum * (0.03 + near * 0.05) : 0, t, 0.2);
   humNodes.rg.gain.setTargetAtTime(state === 'play' ? (LV === 3 ? 0.06 : LV === 2 ? 0.08 : 0.04) : 0.02, t, 0.3);
   humNodes.rf.frequency.setTargetAtTime(LV === 3 ? 900 : LV === 2 ? 180 : 380, t, 0.5);
+  if (humNodes.amb) humNodes.amb.gain.setTargetAtTime(state === 'play' ? L.hum * 0.22 : 0, t, 0.4);
   const c = creature, cd = c.active ? Math.hypot(c.x - player.x, c.z - player.z) : 99;
   droneNodes.dg.gain.setTargetAtTime(state === 'play' ? clamp(1 - cd / 30, 0, 1) * 0.12 + (c.state === 'chase' ? 0.05 : 0) : 0, t, 0.3);
   droneNodes.pan.pan.setTargetAtTime(c.active ? clamp(-Math.sin(Math.atan2(c.z - player.z, c.x - player.x) + player.yaw + Math.PI / 2), -1, 1) * 0.8 : 0, t, 0.2);

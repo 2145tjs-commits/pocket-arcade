@@ -1,0 +1,40 @@
+Backrooms sound effects
+
+All recordings are from Freesound (freesound.org) and released under Creative Commons 0 (public domain).
+No attribution is required; each original is linked here as thanks to its author. They were trimmed, cut into single sounds and normalized.
+
+carpet1     https://freesound.org/s/509534/
+carpet2     https://freesound.org/s/148466/
+concrete1   https://freesound.org/s/368834/
+concrete2   https://freesound.org/s/521590/
+metal1      https://freesound.org/s/698697/
+metal2      https://freesound.org/s/834029/
+water1      https://freesound.org/s/531566/
+water2      https://freesound.org/s/369580/
+grass1      https://freesound.org/s/206030/
+giantsteps  https://freesound.org/s/487076/
+moan        https://freesound.org/s/670063/
+sting1      https://freesound.org/s/725225/
+sting2      https://freesound.org/s/814048/
+jumpscare   https://freesound.org/s/753746/
+scream1     https://freesound.org/s/333832/
+scream2     https://freesound.org/s/435651/
+laugh       https://freesound.org/s/652992/
+giggle      https://freesound.org/s/203230/
+powerdown2  https://freesound.org/s/395378/
+click       https://freesound.org/s/187335/
+heart1      https://freesound.org/s/22440/
+heart2      https://freesound.org/s/273150/
+paper       https://freesound.org/s/181774/
+bottle      https://freesound.org/s/350700/
+canopen     https://freesound.org/s/512682/
+drink       https://freesound.org/s/320139/
+swallow     https://freesound.org/s/368711/
+boom        https://freesound.org/s/149966/
+whisper     https://freesound.org/s/234044/
+whispers    https://freesound.org/s/316797/
+groan       https://freesound.org/s/481787/
+drip        https://freesound.org/s/612133/
+hum         https://freesound.org/s/119910/
+buzz        https://freesound.org/s/553075/
+bgamb       https://freesound.org/s/626096/
