@@ -564,6 +564,14 @@ function emit(x, y, z, vx, vy, vz, color, size, life, grav = 0, drag = 1.5) {
 function burst(p, color, n, speed, size, life, grav = 4) {
   for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, s = Math.sqrt(1 - u * u), v = speed * (0.4 + Math.random() * 0.6); emit(p.x, p.y, p.z, Math.cos(a) * s * v, u * v, Math.sin(a) * s * v, color, size * (0.6 + Math.random() * 0.8), life * (0.6 + Math.random() * 0.6), grav); }
 }
+function updateShockwaves(dt) {
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const s = shockwaves[i]; s.t += dt;
+    if (!s.mesh) { s.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.MeshBasicMaterial({ color: s.col, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })); s.mesh.position.copy(s.p); scene.add(s.mesh); }
+    s.mesh.scale.setScalar(1 + s.t * 28); s.mesh.material.opacity = Math.max(0, 0.5 - s.t * 0.6);
+    if (s.t > 0.9) { scene.remove(s.mesh); shockwaves.splice(i, 1); }
+  }
+}
 function updateParticles(dt) {
   let n = 0;
   for (let i = parts.length - 1; i >= 0; i--) {
@@ -577,6 +585,70 @@ function updateParticles(dt) {
   for (const k of ['position', 'color', 'size', 'alpha']) pGeo.attributes[k].needsUpdate = true;
 }
 const shockwaves = [];
+/* ---------- goal explosions (Nitro Pitch's own; the scorer's garage pick plays when they score) ---------- */
+const fxTimers = [];
+const later = (sec, fn) => fxTimers.push({ t: sec, fn });
+function tickFx(dt) { for (let i = fxTimers.length - 1; i >= 0; i--) { const f = fxTimers[i]; f.t -= dt; if (f.t <= 0) { fxTimers.splice(i, 1); f.fn(); } } }
+const _ex = new THREE.Vector3();
+function bolt(from, to, color) { // a jagged line of sparks between two points
+  const n = Math.max(6, Math.round(from.distanceTo(to) / 0.35));
+  for (let i = 0; i <= n; i++) { const f = i / n, j = Math.sin(f * Math.PI) * 1.6; emit(from.x + (to.x - from.x) * f + (Math.random() - 0.5) * j, from.y + (to.y - from.y) * f + (Math.random() - 0.5) * j * 0.4, from.z + (to.z - from.z) * f + (Math.random() - 0.5) * j, 0, 0, 0, color, 0.55, 0.32 + Math.random() * 0.15, 0, 0); }
+}
+function goalExplosion(id, pos, team) {
+  const col = TEAM[team], p = pos.clone();
+  if (id === 'confetti') {
+    const cs = [0xff4fa3, 0xffd34d, 0x36b3ff, 0x5bd12a, 0xffffff, 0xff7a00, col];
+    for (let i = 0; i < 420; i++) { const a = Math.random() * Math.PI * 2, v = 6 + Math.random() * 16; emit(p.x, p.y, p.z, Math.cos(a) * v, 8 + Math.random() * 14, Math.sin(a) * v, cs[i % cs.length], 0.55, 2.6 + Math.random(), 9, 1.4); }
+    burst(p, 0xffffff, 60, 14, 0.6, 0.6, 0);
+  } else if (id === 'supernova') {
+    burst(p, 0xffffff, 140, 6, 1.6, 0.5, 0); shockwaves.push({ p: p.clone(), t: 0, col: 0xffffff });
+    later(0.18, () => { burst(p, col, 320, 34, 1.0, 1.6, 0); shockwaves.push({ p: p.clone(), t: 0, col }); });
+    later(0.4, () => burst(p, 0xffd34d, 160, 22, 0.7, 2.2, 1));
+  } else if (id === 'firework') {
+    burst(p, col, 80, 10, 0.8, 0.8, 2);
+    const cs = [0xff3b5c, 0x36b3ff, 0xffd34d, 0x5bd12a, 0xff4fa3];
+    for (let k = 0; k < 5; k++) {
+      const vx = (Math.random() - 0.5) * 14, vz = (Math.random() - 0.5) * 6 - Math.sign(p.z) * 8, vy = 20 + Math.random() * 6, T = 0.7 + k * 0.12;
+      for (let s = 0; s < 14; s++) later(s * T / 14, () => emit(p.x + vx * s * T / 14, p.y + vy * s * T / 14, p.z + vz * s * T / 14, 0, -1, 0, 0xffe7b0, 0.45, 0.5, 0, 0));
+      later(T, () => { _ex.set(p.x + vx * T, p.y + vy * T, p.z + vz * T); burst(_ex, cs[k], 150, 16, 0.75, 1.6, 3); burst(_ex, 0xffffff, 30, 8, 0.5, 0.7, 2); });
+    }
+  } else if (id === 'thunder') {
+    for (let k = 0; k < 4; k++) later(k * 0.09, () => { const top = _ex.set(p.x + (Math.random() - 0.5) * 6, F.H - 1, p.z + (Math.random() - 0.5) * 4).clone(); bolt(top, p, k % 2 ? 0xbfe6ff : 0xffffff); });
+    burst(p, 0x9fd8ff, 220, 24, 0.8, 1.0, 1); shockwaves.push({ p: p.clone(), t: 0, col: 0x9fd8ff });
+    later(0.35, () => { for (let k = 0; k < 6; k++) { const a = Math.random() * Math.PI * 2; bolt(p, _ex.set(p.x + Math.cos(a) * 7, Math.max(0.3, p.y + (Math.random() - 0.3) * 5), p.z + Math.sin(a) * 7).clone(), 0xd8f0ff); } });
+  } else if (id === 'blackhole') {
+    for (let i = 0; i < 360; i++) { const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, s = Math.sqrt(1 - u * u), r = 7 + Math.random() * 3; emit(p.x + Math.cos(a) * s * r, p.y + u * r * 0.6, p.z + Math.sin(a) * s * r, -Math.cos(a) * s * r * 1.6, -u * r, -Math.sin(a) * s * r * 1.6, i % 3 ? 0x8a3dff : 0xff4fd8, 0.6, 0.65, 0, 0.2); }
+    burst(p, 0x1a0b33, 40, 1, 2.4, 0.9, 0);
+    later(0.7, () => { burst(p, 0xb98cff, 300, 30, 0.9, 1.4, 0); burst(p, 0xffffff, 80, 18, 0.6, 0.8, 0); shockwaves.push({ p: p.clone(), t: 0, col: 0x8a3dff }); });
+  } else if (id === 'fountain') {
+    const n = 26; for (let k = 0; k < n; k++) later(k * 0.05, () => { for (let i = 0; i < 16; i++) emit(p.x + (Math.random() - 0.5) * 0.8, Math.max(0.2, p.y - 0.8), p.z + (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 6, 16 + Math.random() * 8, (Math.random() - 0.5) * 6, i % 4 ? 0x5fd2ff : 0xffffff, 0.55, 1.8, 16, 0.4); });
+    burst(p, col, 120, 16, 0.8, 1.0, 2);
+  } else if (id === 'pixel') {
+    const cs = [col, 0xffffff, 0xffd34d];
+    for (let x = -4; x <= 4; x++) for (let y = -3; y <= 3; y++) { if (Math.random() < 0.3) continue; later(Math.random() * 0.25, () => emit(p.x + x * 0.7, p.y + y * 0.7, p.z, x * 2.2, y * 2.2 + 3, (Math.random() - 0.5) * 4, cs[(x + y + 9) % 3], 0.9, 1.4, 3, 0.6)); }
+    shockwaves.push({ p: p.clone(), t: 0, col });
+  } else { // classic
+    burst(p, col, 260, 26, 0.9, 1.6, 2); burst(p, 0xffffff, 80, 18, 0.5, 1.0, 2);
+    shockwaves.push({ p: p.clone(), t: 0, col });
+  }
+}
+
+/* ---------- boost trails: each boost has its own particles behind the car ---------- */
+const _bt = new THREE.Vector3();
+function boostTrail(style, at, back, vel, teamCol, t) {
+  const r = (k) => (Math.random() - 0.5) * k;
+  switch (style) {
+    case 'sparkle': for (let i = 0; i < 2; i++) emit(at.x + r(0.5), at.y + r(0.4), at.z + r(0.5), back.x * 3 + r(2), back.y * 3 + r(2), back.z * 3 + r(2), Math.random() < 0.5 ? 0xffe27a : 0xffffff, 0.3 + Math.random() * 0.25, 0.9, -0.5, 2.5); break;
+    case 'bubbles': if (Math.random() < 0.7) emit(at.x + r(0.4), at.y, at.z + r(0.4), back.x * 2 + r(1), 1.6 + Math.random(), back.z * 2 + r(1), 0x9fe8ff, 0.5 + Math.random() * 0.4, 1.4, -1.2, 1.2); break;
+    case 'comet': for (let i = 0; i < 3; i++) emit(at.x + r(0.15), at.y + r(0.15), at.z + r(0.15), back.x * 2 + vel.x * 0.15, back.y * 2 + vel.y * 0.15, back.z * 2 + vel.z * 0.15, i ? 0x9fd8ff : 0xffffff, 0.7, 1.1, 0, 1.5); break;
+    case 'embers': for (let i = 0; i < 3; i++) emit(at.x + r(0.3), at.y + r(0.2), at.z + r(0.3), back.x * 6 + r(3), 2 + Math.random() * 3, back.z * 6 + r(3), Math.random() < 0.5 ? 0xff7a1f : 0xffc04d, 0.22 + Math.random() * 0.15, 0.8, 9, 1); break;
+    case 'lightning': if (Math.random() < 0.5) { _bt.copy(at).addScaledVector(back, 1.2 + Math.random()); _bt.x += r(1.2); _bt.y += r(0.8); _bt.z += r(1.2); bolt(at, _bt, 0xbfe6ff); } emit(at.x, at.y, at.z, back.x * 6, back.y * 6, back.z * 6, 0x6fc8ff, 0.5, 0.25, 0, 3); break;
+    case 'smoke': for (let i = 0; i < 2; i++) emit(at.x + r(0.3), at.y + r(0.3), at.z + r(0.3), back.x * 3 + r(1), 0.6 + r(0.6), back.z * 3 + r(1), 0x3c4048, 0.9 + Math.random() * 0.5, 1.2, -0.4, 1.8); break;
+    case 'prism': for (let i = 0; i < 3; i++) { _pc.setHSL((t * 0.6 + i * 0.08) % 1, 1, 0.6); emit(at.x + r(0.2), at.y + r(0.15), at.z + r(0.2), back.x * 8 + vel.x * 0.6, back.y * 8 + vel.y * 0.6, back.z * 8 + vel.z * 0.6, _pc.getHex(), 0.45, 0.4, 0, 3); } break;
+    default: for (let i = 0; i < 3; i++) emit(at.x + r(0.2), at.y + r(0.15), at.z + r(0.2), back.x * 8 + vel.x * 0.6, back.y * 8 + vel.y * 0.6, back.z * 8 + vel.z * 0.6, teamCol, 0.45, 0.35, 0, 3);
+  }
+}
+
 
 /* ---------- cars ---------- */
 await loadCars();
@@ -808,9 +880,8 @@ function handleEvents(evs) {
     }
     else if (e.type === 'save') pushFeed(`Save by ${e.car.name}!`, e.car.team);
     else if (e.type === 'goal') {
-      const col = TEAM[e.team];
-      burst(e.pos, col, 260, 26, 0.9, 1.6, 2); burst(e.pos, 0xffffff, 80, 18, 0.5, 1.0, 2);
-      shockwaves.push({ p: e.pos.clone(), t: 0, col });
+      const mineGoal = e.scorer && e.scorer.team === e.team, ex = (mineGoal && e.scorer.look && e.scorer.look.explosion) || 'classic';
+      goalExplosion(ex, e.pos, e.team);
       if (audio) { window.SFXEngine.fx(audio, master, 'explosion', { v: 1.7 }); window.SFXEngine.fx(audio, master, 'chime', { notes: [523, 659, 784, 1047, 1319], gap: 0.09, v: 1.5, at: 0.3 }); for (const f of [131, 196, 262]) tone(f, 1.2, 'sawtooth', 0.05); goalHorn(); }
       cheer(0.45, 3.5);
       const kmh = Math.round(e.speed * 3.6);
@@ -833,7 +904,7 @@ function showEnd() {
   const rows = [0, 1].map((t) => g.cars.filter((c) => c.team === t).sort((a, b) => b.stats.score - a.stats.score).map((c) => `<tr class="t${t}"><td>${c === g.mvp ? '★ ' : ''}${c.name}</td><td>${c.stats.score}</td><td>${c.stats.goals}</td><td>${c.stats.assists}</td><td>${c.stats.saves}</td><td>${c.stats.shots}</td><td>${c.stats.demos}</td></tr>`).join('')).join('');
   $('endTable').innerHTML = `<tr><th>Player</th><th>Score</th><th>Goals</th><th>Assists</th><th>Saves</th><th>Shots</th><th>Demos</th></tr>${rows}`;
   const qr = lastQuestResults; lastQuestResults = [];
-  $('endQuests').innerHTML = qr.length ? `<b>Quests complete</b>${qr.map((q) => `<div>✔ ${esc(q.name)} <span>+${q.xp} XP${q.unlock ? ' · new garage item unlocked' : ''}</span></div>`).join('')}` : '';
+  $('endQuests').innerHTML = qr.length ? `<b>Quests complete</b>${qr.map((q) => `<div>${q.kind === 'level' ? '⬆' : '✔'} ${esc(q.name)} <span>${q.xp ? `+${q.xp} XP` : ''}${q.unlock ? `${q.xp ? ' · ' : ''}🎁 ${rewardName(q.unlock)} unlocked` : ''}</span></div>`).join('')}` : '';
   $('end').hidden = false;
 }
 
@@ -951,7 +1022,8 @@ function syncScene(dt) {
     if (c.boosting) {
       _m.set(0, 0, -0.9).applyQuaternion(c.q).add(c.pos);
       const back = new THREE.Vector3(0, 0, -1).applyQuaternion(c.q);
-      for (let i = 0; i < 3; i++) emit(_m.x + (Math.random() - 0.5) * 0.2, _m.y + (Math.random() - 0.5) * 0.15, _m.z + (Math.random() - 0.5) * 0.2, back.x * 8 + c.vel.x * 0.6, back.y * 8 + c.vel.y * 0.6, back.z * 8 + c.vel.z * 0.6, c.team ? 0xffa64d : 0x7fd0ff, 0.45, 0.35, 0, 3);
+      const bs = BOOSTS.find((b) => b.id === (c.look && c.look.boost));
+      boostTrail(bs && bs.trail, _m, back, c.vel, bs && bs.color != null ? bs.color : c.team ? 0xffa64d : 0x7fd0ff, t);
     }
     if (c.supersonic) for (const side of [-0.38, 0.38]) { _m.set(side, -0.18, -0.72).applyQuaternion(c.q).add(c.pos); emit(_m.x, _m.y, _m.z, 0, 0, 0, 0xffffff, 0.22, 0.25, 0, 0); }
   }
@@ -960,12 +1032,7 @@ function syncScene(dt) {
     pv.orb.visible = on; pv.baseMat.emissiveIntensity = on ? 0.9 + Math.sin(t * 4 + pv.p.x) * 0.25 : 0.08;
     if (on) { pv.orb.position.y = (pv.p.big ? 1.3 : 0.5) + Math.sin(t * 2 + pv.p.z) * 0.12; pv.orb.rotation.y += dt * 1.5; }
   }
-  for (let i = shockwaves.length - 1; i >= 0; i--) {
-    const s = shockwaves[i]; s.t += dt;
-    if (!s.mesh) { s.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.MeshBasicMaterial({ color: s.col, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })); s.mesh.position.copy(s.p); scene.add(s.mesh); }
-    s.mesh.scale.setScalar(1 + s.t * 28); s.mesh.material.opacity = Math.max(0, 0.5 - s.t * 0.6);
-    if (s.t > 0.9) { scene.remove(s.mesh); shockwaves.splice(i, 1); }
-  }
+  updateShockwaves(dt);
 }
 function resize() {
   const w = innerWidth, h = innerHeight, dpr = renderer.getPixelRatio();
@@ -989,13 +1056,16 @@ function frame(now) {
       if (NET.role === 'host') hostTick(dt, evs);
     }
   }
-  updateParticles(dt);
+  tickFx(dt); updateParticles(dt);
   updateEngines();
   if (!game) { // menu backdrop: slow orbit of the arena, or the garage car on a turntable
     const a = now / 9000; const cam = views[0].cam;
     if (previewCar && menuTab === 'garage' && !$('menu').hidden) {
       previewCar.rotation.y = now / 2600;
       const pm = previewCar.userData.model; if (pm.userData.flame) { pm.userData.flame.scale.setScalar(0.85 + Math.random() * 0.3); if (pm.userData.prism) pm.userData.flame.material.color.setHSL((now / 1600) % 1, 1, 0.6); }
+      // the chosen boost trail streams out behind the spinning car, and explosion previews play out
+      if (pm.userData.flame) { pm.userData.flame.getWorldPosition(_m); const back = _gb.set(0, 0, -1).applyQuaternion(previewCar.quaternion); const bs = BOOSTS.find((b) => b.id === (settings.garage[garageSlot] || {}).boost); boostTrail(bs && bs.trail, _m, back, _gz.set(0, 0, 0), bs && bs.color != null ? bs.color : garageSlot ? 0xffa64d : 0x7fd0ff, now / 1000); }
+      tickFx(dt); updateParticles(dt); updateShockwaves(dt);
       const wide = w > 900, lx = wide ? -1.25 : 0; // the garage panel sits on the left on wide screens
       cam.position.set(lx, 1.7, -26 + 6.4); cam.lookAt(lx, 0.5, -26); cam.aspect = w / h; cam.fov = 40; cam.updateProjectionMatrix();
     } else { cam.position.set(Math.sin(a) * 60, 26, Math.cos(a) * 70); cam.lookAt(0, 2, 0); cam.aspect = w / h; cam.fov = 55; cam.updateProjectionMatrix(); }
@@ -1038,11 +1108,17 @@ const WHEELS = [
 ];
 const BOOSTS = [
   { id: null, name: 'Team', color: null }, { id: 'fire', name: 'Fire', color: 0xff5a1f }, { id: 'ice', name: 'Ice', color: 0x9fe8ff }, { id: 'toxic', name: 'Toxic', color: 0x7dff3a },
-  { id: 'gold', name: 'Gold', color: 0xffd34d }, { id: 'ghost', name: 'Ghost', color: 0xffffff }, { id: 'plasma', name: 'Plasma', color: 0xb44dff }, { id: 'prism', name: 'Prism', color: 0xff4fa3 },
+  { id: 'gold', name: 'Gold', color: 0xffd34d }, { id: 'ghost', name: 'Ghost', color: 0xffffff }, { id: 'plasma', name: 'Plasma', color: 0xb44dff }, { id: 'prism', name: 'Prism', color: 0xff4fa3, trail: 'prism' },
+  { id: 'sparkle', name: 'Stardust', color: 0xffe27a, trail: 'sparkle' }, { id: 'bubbles', name: 'Bubbles', color: 0x9fe8ff, trail: 'bubbles' }, { id: 'comet', name: 'Comet', color: 0xcfeaff, trail: 'comet' },
+  { id: 'embers', name: 'Embers', color: 0xff8a2a, trail: 'embers' }, { id: 'lightning', name: 'Storm', color: 0x8fd4ff, trail: 'lightning' }, { id: 'smoke', name: 'Smokescreen', color: 0x9aa3ad, trail: 'smoke' },
+];
+const EXPLOSIONS = [
+  { id: 'classic', name: 'Classic', sw: '#ffb04a' }, { id: 'confetti', name: 'Confetti', sw: '#ff4fa3' }, { id: 'fountain', name: 'Geyser', sw: '#5fd2ff' }, { id: 'firework', name: 'Fireworks', sw: '#ff3b5c' },
+  { id: 'supernova', name: 'Supernova', sw: '#fff3c4' }, { id: 'pixel', name: 'Pixel Pop', sw: '#5bd12a' }, { id: 'thunder', name: 'Thunderclap', sw: '#9fd8ff' }, { id: 'blackhole', name: 'Event Horizon', sw: '#8a3dff' },
 ];
 const TOPPERS = [{ id: 'none', name: 'None' }, { id: 'party', name: 'Party Hat' }, { id: 'cap', name: 'Cap' }, { id: 'crown', name: 'Crown' }, { id: 'antenna', name: 'Antenna Flag' }, { id: 'halo', name: 'Halo' }, { id: 'fin', name: 'Shark Fin' }];
-const SLOT_LIST = { finish: FINISHES, wheels: WHEELS, boost: BOOSTS, topper: TOPPERS };
-const locked = (slot, id) => !!Quests.unlockFor(slot, id) && !Quests.isUnlocked(slot, id);
+const SLOT_LIST = { finish: FINISHES, wheels: WHEELS, boost: BOOSTS, topper: TOPPERS, explosion: EXPLOSIONS };
+const locked = (slot, id) => Quests.rewardSources(slot, id).length > 0 && !Quests.isUnlocked(slot, id);
 // only known, unlocked values survive (a look can arrive from another player online)
 function cleanLook(l) {
   if (!l || typeof l !== 'object') return null;
@@ -1084,6 +1160,7 @@ function finishQuestMatch() {
 
 /* ---------- garage preview: the car on a turntable in the middle of the pitch ---------- */
 let garageSlot = 0, previewCar = null, previewKey = '';
+const _gb = new THREE.Vector3(), _gz = new THREE.Vector3();
 function previewLook() { return { style: settings.styles[garageSlot], look: cleanLook(settings.garage[garageSlot]) || {} }; }
 function refreshPreview() {
   const { style, look } = previewLook(), key = JSON.stringify([style, look, garageSlot]);
@@ -1098,6 +1175,8 @@ function refreshPreview() {
   applyEnv(model); shadeTree(model); model.traverse((o) => { if (o.isMesh && o !== model.userData.flame && !o.material.transparent) o.castShadow = true; });
   scene.add(previewCar);
 }
+// play the chosen goal explosion just behind the garage car
+function previewGoal() { const L = settings.garage[garageSlot] || {}; goalExplosion(L.explosion || 'classic', new THREE.Vector3(0, 2.2, -31), garageSlot); }
 function hidePreview() { if (previewCar) { scene.remove(previewCar); previewCar = null; previewKey = ''; } }
 
 /* ---------- menu tabs: Play, Garage, Quests ---------- */
@@ -1113,9 +1192,9 @@ function setTab(t) {
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function renderGarage() {
   const L = settings.garage[garageSlot] || (settings.garage[garageSlot] = {});
-  const lockNote = (slot, id) => { const q = Quests.unlockFor(slot, id); return q ? `Locked: complete the season quest “${q.name}”` : ''; };
+  const lockNote = (slot, id) => { const src = Quests.rewardSources(slot, id); return src.length ? `Locked. Earn it by ${src.join(' or ')}` : ''; };
   const chips = (slot, list, swatch) => list.map((x) => {
-    const lk = x.id != null && x.id !== 'none' && locked(slot, x.id), on = (L[slot] ?? null) === x.id || (slot === 'topper' && !L.topper && x.id === 'none') || (slot === 'finish' && !L.finish && x.id === 'gloss');
+    const lk = x.id != null && x.id !== 'none' && locked(slot, x.id), on = (L[slot] ?? null) === x.id || (slot === 'topper' && !L.topper && x.id === 'none') || (slot === 'finish' && !L.finish && x.id === 'gloss') || (slot === 'explosion' && !L.explosion && x.id === 'classic');
     const sw = swatch ? `<i style="background:${x.sw === 'paint' ? 'linear-gradient(135deg,#888,#eee)' : x.sw || (x.color != null ? '#' + x.color.toString(16).padStart(6, '0') : x.id || TEAM_CSS[garageSlot])}"></i>` : '';
     return `<button class="chip${on ? ' on' : ''}${lk ? ' locked' : ''}" data-slot="${slot}" data-id="${x.id ?? ''}" title="${esc(lk ? lockNote(slot, x.id) : x.name)}" ${lk ? 'disabled' : ''}>${sw}${esc(x.name)}${lk ? ' 🔒' : ''}</button>`;
   }).join('');
@@ -1125,29 +1204,35 @@ function renderGarage() {
     <div class="row"><span>Finish</span><div class="chips">${chips('finish', FINISHES)}</div></div>
     <div class="row"><span>Wheels</span><div class="chips">${chips('wheels', WHEELS, true)}</div></div>
     <div class="row"><span>Boost</span><div class="chips">${chips('boost', BOOSTS, true)}</div></div>
-    <div class="row"><span>Topper</span><div class="chips">${chips('topper', TOPPERS)}</div></div>`;
+    <div class="row"><span>Topper</span><div class="chips">${chips('topper', TOPPERS)}</div></div>
+    <div class="row"><span>Goal explosion</span><div class="chips">${chips('explosion', EXPLOSIONS, true)}<button class="chip try" id="tryGoal">▶ Preview</button></div></div>`;
   $('garageBody').querySelectorAll('[data-body]').forEach((b) => (b.onclick = () => { settings.styles[garageSlot] = +b.dataset.body; persist(); renderGarage(); refreshPreview(); }));
   $('garageBody').querySelectorAll('[data-slot]').forEach((b) => (b.onclick = () => {
     const slot = b.dataset.slot, id = b.dataset.id === '' ? null : b.dataset.id;
-    if (id == null || (slot === 'topper' && id === 'none') || (slot === 'finish' && id === 'gloss')) delete L[slot]; else L[slot] = id;
+    if (id == null || (slot === 'topper' && id === 'none') || (slot === 'finish' && id === 'gloss') || (slot === 'explosion' && id === 'classic')) delete L[slot]; else L[slot] = id;
     persist(); renderGarage(); refreshPreview();
+    if (slot === 'explosion') previewGoal();
   }));
+  $('tryGoal').onclick = previewGoal;
   document.querySelectorAll('[data-gslot]').forEach((b) => b.classList.toggle('on', +b.dataset.gslot === garageSlot));
 }
+const SLOT_WORD = { finish: 'finish', wheels: 'wheels', boost: 'boost', topper: 'topper', explosion: 'goal explosion' };
+const rewardName = (u) => esc(`${((SLOT_LIST[u[0]] || []).find((x) => x.id === u[1]) || {}).name || u[1]} ${SLOT_WORD[u[0]] || u[0]}`);
 function renderQuests() {
   const lv = Quests.level(), hrs = (ms) => { const h = Math.floor(ms / 3600000); return h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${h}h ${Math.floor(ms / 60000) % 60}m`; };
   const card = (kind, q) => {
     const p = Quests.progress(kind, q), pct = Math.round((p.n / q.n) * 100), what = Quests.STAT_LABEL[q.stat] || q.stat;
-    const reward = `${q.xp} XP${q.unlock ? ' · unlocks ' + esc(((SLOT_LIST[q.unlock[0]] || []).find((x) => x.id === q.unlock[1]) || {}).name || q.unlock[1]) + ' ' + q.unlock[0] : ''}`;
+    const reward = `${q.xp} XP${q.unlock ? ' · 🎁 ' + rewardName(q.unlock) : ''}`;
     return `<div class="quest${p.done ? ' done' : ''}"><div class="qtop"><b>${esc(q.name)}</b><span>${p.done ? '✔ Complete' : `${p.n} / ${q.n}`}</span></div>
       <div class="qdesc">${esc(what)}: ${q.n}</div><div class="bar"><i style="width:${pct}%"></i></div><div class="qrew">${reward}</div></div>`;
   };
   $('questBody').innerHTML = `
     <div class="lvl"><b>Level ${lv.level}</b><div class="bar big"><i style="width:${Math.round((lv.into / lv.per) * 100)}%"></i></div><span>${lv.into} / ${lv.per} XP</span></div>
+    ${lv.next ? `<div class="qrew nextlv">Next level reward (level ${lv.next[0]}): 🎁 ${rewardName(lv.next[1])}</div>` : ''}
     <h3>Daily <small>new in ${hrs(Quests.resetIn('daily'))}</small></h3><div class="qgrid">${Quests.dailyQuests().map((q) => card('daily', q)).join('')}</div>
     <h3>Weekly <small>new in ${hrs(Quests.resetIn('weekly'))}</small></h3><div class="qgrid">${Quests.weeklyQuests().map((q) => card('weekly', q)).join('')}</div>
     <h3>Season <small>unlock garage items</small></h3><div class="qgrid">${Quests.SEASON.map((q) => card('season', q)).join('')}</div>
-    <p class="note">Quests count matches against bots and online, not free play. Progress is saved when a match ends.</p>`;
+    <p class="note">Quests count matches against bots and online, not free play. Progress is saved when a match ends. Rewards go straight into the Garage.</p>`;
 }
 function setupTabs() {
   document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));

@@ -23,15 +23,15 @@ const DAILY_POOL = [
   { id: 'd-win', name: 'Get the W', stat: 'wins', n: 1, xp: 500 },
 ];
 const WEEKLY_POOL = [
-  { id: 'w-goals', name: 'Goal Machine', stat: 'goals', n: 15, xp: 1200 },
-  { id: 'w-saves', name: 'Locked Down', stat: 'saves', n: 12, xp: 1200 },
-  { id: 'w-wins', name: 'Winning Week', stat: 'wins', n: 6, xp: 1500 },
-  { id: 'w-aerial', name: 'Up and Over', stat: 'aerialGoals', n: 3, xp: 1500 },
-  { id: 'w-demos', name: 'Wrecking Crew', stat: 'demos', n: 12, xp: 1200 },
-  { id: 'w-play', name: 'Regular', stat: 'matches', n: 12, xp: 1000 },
-  { id: 'w-assists', name: 'Playmaker', stat: 'assists', n: 8, xp: 1200 },
-  { id: 'w-fast', name: 'Rocket Shots', stat: 'fastGoals', n: 5, xp: 1500 },
-  { id: 'w-flips', name: 'Acrobat', stat: 'flips', n: 150, xp: 1000 },
+  { id: 'w-goals', name: 'Goal Machine', stat: 'goals', n: 15, xp: 1200, unlock: ['explosion', 'firework'] },
+  { id: 'w-saves', name: 'Locked Down', stat: 'saves', n: 12, xp: 1200, unlock: ['boost', 'bubbles'] },
+  { id: 'w-wins', name: 'Winning Week', stat: 'wins', n: 6, xp: 1500, unlock: ['explosion', 'supernova'] },
+  { id: 'w-aerial', name: 'Up and Over', stat: 'aerialGoals', n: 3, xp: 1500, unlock: ['boost', 'comet'] },
+  { id: 'w-demos', name: 'Wrecking Crew', stat: 'demos', n: 12, xp: 1200, unlock: ['explosion', 'thunder'] },
+  { id: 'w-play', name: 'Regular', stat: 'matches', n: 12, xp: 1000, unlock: ['boost', 'smoke'] },
+  { id: 'w-assists', name: 'Playmaker', stat: 'assists', n: 8, xp: 1200, unlock: ['boost', 'sparkle'] },
+  { id: 'w-fast', name: 'Rocket Shots', stat: 'fastGoals', n: 5, xp: 1500, unlock: ['boost', 'lightning'] },
+  { id: 'w-flips', name: 'Acrobat', stat: 'flips', n: 150, xp: 1000, unlock: ['explosion', 'pixel'] },
 ];
 // season challenges never reset; each unlocks something in the garage
 export const SEASON = [
@@ -48,6 +48,13 @@ export const SEASON = [
   { id: 's-champ', name: 'Champion', stat: 'wins', n: 25, xp: 2500, unlock: ['wheels', 'gilded'] },
   { id: 's-mvp', name: 'Most Valuable', stat: 'mvps', n: 10, xp: 2500, unlock: ['boost', 'prism'] },
   { id: 's-100', name: 'Centurion', stat: 'goals', n: 100, xp: 4000, unlock: ['finish', 'mirror'] },
+  { id: 's-magnet', name: 'Ball Magnet', stat: 'touches', n: 500, xp: 2000, unlock: ['explosion', 'blackhole'] },
+  { id: 's-flyer', name: 'Frequent Flyer', stat: 'aerialGoals', n: 15, xp: 3000, unlock: ['explosion', 'thunder'] },
+];
+// levelling up (every 2000 XP) also hands out rewards, so the weekly items can be earned even if their quest isn't up this week
+export const LEVEL_REWARDS = [
+  [2, ['explosion', 'fountain']], [3, ['boost', 'embers']], [4, ['explosion', 'firework']], [5, ['boost', 'sparkle']], [6, ['explosion', 'supernova']],
+  [7, ['boost', 'bubbles']], [8, ['explosion', 'pixel']], [9, ['boost', 'comet']], [10, ['boost', 'smoke']], [11, ['boost', 'lightning']], [12, ['explosion', 'blackhole']], [13, ['explosion', 'thunder']],
 ];
 
 // small seeded shuffle so everyone gets the same picks on the same day/week
@@ -59,19 +66,21 @@ function weekKey(d = new Date()) { const t = new Date(d.getFullYear(), d.getMont
 function nextReset(kind) { const d = new Date(); const t = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1); if (kind === 'weekly') { const day = (d.getDay() + 6) % 7; t.setDate(t.getDate() + (6 - day)); } return t - d; }
 
 let Q;
+const levelOf = (xp) => Math.floor(xp / 2000) + 1;
 function load() {
   try { Q = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { Q = null; }
   Q ||= {}; Q.totals ||= {}; Q.xp ||= 0; Q.done ||= {}; Q.unlocked ||= {};
   const dk = dayKey(), wk = weekKey();
   if (!Q.daily || Q.daily.key !== dk) Q.daily = { key: dk, prog: {}, done: {} };
   if (!Q.weekly || Q.weekly.key !== wk) Q.weekly = { key: wk, prog: {}, done: {} };
+  // anyone already past a level gets its reward
+  for (const [l, rw] of LEVEL_REWARDS) if (l <= levelOf(Q.xp)) Q.unlocked[rw.join(':')] = true;
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(Q)); } catch { /* blocked */ } };
-load();
 
 export const dailyQuests = () => { load(); return pick(DAILY_POOL, 3, hash(Q.daily.key)); };
 export const weeklyQuests = () => { load(); return pick(WEEKLY_POOL, 4, hash(Q.weekly.key)); };
-export const level = () => ({ level: Math.floor(Q.xp / 2000) + 1, into: Q.xp % 2000, per: 2000, xp: Q.xp });
+export const level = () => ({ level: levelOf(Q.xp), into: Q.xp % 2000, per: 2000, xp: Q.xp, next: LEVEL_REWARDS.find(([l]) => l > levelOf(Q.xp)) || null });
 export const isUnlocked = (slot, id) => !!Q.unlocked[`${slot}:${id}`];
 export const resetIn = nextReset;
 
@@ -92,12 +101,23 @@ export function record(add) {
     Q.daily.prog[stat] = (Q.daily.prog[stat] || 0) + v;
     Q.weekly.prog[stat] = (Q.weekly.prog[stat] || 0) + v;
   }
+  const lvBefore = levelOf(Q.xp);
   const check = (list, P, kind) => { for (const q of list) { const have = kind === 'season' ? Q.totals[q.stat] || 0 : P.prog[q.stat] || 0, doneMap = kind === 'season' ? Q.done : P.done;
     if (!doneMap[q.id] && have >= q.n) { doneMap[q.id] = true; Q.xp += q.xp; if (q.unlock) Q.unlocked[q.unlock.join(':')] = true; finished.push({ ...q, kind }); } } };
   check(pick(DAILY_POOL, 3, hash(Q.daily.key)), Q.daily, 'daily');
   check(pick(WEEKLY_POOL, 4, hash(Q.weekly.key)), Q.weekly, 'weekly');
   check(SEASON, null, 'season');
+  for (const [l, rw] of LEVEL_REWARDS) if (l > lvBefore && l <= levelOf(Q.xp)) { Q.unlocked[rw.join(':')] = true; finished.push({ id: 'lv' + l, name: `Level ${l}`, xp: 0, unlock: rw, kind: 'level' }); }
   save();
   return finished;
 }
-export const unlockFor = (slot, id) => SEASON.find((q) => q.unlock && q.unlock[0] === slot && q.unlock[1] === id);
+// every way to earn an item (empty = free from the start)
+export function rewardSources(slot, id) {
+  const hit = (q) => q.unlock && q.unlock[0] === slot && q.unlock[1] === id, out = [];
+  for (const q of SEASON) if (hit(q)) out.push(`season quest “${q.name}”`);
+  for (const q of WEEKLY_POOL) if (hit(q)) out.push(`weekly quest “${q.name}”`);
+  for (const [l, rw] of LEVEL_REWARDS) if (rw[0] === slot && rw[1] === id) out.push(`reaching level ${l}`);
+  return out;
+}
+
+load();
