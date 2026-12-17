@@ -70,7 +70,10 @@ const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const SAVE_KEY = 'lost-levels-1';
 const save = { level: -1, notes: [], water: 0, batteries: 0, elapsed: 0, best: 0, sens: 1, fov: 67, quality: 1, camcorder: false, bob: true, volume: 0.8, brightness:1, calm:matchMedia("(prefers-reduced-motion:reduce)").matches, minimal:false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
-if (!save.camV) { save.camcorder = true; save.camV = 1; } // the camcorder look is now on by default (V or Settings turns it off)
+if (!save.camV) { save.camcorder = true; save.camV = 1; }
+if ((save.camV || 0) < 2) { save.camMode = 1; save.camV = 2; save.camcorder = false; } // the photoreal update starts everyone on the Cinematic camera; V or Settings brings the VHS tape back
+if (save.camMode == null) save.camMode = save.camcorder ? 3 : 1;
+for (const k of ['shake', 'mblur', 'distort']) if (save[k] == null) save[k] = true; // the camcorder look is now on by default (V or Settings turns it off)
 // Only solo play may advance the local run. Old saves without a checkpoint still load by level.
 let networkSession = false;
 function persist(capture = state === 'play') {
@@ -92,7 +95,7 @@ if(!software && !matchMedia('(pointer: coarse)').matches){
   try{if(JSON.parse(localStorage.getItem(SAVE_KEY)||'{}')?.quality==null)save.quality=2;}catch{}
 }
 const renderer = software ? createCanvasRenderer(canvas) : new THREE.WebGLRenderer({ canvas,context,antialias:false,powerPreference:'high-performance' });
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2;
+renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.2; // AgX: film-like highlight roll-off without ACES's oversaturated yellows
 const scene = new THREE.Scene();
 const dust=software ? null : createDust(scene,620,12);
 function updateDust(time){
@@ -154,12 +157,12 @@ aoPass.render = function (rdr, writeBuffer, readBuffer) {
   canReuse=temporal;
 };
 composer.addPass(aoPass);
-const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.35, 0.5, 0.9);
+const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.16, 0.45, 0.95); // only real highlights glow
 composer.addPass(bloom);
 const FilmShader = {
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: 0.05 }, vig: { value: 0.55 }, ab: { value: 0.002 }, vhs: { value: 0 }, night: { value: 0 }, stat: { value: 0 }, fade: { value: 0 }, fadeColor: { value: new THREE.Color(0, 0, 0) }, warp: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, grain: { value: 0.05 }, vig: { value: 0.55 }, ab: { value: 0.002 }, vhs: { value: 0 }, lensK: { value: 0.056 }, mblur: { value: new THREE.Vector2() }, shutter: { value: 0 }, sensor: { value: 0 }, night: { value: 0 }, stat: { value: 0 }, fade: { value: 0 }, fadeColor: { value: new THREE.Color(0, 0, 0) }, warp: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, grain, vig, ab, vhs, night, stat, fade, warp; uniform vec3 fadeColor; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, grain, vig, ab, vhs, night, stat, fade, warp, lensK, shutter, sensor; uniform vec2 mblur; uniform vec3 fadeColor; varying vec2 vUv;
     float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + time*7.13) * 43758.5453); }
     float h1(float n){ return fract(sin(n * 91.345) * 47453.5453); }
     const mat3 toYIQ = mat3(0.299, 0.596, 0.211, 0.587, -0.274, -0.523, 0.114, -0.322, 0.312);
@@ -167,7 +170,8 @@ const FilmShader = {
     void main(){
       vec2 lens=vUv-.5;
       // camcorder: a wide, cheap lens bulges the middle out
-      vec2 uv=.5+lens*(1.+(.056+.12*vhs)*(dot(lens,lens)-.5));
+      vec2 uv=.5+lens*(1.+(lensK+.12*vhs)*(dot(lens,lens)-.5));
+      uv.x += shutter * (uv.y - 0.5); // rolling shutter: the sensor reads top to bottom, so fast pans lean
       uv += warp * 0.006 * vec2(sin(uv.y*18.0 + time*2.3), cos(uv.x*15.0 + time*1.7));
       float tape = 0.0;
       if (vhs > 0.0) {
@@ -175,7 +179,7 @@ const FilmShader = {
         // per-line jitter and a slow sideways wobble
         uv.x += (rnd(vec2(line, fr)) - 0.5) * 0.0022 * vhs + sin(uv.y * 30.0 + time * 2.0) * 0.0007 * vhs;
         // a tracking band rolls down the picture now and then
-        float by = fract(time * 0.055), on = step(0.55, h1(floor(time * 0.055))), dy = uv.y - (1.0 - by);
+        float by = fract(time * 0.055), on = step(0.82, h1(floor(time * 0.055))), dy = uv.y - (1.0 - by);
         tape = on * exp(-dy * dy * 2500.0);
         uv.x += tape * (rnd(vec2(line, fr + 3.0)) - 0.5) * 0.035;
         // head-switching noise along the bottom edge
@@ -186,6 +190,9 @@ const FilmShader = {
       vec2 c = uv - 0.5; float r2 = dot(c, c);
       vec2 d = c * (ab + vhs * 0.0045) * (0.5 + r2 * 3.0);
       vec3 col = vec3(texture2D(tDiffuse, uv + d).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - d).b);
+      if (dot(mblur, mblur) > 1e-7) { // motion blur along how the camera turned this frame
+        vec3 acc = col; for (int i = 1; i <= 5; i++) { float k = float(i) / 5.0 - 0.5; acc += texture2D(tDiffuse, uv + mblur * k).rgb; } col = acc / 6.0;
+      }
       if (vhs > 0.0) {
         vec2 px = 1.0 / vec2(textureSize(tDiffuse, 0));
         // tape colour: sharp brightness, smeared colour (the chroma bleeds sideways), with an edge-enhancement halo
@@ -212,7 +219,8 @@ const FilmShader = {
         col = mix(col, nv, night);
       }
       col *= 1.0 - (vig + vhs * 0.18) * smoothstep(0.12, 0.62, r2 * 1.7);
-      col += (rnd(uv * 1000.0) - 0.5) * grain * (0.12 + 0.85 * sqrt(max(0.,dot(col,vec3(.299,.587,.114)))));
+      float lm = sqrt(max(0.,dot(col,vec3(.299,.587,.114))));
+      col += (rnd(uv * 1000.0) - 0.5) * grain * mix(0.12 + 0.85 * lm, 1.1 - 0.9 * lm, sensor); // film grain lives in the lights, a digital sensor's noise in the shadows
       col = mix(col, vec3(rnd(uv * 400.0 + time)), stat);
       col = mix(col, fadeColor, fade);
       gl_FragColor = vec4(col, 1.0);
@@ -541,9 +549,9 @@ const NOTES = [
   'No lights on this level. None. Only the exit glows. There are faces in the dark, just a grin and two eyes, and they come for you the moment your torch touches them. The camcorder sees in the dark without light: NightShot. Use it. Keep your beam on the floor.'
 ];
 const LEVELS = [
-  { name: 'LEVEL 0', sub: 'The Yellow Rooms', cs: 3.6, wh: 2.85, fog: 0xcdbd78, fogD: 0.026, hemi: [0xfff4cf, 0x8a7a45, 1.1], amb: 0.38, light: 0xfff1c8, lightI: 3.6, lightD: 10,
+  { name: 'LEVEL 0', sub: 'The Yellow Rooms', cs: 3.6, wh: 2.85, fog: 0xcdbd78, fogD: 0.017, hemi: [0xfff4cf, 0x8a7a45, 1.1], amb: 0.38, light: 0xfff1c8, lightI: 3.6, lightD: 10,
     bake: { amb: 0.05, I: 3.05, r0: 1.63, R: 8.65, col: [1, 0.904, 0.68] }, darkT: 0.63, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x6b5330, exitDist: 20, spawn: 55, speed: 3.7, notes: [0, 1, 2], surface: 'carpet', hum: 1, water: 0.012, battery: 0.004, dark: false },
-  { name: 'LEVEL 1', sub: 'The Underlot', cs: 5, wh: 4.2, fog: 0x3a414a, fogD: 0.034, hemi: [0xb0c0d0, 0x3a3f46, 0.85], amb: 0.24, light: 0xdfe8ff, lightI: 10, lightD: 22,
+  { name: 'LEVEL 1', sub: 'The Underlot', cs: 5, wh: 4.2, fog: 0x2a2f35, fogD: 0.026, hemi: [0xb0c0d0, 0x3a3f46, 0.85], amb: 0.24, light: 0xdfe8ff, lightI: 10, lightD: 22,
     bake: { amb: 0.008, I: 2.4, r0: 2.6, R: 15, col: [0.86, 0.93, 1] }, darkT: 0.58, wall: 'concrete', floor: 'floorConcrete', ceil: 'concrete', trim: 0x3a3c40, exitDist: 15, spawn: 40, speed: 4.1, notes: [3, 4], surface: 'concrete', hum: 0.6, water: 0.01, battery: 0.016, dark: false },
   // a low crawlspace ceiling with pipes crossing under it (overhead: how far the lowest of them hangs below the ceiling).
   // the lamps hang close over your head, so they are a little weaker than the other levels' to keep the dark
@@ -779,11 +787,11 @@ function buildMaterials() {
     }else m.customProgramCacheKey = () => 'baked-light-4'; return m;
   };
   const std = (map, normal, opt = {}) => baked(new THREE.MeshStandardMaterial({ map, normalMap: normal||null, vertexColors: true, roughness: 0.92, metalness: 0, ...opt }));
-  MAT.wallpaper = std(TX.wallpaper, TX.wallpaperN, { normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.55 });
+  MAT.wallpaper = std(TX.wallpaper, TX.wallpaperN, { normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.62 }); // printed vinyl paper: faint relief, a soft sheen
   MAT.carpet = std(TX.carpet, TX.carpetN, { roughness: 1, normalScale: new THREE.Vector2(0.9, 0.9) });
   MAT.ceiling = std(TX.ceiling, TX.ceilingN, { roughness: 0.78 });
-  MAT.concrete = std(TX.concrete, TX.concreteN, { roughness: 0.7 });
-  MAT.floorConcrete = std(TX.floorConcrete, TX.floorConcreteN, { roughnessMap: TX.floorConcreteR, roughness: 1, metalness: 0.15 });
+  MAT.concrete = std(TX.concrete, TX.concreteN, { roughness: 0.95 });
+  MAT.floorConcrete = std(TX.floorConcrete, TX.floorConcreteN, { roughnessMap: TX.floorConcreteR, aoMap: TX.floorConcreteAO || null, aoMapIntensity: 0.8, roughness: 1, metalness: 0.05 });
   MAT.metal = std(TX.metal, TX.metalN, { roughness: 0.7, metalness: 0.45 });
   MAT.grate = std(TX.grate, TX.grateN, { roughness: 0.6, metalness: 0.5 });
   MAT.tile = std(TX.tile, TX.tileN, { roughness: 0.25, metalness: 0.05 });
@@ -1337,7 +1345,7 @@ let worldGroup = new THREE.Group(); scene.add(worldGroup);
 const BEAM = [{ rt: 0.45, rb: 1.5, h: 2.5, flat: 0.6, s: 0.07 }, { rt: 1.0, rb: 2.2, h: 3.4, flat: 0.32, s: 0.09 }, { rt: 0.09, rb: 0.9, h: 1.35, flat: 1, s: 0.1 }, { rt: 1.6, rb: 2.6, h: 7, flat: 0.55, s: 0.035 }, { rt: 0.5, rb: 1.5, h: 2.5, flat: 0.6, s: 0.05 }];
 let lightList = [], itemList = [], picked = new Set(), exitObj = null;
 function buildChunk(cx, cz) {
-  const cs = L.cs, wh = L.wh, t = LV === 2 ? 0.16 : 0.11, ts = LV === 1 ? 4 : LV === 2 ? 2 : LV === 3 ? 1.6 : LV === 4 ? 1.4 : 2.45;
+  const cs = L.cs, wh = L.wh, t = LV === 2 ? 0.16 : 0.11, ts = LV === 1 ? 4 : LV === 2 ? 2 : LV === 3 ? 1.6 : LV === 4 ? 1.4 : L.wall === 'wallpaper' ? 1.15 : 2.45; // wallpaper at its real print size: stripes about 17 cm wide
   const B = { plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), off0: new Builder(), off1: new Builder(), off2: new Builder(), off3: new Builder(), off4: new Builder(), off5: new Builder(), screen: new Builder(), outlet:new Builder(), louver:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
   const words = [];
   const grp = new THREE.Group(), lights = [], items = [];
@@ -1895,6 +1903,8 @@ function sfxMoan(dist) {
   burstNoise(4, 160, 0.3 * v, 'lowpass', 1);
 }
 let camShake = 0, nightshot = false;
+const HH = {}; // the handheld camera's state
+const camMode = () => (save.camMode ?? (save.camcorder ? 3 : 1)); // 0 Clean, 1 Cinematic, 2 Bodycam, 3 VHS
 
 /* ================= the creature ================= */
 const creature = { mesh: null, x: 0, z: 0, active: false, state: 'idle', path: [], repath: 0, lastSeen: null, lostT: 0, spawnT: 0, walkT: 0, seen: false, footT: 0 };
@@ -2740,6 +2750,19 @@ function updatePlayer(dt) {
   const eyeY=Math.min(mon?L.wh-.12:L.wh-(L.overhead||0)-.08,p.y+(p.jy||0)+p.h+bob);
   camera.position.set(p.x+rx*sway,DEV.on?p.y+p.h:eyeY,p.z+rz*sway);
   camera.rotation.set(p.pitch+nod,p.yaw,p.roll,'YXZ');
+  { // handheld: the camera is carried by someone, not mounted. A slow drift, a roll when you turn quickly, more when you run
+    const dYaw = wrapPi(p.yaw - (HH.lastYaw ?? p.yaw)), dPitch = p.pitch - (HH.lastPitch ?? p.pitch); HH.lastYaw = p.yaw; HH.lastPitch = p.pitch; HH.dYaw = dYaw; HH.dPitch = dPitch; HH.rate = dYaw / Math.max(dt, 1 / 60);
+    HH.yawV = lerp(HH.yawV || 0, dYaw / Math.max(dt, 1e-3), 1 - Math.exp(-14 * dt)); HH.pitchV = lerp(HH.pitchV || 0, dPitch / Math.max(dt, 1e-3), 1 - Math.exp(-14 * dt));
+    const m = camMode();
+    if (m > 0 && save.shake !== false && !DEV.on && !save.calm) {
+      const hk = m === 2 ? 1.7 : 1, T = (HH.t = (HH.t || 0) + dt);
+      HH.roll = lerp(HH.roll || 0, clamp(-HH.yawV * 0.011 * hk, -0.055, 0.055), 1 - Math.exp(-4.5 * dt));
+      const amp = (0.0014 + gait * 0.0022 + (wantSprint && moving > 3 ? 0.0032 : 0)) * hk;
+      camera.rotation.x += (Math.sin(T * 0.71) + 0.6 * Math.sin(T * 1.13 + 1.7) + 0.3 * Math.sin(T * 2.9)) * amp;
+      camera.rotation.y += (Math.sin(T * 0.53 + 0.4) + 0.5 * Math.sin(T * 1.37 + 2.2)) * amp;
+      camera.rotation.z += HH.roll + Math.sin(T * 0.9) * amp * 0.6;
+    }
+  }
   if (window.__camHold) { const h = window.__camHold; camera.position.set(h.x, h.y, h.z); camera.rotation.set(h.pitch, h.yaw, 0, 'YXZ'); }
   // third person: pull the camera back over the right shoulder, stopping short of walls and the ceiling
   const third = save.third && !mon && !p.dead && !window.__camHold && state === 'play';
@@ -3561,7 +3584,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyR') { if(player.battery>=99) toast('Battery is full'); else if (save.batteries > 0) { save.batteries--; player.battery = 100; sfxClick(); toast('Fresh batteries'); } else toast('No spare batteries'); }
   else if (e.code === 'Tab') showJournal();
   else if (e.code === 'KeyN') toggleNightshot();
-  else if (e.code === 'KeyV') { save.camcorder = !save.camcorder; persist(); if (AC) { tone(2350, 0.07, 'square', 0.03); setTimeout(() => tone(save.camcorder ? 3130 : 1760, 0.09, 'square', 0.03), 90); if (save.camcorder) burstNoise(0.5, 180, 0.06, 'lowpass', 2); } }
+  else if (e.code === 'KeyV') { save.camMode = (camMode() + 1) % 4; save.camcorder = save.camMode === 3; toast(['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS'][save.camMode] + ' CAMERA'); syncSettings(); persist(); if (AC) { tone(2350, 0.07, 'square', 0.03); setTimeout(() => tone(save.camcorder ? 3130 : 1760, 0.09, 'square', 0.03), 90); if (save.camcorder) burstNoise(0.5, 180, 0.06, 'lowpass', 2); } }
   if(e.code==='KeyQ' || e.code==='KeyR')persist();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -3625,6 +3648,16 @@ function drawHUD() {
     g.fillText(`${mo}. ${String(d.getDate()).padStart(2, '0')} ${d.getFullYear()}`, m + 20, H - m - 22);
     g.textAlign = 'right'; g.fillText(String(L.name || '').toUpperCase(), W - m - 20, H - m - 22);
     g.restore(); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  }
+  else if (camMode() === 2 && !window.__touch) { // body camera: a burnt-in UTC stamp and the unit number, nothing else
+    const sz = Math.round(clamp(H / 34, 14, 22)), m = Math.max(16, Math.round(H * 0.03)), d = new Date();
+    const pad = (v) => String(v).padStart(2, '0');
+    g.save(); g.font = `700 ${sz}px "VT323", "Lucida Console", "Courier New", monospace`; g.textBaseline = 'top'; g.textAlign = 'right';
+    g.shadowColor = 'rgba(0,0,0,0.8)'; g.shadowOffsetX = 1; g.shadowOffsetY = 1; g.fillStyle = 'rgba(255,255,255,0.9)';
+    g.fillText(`${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}Z`, W - m, m);
+    g.fillText(`BWC-0451  ${LEVELS[LV].name}`, W - m, m + sz * 1.15);
+    if (Math.floor(now / 1000) % 2) { g.fillStyle = '#ff3b30'; g.beginPath(); g.arc(W - m - sz * 0.4, m + sz * 2.75, sz * 0.28, 0, 7); g.fill(); }
+    g.restore();
   }
   // ---- redesigned HUD: slim vitals bottom-left, items bottom-right, a prompt pill, a thin stamina line
   const UI = 'Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", "Segoe UI", sans-serif';
@@ -3796,7 +3829,7 @@ function frame(now) {
   if (state==='play') {
     levelTime += dt; save.elapsed += dt;
     updatePlayer(dt); updateCreature(dt); updateGiant(dt); netTick(dt); stirWater(dt);
-    if (camShake > 0 && !save.calm) { camera.position.x += (Math.random() - 0.5) * camShake * 0.08; camera.position.y += (Math.random() - 0.5) * camShake * 0.05; camShake = Math.max(0, camShake - dt * 1.5); }
+    if (camShake > 0 && !save.calm && save.shake !== false) { camera.position.x += (Math.random() - 0.5) * camShake * 0.08; camera.position.y += (Math.random() - 0.5) * camShake * 0.05; camShake = Math.max(0, camShake - dt * 1.5); }
     const under = LV === 3 && camera.position.y < -0.15;
     const hallNow = LV === 3 && abyss(...cellOf(player.x, player.z));
     scene.fog.color.copy(under ? _uw.set(0x06222a) : darkFog(hallNow)); scene.fog.density = lerp(scene.fog.density, under ? 0.09 : hallNow ? 0.009 : L.fogD, under ? 1 : 1 - Math.exp(-1.5 * dt));
@@ -3844,7 +3877,7 @@ function frame(now) {
   // Exposure follows the brightest visible pools, adapting more slowly when the lights go out.
   const nl=nearestLight(player.x,player.z);
   if (!L.outdoor) { // Level 94 sets its own exposure as the day turns to night (updateOutdoors)
-    const baseEV=[1.01,1.25,1.24,.76][LV];
+    const baseEV=[.97,1.32,1.24,.76][LV] ?? 1.15; // levels past the Poolrooms had no entry here (NaN exposure)
     const targetEV=baseEV*(1+smooth((nl-2.25)/6.4)*.38)*(player.light ? .885:1);
     renderer.toneMappingExposure=lerp(renderer.toneMappingExposure,targetEV,1-Math.exp(-dt*(targetEV>renderer.toneMappingExposure?1.05:3.7)));
   }
@@ -3852,9 +3885,21 @@ function frame(now) {
   film.uniforms.grain.value = (LV === 4 ? 0.02 : 0) + 0.018 + frayed * 0.05 + fear * 0.04 + (save.camcorder ? 0.03 : 0);
   film.uniforms.ab.value = 0.00095 + frayed * 0.006 + fear * 0.004;
   film.uniforms.warp.value = frayed * 0.8 + (creature.seen ? 0.6 : 0);
-  film.uniforms.vhs.value = save.camcorder || nightshot ? 1 : 0;
+  film.uniforms.vhs.value = camMode() === 3 || nightshot ? 1 : 0;
   film.uniforms.night.value = lerp(film.uniforms.night.value, nightshot && state === 'play' ? 1 : 0, 1 - Math.exp(-dt * 10));
   film.uniforms.vig.value = 0.5 + frayed * 0.35;
+  { // camera modes: 0 Clean, 1 Cinematic, 2 Bodycam, 3 VHS (the camcorder); distortion and motion blur can be switched off on their own
+    const m = camMode(), dist = save.distort !== false, U = film.uniforms;
+    U.lensK.value = !dist ? 0 : [0, 0.03, 0.2, 0.056][m];
+    U.sensor.value = m === 1 || m === 2 ? 1 : 0;
+    if (m === 0) { U.grain.value = 0.006; U.ab.value = 0; U.vig.value = 0.18 + frayed * 0.2; }
+    else if (m === 1) { U.grain.value *= 0.75; U.ab.value *= 0.55; U.vig.value *= 0.85; }
+    else if (m === 2) { U.grain.value *= 1.15; U.ab.value *= 1.2; U.vig.value = 0.62 + frayed * 0.3; }
+    const hf = camera.fov * Math.PI / 180;
+    U.shutter.value = dist && m > 0 ? clamp((HH.rate || 0) * (m === 2 ? 0.03 : 0.016) / (hf * camera.aspect), -0.04, 0.04) : 0; // ~16-30 ms sensor readout
+    const sh = save.mblur !== false && m > 0 ? 0.5 : 0; // a 180-degree shutter: the picture smears across half of this frame's turn
+    U.mblur.value.set(clamp(sh * (HH.dYaw || 0) / (hf * camera.aspect), -0.04, 0.04), clamp(-sh * (HH.dPitch || 0) / hf, -0.04, 0.04));
+  }
   let fade = 0, stat = 0;
   if (state === 'transition') { stat = Math.min(1, transT / 1.2) * (transT < 1.8 ? 1 : Math.max(0, 1 - (transT - 1.8) / 0.8)); fade = transT < 1.6 ? transT / 1.6 : Math.max(0, 1 - (transT - 1.6) / 1); film.uniforms.fadeColor.value.set(LV === 3 ? 0xffffff : 0x000000); }
   if (state === 'dying') { stat = clamp((transT - 0.5) / 1, 0, 1); fade = clamp((transT - 1.2) / 0.6, 0, 1); film.uniforms.fadeColor.value.set(0x000000); }
@@ -3952,11 +3997,13 @@ function setupMenus(){
       slider('Brightness','brightness',.6,1.8,.05)+slider('Volume','volume',0,1,.05)+
       '<label>Graphics<select data-k="quality"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option><option value="4">Cinematic</option></select></label>'+
       (software?'<div class="dim">Using software rendering. Lower quality improves speed.</div>':'')+
-      toggle('Camcorder filter','camcorder')+toggle('Head bob','bob')+toggle('Reduced flicker','calm')+toggle('Minimal HUD','minimal')+toggle('Show frame rate','fps');
+      '<label>Camera<select data-k="camMode"><option value="0">Clean</option><option value="1">Cinematic</option><option value="2">Bodycam</option><option value="3">VHS camcorder</option></select></label>'+
+      toggle('Camera shake','shake')+toggle('Head bob','bob')+toggle('Motion blur','mblur')+toggle('Lens distortion','distort')+toggle('Reduced flicker','calm')+toggle('Minimal HUD','minimal')+toggle('Show frame rate','fps');
     box.oninput=e=>{
       const k=e.target.dataset.k;if(!k)return;
       save[k]=e.target.type==='checkbox'?e.target.checked:+e.target.value;
       if(k==='quality')ArcQuality.preset(save.quality);
+      if(k==='camMode')save.camcorder=save.camMode===3;
       if(k==='fov'){camera.fov=save.fov;camera.updateProjectionMatrix();}
       syncSettings();persist(false);
     };

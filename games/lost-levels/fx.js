@@ -45,12 +45,12 @@ export const GradeShader = {
 };
 // one look per level
 const GRADES = [
-  { lift: [0.012, 0.012, 0.0], gamma: [0.99, 0.97, 0.94], gain: [1.035, 1.0, 0.92], shadowTint: [-0.004, 0.006, -0.01], highTint: [0.015, 0.01, -0.02], sat: 0.97, contrast: 1.105 }, // Level 0: sickly, warm yellow
+  { lift: [0.008, 0.008, 0.004], gamma: [0.995, 0.985, 0.97], gain: [1.02, 1.0, 0.95], shadowTint: [-0.004, 0.004, 0.002], highTint: [0.008, 0.006, -0.01], sat: 0.9, contrast: 1.14 }, // Level 0: sickly, warm yellow
   { lift: [0.0, 0.008, 0.014], gamma: [0.98, 1.0, 1.03], gain: [0.96, 1.0, 1.04], shadowTint: [-0.008, 0.004, 0.014], highTint: [0.0, 0.004, 0.01], sat: 0.82, contrast: 1.12 }, // Level 1: cold concrete
   { lift: [0.01, 0.004, 0.0], gamma: [1.02, 0.98, 0.94], gain: [1.05, 0.98, 0.9], shadowTint: [-0.01, 0.0, 0.012], highTint: [0.02, 0.008, -0.015], sat: 1.0, contrast: 1.14 }, // Level 2: rust with teal shadows
   { lift: [0.004, 0.012, 0.016], gamma: [1.0, 1.0, 1.02], gain: [0.98, 1.0, 1.02], shadowTint: [-0.006, 0.006, 0.012], highTint: [0.0, 0.006, 0.01], sat: 1.04, contrast: 1.06 }, // Level 3: clean chlorine blue
   { lift: [0.012, 0.01, 0.0], gamma: [0.98, 0.98, 1.0], gain: [1.05, 1.02, 0.96], shadowTint: [0.004, -0.004, 0.012], highTint: [0.02, 0.012, -0.01], sat: 1.2, contrast: 1.07 }, // Level 94: saturated plasticine
-  { lift: [0.01, 0.014, 0.0], gamma: [0.98, 0.96, 0.98], gain: [1.03, 1.02, 0.88], shadowTint: [-0.006, 0.01, -0.008], highTint: [0.02, 0.012, -0.02], sat: 0.98, contrast: 1.1 }, // Level 0.1: damp, green-gold
+  { lift: [0.008, 0.01, 0.002], gamma: [0.985, 0.97, 0.98], gain: [1.02, 1.01, 0.92], shadowTint: [-0.006, 0.008, -0.004], highTint: [0.012, 0.008, -0.012], sat: 0.9, contrast: 1.13 }, // Level 0.1: damp, green-gold
   { lift: [0.014, 0.008, 0.012], gamma: [0.98, 1.0, 0.98], gain: [1.04, 0.99, 1.02], shadowTint: [0.008, -0.004, 0.01], highTint: [0.014, 0.004, 0.006], sat: 1.12, contrast: 1.06 }, // Level Fun: candy colours gone stale
   { lift: [0.012, 0.0, 0.0], gamma: [0.96, 1.02, 1.04], gain: [1.08, 0.94, 0.92], shadowTint: [0.01, -0.006, -0.004], highTint: [0.02, -0.006, -0.01], sat: 1.1, contrast: 1.16 }, // Level !: alarm red
   { lift: [0.004, 0.01, 0.012], gamma: [1.0, 0.98, 0.97], gain: [0.97, 1.01, 1.04], shadowTint: [-0.006, 0.008, 0.012], highTint: [0.0, 0.01, 0.014], sat: 0.84, contrast: 1.1 }, // Level 4: tired office fluorescents
