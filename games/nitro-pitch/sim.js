@@ -197,6 +197,33 @@ export function step(g, dt, inputs) {
 const _f = V(), _u = V(), _r = V(), _t = V(), _t2 = V(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const _wp = V(), _wn = V(), _wn2 = V();
 function axes(c) { _f.copy(FWD).applyQuaternion(c.q); _u.copy(UP).applyQuaternion(c.q); _r.crossVectors(_f, _u); }
+// ---------- the whole car collides with the arena: hitbox corners, edges and faces, and the four wheels ----------
+const BODY_PTS = [];
+for (const sx of [-1, 0, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 0, 1]) BODY_PTS.push([sx, sy, sz]); // corners, edge and face midpoints, top and bottom
+for (const sx of [-1, 1]) for (const sz of [-1, 1]) BODY_PTS.push([sx, 0, sz]); // the four vertical edges, halfway up
+BODY_PTS.push([0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0]); // the nose, tail and side faces
+const _bp = V(), _bnA = V(), _br = V(), _bv = V(), _bt = V();
+function contact(c, p, rad) { // a point (or a sphere of radius rad) on the car against the arena: push out, bounce a little, turn away
+  const sd = arenaSD(p, _bnA) - rad; if (sd >= 0) return false;
+  c.pos.addScaledVector(_bnA, -sd); p.addScaledVector(_bnA, -sd);
+  _br.subVectors(p, c.pos); _bv.copy(c.ang).cross(_br).add(c.vel); // how fast this point of the car moves
+  const vn = _bv.dot(_bnA);
+  if (vn < 0) {
+    c.vel.addScaledVector(_bnA, -vn * 1.12);
+    if (!c.onGround) { _bt.crossVectors(_br, _bnA); c.ang.addScaledVector(_bt, (-vn * 0.85) / Math.max(0.6, _br.lengthSq())); } // a dug-in nose pitches back up
+    _bt.copy(_bv).addScaledVector(_bnA, -vn); c.vel.addScaledVector(_bt, -0.08); // a little scrape
+  }
+  return true;
+}
+function bodyVsArena(c, dt) {
+  if (c.demoT > 0) return;
+  const hb = c.hb; let hit = false;
+  for (const [sx, sy, sz] of BODY_PTS) { _bp.set(sx * hb.hx, sy * hb.hy, hb.oz + sz * hb.hz).applyQuaternion(c.q).add(c.pos); if (contact(c, _bp, 0)) hit = true; }
+  if (!c.onGround) for (const w of hb.wheels) { _bp.set(w.x, w.y, w.z).applyQuaternion(c.q).add(c.pos); if (contact(c, _bp, w.r)) hit = true; }
+  if (hit && c.ang.length() > MAX_SPIN) c.ang.setLength(MAX_SPIN);
+  if (hit && !c.onGround) { _bt.copy(c.vel).addScaledVector(_bnA, -c.vel.dot(_bnA)); c.vel.addScaledVector(_bt, -Math.min(1, 2.5 * dt)); c.ang.multiplyScalar(1 - Math.min(1, 1.5 * dt)); } // scraping along on the body slows you down
+  c.bodyHit = hit;
+}
 function updateCar(g, c, inp, dt) {
   if (c.demoT > 0) {
     c.demoT -= dt;
@@ -318,15 +345,17 @@ function updateCar(g, c, inp, dt) {
       c.ang.multiplyScalar(0.9);
     }
     // lying on the side or roof: scrape to a stop, then jump (or wait a moment) to flip back onto the wheels
-    if (!wheelsDown && _n.y > -0.3 && d < c.hb.hx + 0.15 && c.rightT <= 0) {
+    const resting = c.bodyHit && c.vel.length() < 3 && !c.onGround && (c.wheelsTouching || 0) < 3; // propped on the nose, tail or a corner
+    if (((!wheelsDown && _n.y > -0.3 && d < c.hb.hx + 0.15) || resting) && c.rightT <= 0) {
       const vn = c.vel.dot(_n); _t.copy(c.vel).addScaledVector(_n, -vn); c.vel.addScaledVector(_t, -Math.min(1, 2.5 * dt));
       c.upsideT += dt;
       if (jumpEdge || c.upsideT > (c.human ? 0.6 : 0.5)) {
         c.vel.addScaledVector(_n, 3.6); c.rightT = 0.7; c.rightN.copy(_n); c.noGroundT = 0.08; c.upsideT = 0; c.canFlip = false; c.ang.set(0, 0, 0);
         g.events.push({ type: 'jump', car: c });
       }
-    } else if (wheelsDown || d > c.hb.hx + 0.4) c.upsideT = 0;
+    } else if ((wheelsDown && !c.bodyHit) || d > c.hb.hx + 0.4) c.upsideT = 0;
   }
+  bodyVsArena(c, dt);
   // self-righting spin after the pop
   if (c.rightT > 0) {
     c.rightT -= dt; axes(c);

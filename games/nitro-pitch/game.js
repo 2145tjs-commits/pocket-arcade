@@ -1329,7 +1329,7 @@ function setupMenu() {
 setupMenu();
 setupTabs();
 setupOnline();
-window.__np = { scene, sun, renderer, get game() { return game; }, get carViews() { return carViews; }, measureStyles: () => [0, 1, 2, 3, 4, 5, 6].map((st) => { const m = buildCar(0x3388ff, 0xffaa00, st, null), b = bodyBox(m), k = (CAR_LENGTHS[st] || 2.18) / (b.max.z - b.min.z); return { st, len: +((b.max.z - b.min.z) * k).toFixed(3), wid: +((b.max.x - b.min.x) * k).toFixed(3), ht: +((b.max.y - b.min.y) * k).toFixed(3) }; }), get NET() { return NET; }, start, step: (n) => { for (let i = 0; i < n; i++) step(game, STEP, readInputs()); }, views };
+window.__np = { scene, sun, renderer, arenaSD, Euler: THREE.Euler, get game() { return game; }, get carViews() { return carViews; }, measureStyles: () => [0, 1, 2, 3, 4, 5, 6].map((st) => { const m = buildCar(0x3388ff, 0xffaa00, st, null), b = bodyBox(m), k = (CAR_LENGTHS[st] || 2.18) / (b.max.z - b.min.z); return { st, len: +((b.max.z - b.min.z) * k).toFixed(3), wid: +((b.max.x - b.min.x) * k).toFixed(3), ht: +((b.max.y - b.min.y) * k).toFixed(3) }; }), get NET() { return NET; }, start, step: (n) => { for (let i = 0; i < n; i++) step(game, STEP, readInputs()); }, views };
 
 /* ================= online =================
    One player hosts: their screen runs the match and streams it to everyone else 30 times a second.
