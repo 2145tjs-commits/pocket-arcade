@@ -1155,7 +1155,7 @@ function junkPile(B, i, mx, mz, pr) {
   }
 }
 const fill4=x=>[x,x,x,x];
-function utilityWall(B,axis,i,j,cs,t,wh){
+function utilityWall(B,axis,i,j,cs,t,wh,items){
   const h=k=>chash(k+axis*81,i,j);
   const side=h(165)<.5?-1:1;
   const nx=axis===0?side:0,nz=axis===1?side:0;
@@ -1176,6 +1176,7 @@ function utilityWall(B,axis,i,j,cs,t,wh){
   if((LV===0&&r>.938)||(LV===1&&r>.68)||(LV===2&&r>.88)){
     const y=LV===2 ? .75:1.37,sz=LV===0 ? .34:LV===2 ? .38:.57;
     plate('cabinet',u,y,sz,sz*1.24,.079);
+    if(items){const c=pt(u+sz*.32,y,.079);items.push(makeItem('breaker',c[0],y,c[2],'brk'+axis+'_'+i+'_'+j,Math.atan2(nx,nz)));} // the breaker can be thrown (E)
     const end=wh-.04;
     for(const k of [-.075,.075]){
       const a=pt(u+k,y+sz*.62,.044),b=pt(u+k,end,.044);
@@ -1550,8 +1551,8 @@ function buildChunk(cx, cz) {
     if(LV===1)underlotDecor(B,i,j,x0,z0,x1,z1,wE,wW,wN,wS,t,wh);
     if(LV===0){ceilingDetails(B,i,j,x0,z0,wh,hole);ceilingGrid(B,i,j,x0,z0,wh,lightIn(i,j),cs);}
     if(LV!==3 && LV!==4) {
-      if(wE)utilityWall(B,0,i,j,cs,t,wh);
-      if(wN)utilityWall(B,1,i,j,cs,t,wh);
+      if(wE)utilityWall(B,0,i,j,cs,t,wh,items);
+      if(wN)utilityWall(B,1,i,j,cs,t,wh,items);
     }
     if (LID === 5) overgrow(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
     if (LID === 6) partyDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
@@ -1708,6 +1709,14 @@ const itemMat = {
 };
 function makeItem(type, x, y, z, key, note) {
   const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ihash(Math.floor(x * 10), Math.floor(z * 10), 3) * 6.28;
+  if (type === 'breaker') { // the panel's main switch: a red lever on a dark boss, hinged so it can be thrown down and back up
+    g.rotation.y = note; itemMat.lever = itemMat.lever || new THREE.MeshStandardMaterial({ color: 0x9a1d14, roughness: 0.5, metalness: 0.2 }); itemMat.boss = itemMat.boss || new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.6, metalness: 0.4 });
+    const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.03, 12), itemMat.boss); boss.rotation.x = Math.PI / 2; boss.position.z = 0.015; g.add(boss);
+    const pivot = new THREE.Group(); pivot.position.z = 0.03; pivot.rotation.x = -0.5; g.add(pivot);
+    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.13, 0.022), itemMat.lever); lever.position.y = 0.06; lever.castShadow = true; pivot.add(lever);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 8), itemMat.lever); knob.position.y = 0.13; pivot.add(knob);
+    return { type, mesh: g, key, note, x, y, z, taken: false, pivot, thrown: 0 };
+  }
   if (type === 'water' && bottleScene) { // an almond water bottle
     itemMat.bottle = itemMat.bottle || new THREE.MeshStandardMaterial({ map: bottleTex, emissiveMap: bottleTex, emissive: new THREE.Color(0.32, 0.3, 0.26), roughness: 0.35, metalness: 0 });
     const b = bottleScene.clone(true), box = new THREE.Box3().setFromObject(b), sz = box.getSize(new THREE.Vector3()), k = 0.27 / sz.y;
@@ -2838,6 +2847,7 @@ function updatePlayer(dt) {
   const moving = Math.hypot(p.vx, p.vz);
   // how far away you can be heard: running carries a long way, creeping hardly at all
   p.noise = DEV.on ? 0 : p.crouch ? (moving > 0.3 ? 2.5 : 1) : moving > 3.6 ? 28 : moving > 0.6 ? 10 : 2;
+  if (p.noiseKick > 0) { p.noiseKick -= dt; p.noise = Math.max(p.noise, 26); } // a loud action (a breaker thrown) carries
   p.noiseShow = lerp(p.noiseShow || 0, p.noise, 1 - Math.exp(-6 * dt));
   if ((p.sugarT || 0) > 0) p.sugarT -= dt;
   if (wantSprint && moving > 3) p.stamina = Math.max(0, p.stamina - (L.run ? 2.6 : 20) * ((p.sugarT || 0) > 0 ? 0.45 : 1) * dt); else p.stamina = Math.min(100, p.stamina + (moving < 0.5 ? 18 : 11) * dt);
@@ -2932,8 +2942,21 @@ function updatePlayer(dt) {
   if (exitObj && Math.hypot(exitObj.position.x - p.x, exitObj.position.z - p.z) < (LV === 1 ? 1.1 : 0.9) && state === 'play') nextLevel();
 }
 let interactTarget = null;
+// Throwing a breaker resets the circuit: dead and flickering tubes nearby come back for a while, and the lights that died
+// around you come back at once. It is loud: anything listening hears the clunk.
+function throwBreaker(it) {
+  if (levelTime < (it.cool || 0)) return; it.cool = levelTime + 1.2; it.anim = 0;
+  const n = { lit: 0 };
+  for (const l of lightList) if ((l.x - it.x) ** 2 + (l.z - it.z) ** 2 < 24 * 24) { if (l.off || l.flicker) n.lit++; l.fixed = levelTime + 120; l.dirOff = 0; }
+  if (DIR.ev && DIR.ev.kind === 'cascade') { DIR_EVENTS.cascade.stop(DIR.ev); DIR.ev = null; DIR.next = levelTime + 30; }
+  rec('metal', { vol: 0.55, rate: 0.5 }); rec('click', { vol: 0.6, rate: 0.55 }); tone(60, 0.6, 'sawtooth', 0.03, 120);
+  player.noiseKick = 1; camShake = Math.max(camShake, 0.15);
+  toast(n.lit ? 'Breaker reset. The lights hum back on' : 'Breaker thrown. Nothing changes, but it was loud');
+}
 function interact() {
-  const it = interactTarget; if (!it || it.taken) return; interactTarget=null;
+  const it = interactTarget; if (!it || it.taken) return;
+  if (it.type === 'breaker') { throwBreaker(it); return; }
+  interactTarget=null;
   it.taken = true; it.mesh.visible = false; picked.add(it.key);
   if (it.type === 'water') { save.water++; toast('Picked up almond water  [Q to drink]'); sfxPickup('water'); }
   else if (it.type === 'soda') { player.stamina = 100; player.sugarT = 20; toast('Soda. Sugar rush: your stamina lasts longer'); sfxCan(); }
@@ -3533,7 +3556,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   if (hallMesh) hallMesh.visible=false;
   clearSmilers(); nightshot = false; irLight.intensity = 0;
   interactTarget=null;toastMsg=null; keys.clear();mouseDX=mouseDY=0;
-  distantT=6+Math.random()*5; blackout.t = 0; blackout.next = 20 + Math.random() * 20; musicT = 3; musicI = 0;
+  distantT=6+Math.random()*5; blackout.t = 0; blackout.next = 20 + Math.random() * 20; dirReset(); musicT = 3; musicI = 0;
   seatTheSitter = LV === 1 && !online();
   if (!tallMesh) tallMesh = monstrGeo ? buildMonstr('tall') : buildCreature();
   if (LV === 2 && !hoodMesh) hoodMesh = buildHooded();
@@ -3770,7 +3793,7 @@ function drawHUD() {
     g.save(); g.font = `700 ${sz}px "VT323", "Lucida Console", "Courier New", monospace`; g.textBaseline = 'top'; g.textAlign = 'right';
     g.shadowColor = 'rgba(0,0,0,0.8)'; g.shadowOffsetX = 1; g.shadowOffsetY = 1; g.fillStyle = 'rgba(255,255,255,0.9)';
     g.fillText(`${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}Z`, W - m, m);
-    g.fillText(`BWC-0451  ${LEVELS[LV].name}`, W - m, m + sz * 1.15);
+    g.fillText(`BWC-0451  ${L.name}`, W - m, m + sz * 1.15);
     if (Math.floor(now / 1000) % 2) { g.fillStyle = '#ff3b30'; g.beginPath(); g.arc(W - m - sz * 0.4, m + sz * 2.75, sz * 0.28, 0, 7); g.fill(); }
     g.restore();
   }
@@ -3780,7 +3803,7 @@ function drawHUD() {
   if (state === 'play') {
     g.fillStyle = interactTarget ? '#fff' : 'rgba(255,255,255,0.4)'; g.beginPath(); g.arc(W / 2, H / 2, interactTarget ? 3 : 1.8, 0, 7); g.fill();
     if (interactTarget) {
-      const n = { water: 'Pick up almond water', battery: 'Pick up batteries', note: 'Read note', soda: 'Drink the soda', ration: 'Eat the Royal Ration' }[interactTarget.type];
+      const n = { breaker: 'Throw the breaker', water: 'Pick up almond water', battery: 'Pick up batteries', note: 'Read note', soda: 'Drink the soda', ration: 'Eat the Royal Ration' }[interactTarget.type];
       g.font = `600 15px ${UI}`; const tw = g.measureText(n).width + 50, px = W / 2 - tw / 2, py = H / 2 + 34;
       g.fillStyle = 'rgba(0,0,0,0.55)'; pill(px, py, tw, 30, 15); g.fill(); g.strokeStyle = 'rgba(255,255,255,0.18)'; g.stroke();
       g.fillStyle = '#e8d27a'; pill(px + 6, py + 5, 20, 20, 4); g.fill(); g.fillStyle = '#17140a'; g.font = `700 13px ${UI}`; g.textAlign = 'center'; g.fillText(window.__touch?'USE':'E', px + 16, py + 15.5,19);
@@ -3873,6 +3896,103 @@ function sampleLightField(x,y,z){
   }
   renderer.roomAmbient=scale;
 }
+/* ================= horror director ================= */
+// Paces the scares. Quiet builds tension and an event spends it; never two at once, never while something is chasing you,
+// never in Calm mode, never in online games (the other player is the scare there). Each event is staged in the world,
+// heard from where it happens, and goes away on its own.
+const DIR = { next: 40, ev: null, mains: 1, skipped: false, count: 0, fig: null, last: '' };
+function dirReset() { DIR.next = 30 + Math.random() * 25; DIR.ev = null; DIR.mains = 1; DIR.skipped = false; DIR.count = 0; if (DIR.fig) DIR.fig.visible = false; for (const l of lightList) l.dirOff = 0; }
+// where a sound sits for the listener: pan by direction, quieter with distance, and muffled when walls are in the way
+function spatial(x, z) {
+  const dx = x - player.x, dz = z - player.z, d = Math.hypot(dx, dz), open = losFast(player.x, player.z, x, z);
+  return { pan: clamp(-Math.sin(Math.atan2(dx, dz) - player.yaw), -1, 1) * 0.9, vol: 1 / (1 + d / 7), freq: open ? 0 : 520 + 2400 / (1 + d / 4), type: 'lowpass', d, open };
+}
+function recAt(g, x, z, o = {}) { const S = spatial(x, z); return rec(g, { ...o, vol: (o.vol ?? 0.5) * S.vol, pan: S.pan, freq: S.freq || o.freq || 0, type: 'lowpass' }); }
+const facing = (x, z) => { const dx = x - player.x, dz = z - player.z, d = Math.hypot(dx, dz) || 1; return (-Math.sin(player.yaw) * dx - Math.cos(player.yaw) * dz) / d; };
+function openSpot(x, z) { const q = collide(x, z, 0.35); return Math.hypot(q[0] - x, q[1] - z) < 0.01; }
+function dirFigure() { // a plain dark shape of a person: no face, no detail, never one of the level's monsters
+  if (DIR.fig) return DIR.fig;
+  const m = new THREE.MeshBasicMaterial({ color: 0x040404 }), g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.05, 4, 10), m); body.position.y = 0.95; body.scale.set(1, 1, 0.62); g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), m); head.position.y = 1.78; g.add(head);
+  for (const s of [-1, 1]) { const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.62, 3, 6), m); arm.position.set(s * 0.26, 1.15, 0); arm.rotation.z = s * 0.06; g.add(arm); }
+  g.visible = false; scene.add(g); return (DIR.fig = g);
+}
+const DIR_EVENTS = {
+  steps: { w: () => 1.2, start(e) { e.n = 6 + Math.floor(Math.random() * 5); e.k = 0; e.dist = 7.5; e.wait = 0.4; } ,
+    tick(e, dt) { // footsteps keep pace behind you, coming closer, and stop the moment you turn round
+      const bx = player.x + Math.sin(player.yaw) * e.dist, bz = player.z + Math.cos(player.yaw) * e.dist;
+      if (facing(bx, bz) > -0.2) return true;
+      if ((e.wait -= dt) > 0) return false;
+      e.wait = 0.52 + Math.random() * 0.08; e.dist = Math.max(3.2, e.dist - 0.45);
+      recAt(REC[L.surface] ? L.surface : 'concrete', bx, bz, { vol: 0.75, rate: 0.9 + Math.random() * 0.08 });
+      return ++e.k >= e.n;
+    } },
+  slam: { w: () => 1, start(e) { const a = Math.random() * 6.28, d = 14 + Math.random() * 12; e.x = player.x + Math.sin(a) * d; e.z = player.z + Math.cos(a) * d; e.t = 0;
+      recAt('boom', e.x, e.z, { vol: 0.8, rate: 1.35 }); recAt('metal', e.x, e.z, { vol: 0.3, rate: 0.55 }); camShake = Math.max(camShake, 0.12); },
+    tick(e, dt) { return (e.t += dt) > 1; } },
+  cascade: { w: () => (L.dark || L.outdoor || LV === 3 || LID === 9 ? 0 : 1.4), start(e) { // the lights in front die one after another, towards you, then everything dims
+      const ahead = lightList.filter((l) => !l.off && (l.x - player.x) ** 2 + (l.z - player.z) ** 2 < 900 && facing(l.x, l.z) > 0.15).sort((a, b) => ((b.x - player.x) ** 2 + (b.z - player.z) ** 2) - ((a.x - player.x) ** 2 + (a.z - player.z) ** 2));
+      e.list = ahead.slice(0, 8); e.t = 0; e.hold = 4 + Math.random() * 3; if (!e.list.length) e.done = true; },
+    tick(e, dt) {
+      e.t += dt; const step = 0.42, all = e.list.length * step;
+      e.list.forEach((l, k) => { if (e.t > k * step && !l.dirOff) { l.dirOff = 1; recAt('click', l.x, l.z, { vol: 0.5, rate: 0.6 + Math.random() * 0.2 }); } });
+      if (e.t > all && !e.dimmed) { e.dimmed = true; sfxBlackout(); }
+      DIR.mains = e.t < all ? 1 - 0.5 * (e.t / all) : e.t < all + e.hold ? 0.32 : e.t < all + e.hold + 1 ? (Math.sin(e.t * 47) > 0 ? 1 : 0.3) : 1;
+      if (e.t > all + e.hold + 1 || e.done) { for (const l of e.list) l.dirOff = 0; DIR.mains = 1; return true; }
+      return false;
+    }, stop(e) { for (const l of e.list || []) l.dirOff = 0; DIR.mains = 1; } },
+  figure: { w: () => (L.run || L.outdoor ? 0 : 0.9), start(e) { // someone standing at the end of a long sightline
+      const fig = dirFigure(); e.t = 0; e.done = true;
+      for (const off of [0, 0.22, -0.22, 0.4, -0.4]) for (let d = 24; d >= 12; d -= 2) {
+        const a = player.yaw + off, x = player.x - Math.sin(a) * d, z = player.z - Math.cos(a) * d;
+        if (losFast(player.x, player.z, x, z) && openSpot(x, z)) { fig.position.set(x, floorAt(x, z), z); fig.rotation.y = Math.atan2(player.x - x, player.z - z); fig.visible = true; e.done = false; e.look = 0; return; }
+      } },
+    tick(e, dt) { const f = DIR.fig; e.t += dt;
+      const d = Math.hypot(f.position.x - player.x, f.position.z - player.z), look = facing(f.position.x, f.position.z);
+      if (look > 0.985 && player.light) e.look += dt;
+      if (e.done || d < 9 || e.t > 4 || e.look > 0.3) { if (!e.done && look > 0.9 && Math.random() < 0.35) rec('whisper', { vol: 0.12, pan: (Math.random() - 0.5) * 1.6 }); f.visible = false; return true; }
+      return false; }, stop() { if (DIR.fig) DIR.fig.visible = false; } },
+  phone: { w: () => (L.office || LV === 0 ? 0.7 : 0.2), start(e) { const a = Math.random() * 6.28, d = 12 + Math.random() * 14; e.x = player.x + Math.sin(a) * d; e.z = player.z + Math.cos(a) * d; e.rings = 3 + Math.floor(Math.random() * 3); e.k = 0; e.wait = 0; },
+    tick(e, dt) { // an old desk phone ringing somewhere; it stops halfway through a ring
+      if ((e.wait -= dt) > 0) return false;
+      if (e.k >= e.rings) return true;
+      const S = spatial(e.x, e.z), last = e.k === e.rings - 1, len = last ? 0.7 : 1.6;
+      phoneRing(len, 0.05 * S.vol, S.pan, S.freq); e.k++; e.wait = len + 2.4; return false;
+    } },
+  whisper: { w: () => (player.mind < 75 ? 0.8 : 0.15), start(e) { e.t = 0; rec('whisper', { vol: 0.22, pan: Math.random() < 0.5 ? -0.95 : 0.95, wet: false }); }, tick(e, dt) { return (e.t += dt) > 2; } },
+  skip: { w: () => (DIR.skipped || L.run || L.outdoor || LV === 3 || online() ? 0 : 0.35), start(e) { // the tape skips, and you are somewhere you were not
+      e.t = 0; e.done = true; const [ci, cj] = cellOf(player.x, player.z), here = exitSteps(ci, cj); if (here < 6) return;
+      const cand = [];
+      for (let di = -3; di <= 3; di++) for (let dj = -3; dj <= 3; dj++) { if (Math.abs(di) + Math.abs(dj) < 2) continue; const s = exitSteps(ci + di, cj + dj); if (s >= here - 1 && s <= here + 2 && !pillar(ci + di, cj + dj)) cand.push([ci + di, cj + dj]); }
+      if (!cand.length) return;
+      const [ti, tj] = cand[Math.floor(Math.random() * cand.length)], x = (ti + 0.5) * L.cs, z = (tj + 0.5) * L.cs;
+      if (!openSpot(x, z)) return;
+      e.to = [x, z]; e.done = false; DIR.skipped = true; },
+    tick(e, dt) { e.t += dt;
+      if (e.done) return true;
+      if (e.t > 0.18 && e.to) { player.x = e.to[0]; player.z = e.to[1]; e.to = null; rec('click', { vol: 0.35, rate: 1.6, wet: false }); }
+      return e.t > 0.5; } },
+};
+function phoneRing(len, vol, pan, freq) {
+  if (!AC) return; const t = AC.currentTime, g = AC.createGain(), am = AC.createGain(), lfo = AC.createOscillator(), lp = AC.createBiquadFilter(), pn = AC.createStereoPanner();
+  lp.type = 'lowpass'; lp.frequency.value = freq || 5000; pn.pan.value = pan;
+  for (const f of [440, 480]) { const o = AC.createOscillator(); o.type = 'square'; o.frequency.value = f * 2.1; o.connect(am); o.start(t); o.stop(t + len); }
+  lfo.frequency.value = 20; lfo.connect(am.gain); am.gain.value = 0.5; lfo.start(t); lfo.stop(t + len);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.setValueAtTime(vol, t + len - 0.02); g.gain.linearRampToValueAtTime(0, t + len);
+  am.connect(lp).connect(g).connect(pn).connect(master); if (acoustics) pn.connect(acoustics.send);
+}
+function directorUpdate(dt) {
+  for (const it of itemList) if (it.type === 'breaker' && it.anim != null) { it.anim += dt; const u = it.anim; it.pivot.rotation.x = u < 0.15 ? -0.5 + (u / 0.15) * 1.9 : u < 0.6 ? 1.4 : Math.max(-0.5, 1.4 - (u - 0.6) * 4); if (u > 1.2) it.anim = null; }
+  if (save.calm || online() || state !== 'play' || DEV.on) { if (DIR.ev) { DIR_EVENTS[DIR.ev.kind].stop?.(DIR.ev); DIR.ev = null; } DIR.mains = 1; return; }
+  if (DIR.ev) { const E = DIR_EVENTS[DIR.ev.kind]; if (E.tick(DIR.ev, dt)) { E.stop?.(DIR.ev); DIR.ev = null; DIR.next = levelTime + 28 + Math.random() * 40 - Math.min(15, DIR.count * 2); } return; }
+  const chased = creature.active && (creature.state === 'chase' || creature.state === 'rising');
+  if (levelTime < DIR.next || chased) { if (chased) DIR.next = Math.max(DIR.next, levelTime + 12); return; }
+  const kinds = Object.keys(DIR_EVENTS).filter((k) => k !== DIR.last), ws = kinds.map((k) => DIR_EVENTS[k].w()), tot = ws.reduce((a, b) => a + b, 0);
+  let r = Math.random() * tot, kind = kinds[0]; for (let k = 0; k < kinds.length; k++) if ((r -= ws[k]) <= 0) { kind = kinds[k]; break; }
+  directorFire(kind);
+}
+function directorFire(kind) { const e = { kind }; DIR_EVENTS[kind].start(e); DIR.ev = e; DIR.last = kind; DIR.count++; }
 const blackout = { t: 0, len: 1, next: 25 };
 function lightsUpdate(t) {
   sampleLightField(player.x,1.34,player.z);
@@ -3882,7 +4002,7 @@ function lightsUpdate(t) {
     const nearby=[];
     for(const l of lightList){
       const d2=(l.x-player.x)**2+(l.z-player.z)**2;
-      if(!l.off&&d2<676)nearby.push([d2,l]);
+      if((!l.off||l.fixed>levelTime)&&!l.dirOff&&d2<676)nearby.push([d2,l]);
     }
     nearby.sort((a,b)=>a[0]-b[0]);
     for(const e of nearby){
@@ -3898,13 +4018,14 @@ function lightsUpdate(t) {
     if (blackout.t <= 0 && levelTime > blackout.next) { blackout.t = 5 + Math.random() * 4; blackout.len = blackout.t; blackout.next = levelTime + blackout.t + 35 + Math.random() * 35; sfxBlackout(); }
     if (blackout.t > 0) { blackout.t -= 1 / 60; const u = 1 - blackout.t / blackout.len; mains = u < 0.06 || u > 0.9 ? (Math.sin(t * 40) > 0 ? 1 : 0.05) : 0.02; }
   }
-  LAMP_U.bakeK.value = LID === 5 ? Math.max(0.05, mains) : L.outdoor ? LAMP_U.bakeK.value : 1;
+  LAMP_U.bakeK.value = (LID === 5 ? Math.max(0.05, mains) : L.outdoor ? LAMP_U.bakeK.value : 1) * (L.outdoor ? 1 : DIR.mains);
   // Level !: the red lights pulse with the siren
   const siren = L.run && !save.calm ? 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * 3.4)) : 1;
   for (const l of lightList) {
-    let lv = (l.off ? 0.05 : 1) * mains * siren;
+    const dead = l.off && !(l.fixed > levelTime);
+    let lv = (dead ? 0.05 : l.dirOff ? 0.03 : 1) * mains * siren;
     const nearC = cd && (cd.x-l.x)**2+(cd.z-l.z)**2<196;
-    if (!l.off && !save.calm && mains > 0.5 && (l.flicker || nearC)) { const s = Math.sin(t * 23 + l.phase) + Math.sin(t * 7.1 + l.phase * 2); lv = (s > (nearC ? 0.2 : 1.3) ? 0.08 : 1) * siren; if (nearC && Math.random() < 0.02) lv = 0; }
+    if (!dead && !l.dirOff && !save.calm && mains > 0.5 && ((l.flicker && !(l.fixed > levelTime)) || nearC)) { const s = Math.sin(t * 23 + l.phase) + Math.sin(t * 7.1 + l.phase * 2); lv = (s > (nearC ? 0.2 : 1.3) ? 0.08 : 1) * siren; if (nearC && Math.random() < 0.02) lv = 0; }
     if (Math.abs(lv - l.level) > 0.01 && l.mesh) { const col = l.mesh.geometry.attributes.color; for (let k = l.start / 3; k < l.start / 3 + l.count; k++) col.setXYZ(k, lv, lv, lv); touched.add(col); l.level = lv; }
     if (l.beam) {l.beam.visible=ArcQuality.volumetrics&&lv>.1&&(l.x-camera.position.x)**2+(l.z-camera.position.z)**2<(save.quality>1?1056:540);l.beam.material.uniforms.level.value = lv * lv;}
   }
@@ -3960,7 +4081,7 @@ function frame(now) {
       devBeacon.children[0].scale.set(bs, 1, bs); devBeacon.children[1].scale.setScalar(bs); devBeacon.children[1].rotation.y += dt * 2;
     } updateChunks(player.x, player.z, 1);
     titleT = Math.max(0, titleT - dt);
-    updateSmilers(dt, t);
+    updateSmilers(dt, t); directorUpdate(dt);
     // hallucinations when the mind is fraying: a dark figure that is gone when you look again
     hallT -= dt;
     if (player.mind < 35 && hallT <= 0 && LV !== 3) {
@@ -4021,6 +4142,7 @@ function frame(now) {
   if (state === 'dead' || state === 'ending') { fade = 1; film.uniforms.fadeColor.value.set(state === 'ending' ? 0xffffff : 0x000000); }
   if (state === 'play' && levelTime < 1) { fade = 1 - levelTime; film.uniforms.fadeColor.value.set(0x000000); }
   if (state === 'play' && creature.active && creature.seen && creature.mesh && creature.mesh.userData.kind === 'hood') { const near = clamp(1 - Math.hypot(creature.x - player.x, creature.z - player.z) / 10, 0, 1); stat = Math.max(stat, near * 0.3); film.uniforms.grain.value += near * 0.12; film.uniforms.ab.value += near * 0.01; }
+  if (DIR.ev && DIR.ev.kind === 'skip' && !DIR.ev.done) stat = Math.max(stat, Math.sin(Math.min(1, DIR.ev.t / 0.5) * Math.PI) * 0.9);
   if (save.calm) { film.uniforms.warp.value=0;film.uniforms.grain.value=.012;film.uniforms.ab.value=.001;stat=0; }
   fade = Math.max(fade, pitFade);
   film.uniforms.fade.value = fade; film.uniforms.stat.value = stat;
@@ -4471,7 +4593,7 @@ function leaveOnline() {
   $$('reQuit').onclick = leaveOnline;
 }
 
-window.__bk = { creature, devSpawnMonster, pitCell, crawlHole, inHole, collide, edge, composer, OUT, setLevelTime: (t) => { levelTime = t; }, get exitCell() { return exitCell; }, get state() { return state; }, get tallMesh() { return tallMesh; }, get pitFade() { return pitFade; }, renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
+window.__bk = { DIR, directorFire, get itemList() { return itemList; }, get interactTarget() { return interactTarget; }, interact, creature, devSpawnMonster, pitCell, crawlHole, inHole, collide, edge, composer, OUT, setLevelTime: (t) => { levelTime = t; }, get exitCell() { return exitCell; }, get state() { return state; }, get tallMesh() { return tallMesh; }, get pitFade() { return pitFade; }, renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
 
 // stir the Poolrooms water: a wake behind you as you wade, a big splash when you drop in, and drips from the ceiling far above
 function stirWater(dt) {
