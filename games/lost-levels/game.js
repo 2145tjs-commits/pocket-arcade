@@ -2850,8 +2850,8 @@ const recLoops = {};
 window.__sfxDebug = { REC, recLoops, state: () => ({ ac: AC && AC.state, amb: !!(humNodes && humNodes.amb) }), fire: () => { for (const s of ['carpet', 'concrete', 'metal', 'water', 'grass', 'tile']) sfxStep(s, false, false); sfxStep('carpet', true, false); sfxStep('carpet', false, true); sfxCreatureStep(10, 0.5); sfxGiantStep(30, 1); sfxMoan(20); sfxChase(); sfxJumpscare(); sfxSmilerRush(0.3); sfxWhisper(); sfxPickup('battery'); sfxPickup('water'); sfxCan(); sfxBlackout(); sfxPaper(); sfxClick(); sfxDrink(); for (let i = 0; i < 6; i++) sfxDistant(); } };
 function startRecLoops() { // the real fluorescent hum and ballast buzz replace most of the synthesized hum; a recorded room tone sits under it
   if (!AC || !humNodes) return;
-  const loopInto = (g, dest, vol) => { if (recLoops[g] || !REC[g] || !REC[g][0]) return; const s = AC.createBufferSource(); s.buffer = REC[g][0]; s.loop = true; const gn = AC.createGain(); gn.gain.value = vol; s.connect(gn).connect(dest); s.start(AC.currentTime, Math.random() * s.buffer.duration * 0.9); recLoops[g] = gn; };
-  loopInto('hum', humNodes.hg, 2.2); loopInto('buzz', humNodes.hg, 0.9);
+  const loopInto = (g, dest, vol, lp = 0) => { if (recLoops[g] || !REC[g] || !REC[g][0]) return; const s = AC.createBufferSource(); s.buffer = REC[g][0]; s.loop = true; const gn = AC.createGain(); gn.gain.value = vol; let n = s; if (lp) { const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; f.Q.value = 0.5; n.connect(f); n = f; } n.connect(gn).connect(dest); s.start(AC.currentTime, Math.random() * s.buffer.duration * 0.9); recLoops[g] = gn; };
+  loopInto('hum', humNodes.hg, 1.6); loopInto('buzz', humNodes.hg, 0.22, 2600); // the buzz is just a faint edge on the hum
   if (recLoops.hum) humNodes.hsyn.gain.setTargetAtTime(0.25, AC.currentTime, 0.5);
   if (!humNodes.amb) { humNodes.amb = AC.createGain(); humNodes.amb.gain.value = 0; humNodes.amb.connect(master); }
   loopInto('ambience', humNodes.amb, 1);
