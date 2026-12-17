@@ -2945,7 +2945,8 @@ function updatePlayer(dt) {
   if (p.light && !DEV.on) { p.battery = Math.max(0, p.battery - 1.1 * dt); if (p.battery === 0) { p.light = false; sfxClick(); } }
   if (nightshot && !DEV.on) { p.battery = Math.max(0, p.battery - 0.45 * dt); if (p.battery === 0) { nightshot = false; sfxClick(); toast('NightShot: battery dead'); } }
   irLight.intensity = nightshot ? 9 : 0;
-  flashlight.intensity = p.light ? 55 * (p.battery < 15 && !save.calm ? (Math.random() < 0.08 ? 0.2 : 0.8) : 1) : 0;
+  // without the bounce-light pass (Low and Medium), the torch carries the light it would have bounced, so dark levels never go black
+  flashlight.intensity = p.light ? 55 * (aoPass.enabled ? 1 : L.dark ? 1.35 : 1.15) * (p.battery < 15 && !save.calm ? (Math.random() < 0.08 ? 0.2 : 0.8) : 1) : 0;
   // the mind slowly wears down; darkness and the creature make it worse
   const dark = !p.light && nearestLight(p.x, p.z) > (LV === 1 ? 12 : LV === 2 ? 8 : 7.5);
   let drain = mon || DEV.on ? 0 : LV === 3 ? (giant.seen ? 2.6 : giant.near < 30 ? 1 : abyss(...cellOf(p.x, p.z)) ? 0.2 : -0.5) : 0.12 + (dark ? (L.darkDrain ?? 0.55) : 0) + (creature.seen ? 3.5 : 0) + (creature.active && Math.hypot(creature.x - p.x, creature.z - p.z) < 12 ? 1.2 : 0);
