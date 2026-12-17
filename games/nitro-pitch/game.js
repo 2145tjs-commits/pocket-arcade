@@ -18,7 +18,7 @@ const TINT = [0x6fb6ff, 0xffa64d], FLAME = [0x8fe3ff, 0xffd27a];
 try { if (chrome.extension.getViews({ type: 'popup' }).includes(window)) document.documentElement.classList.add('popup'); } catch { /* not an extension page */ }
 
 const SAVE_KEY = 'nitro-pitch-3';
-const settings = { carsV: 2, styles: [0, 0], fov: 105, dist: 1, ballCam: true, shake: true, replays: true, mode: '1v1', diff: 1, minutes: 5, netName: '', netSize: 2, garage: [{}, {}] };
+const settings = { carsV: 2, styles: [0, 0], fov: 105, dist: 1, ballCam: true, shake: true, replays: true, mode: '1v1', diff: 1, minutes: 5, netName: '', netSize: 2, garage: [{}, {}], map: 'rotate', mapIdx: 0 };
 try { const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); if (saved.carsV !== 2) delete saved.styles; delete saved.carsV; Object.assign(settings, saved); } catch { /* fresh */ }
 if (!Array.isArray(settings.garage)) settings.garage = [{}, {}]; while (settings.garage.length < 2) settings.garage.push({});
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(settings)); } catch { /* blocked */ } };
@@ -31,7 +31,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 renderer.setScissorTest(true);
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x8796a6, 180, 620);
-scene.add(new THREE.HemisphereLight(0xdcebff, 0x3a5a34, 3.5)); // kept low so the overhead light's shadows read clearly
+const hemi = new THREE.HemisphereLight(0xdcebff, 0x3a5a34, 3.5); scene.add(hemi); // kept low so the overhead light's shadows read clearly
 const sun = new THREE.DirectionalLight(0xfff6e8, 4.3); sun.position.set(0, 120, 0); scene.add(sun); scene.add(sun.target);
 // reflections: a soft studio-like environment the car paint, ball and floor reflect (three.js RoomEnvironment, open source)
 // reflections go on the cars, ball and goals only: on the pitch they filled in every shadow
@@ -52,16 +52,104 @@ function canvasTex(w, h, draw, repeat) {
   return t;
 }
 
+/* ================= arenas ================= */
+// Nitro Pitch's own arenas. The pitch, walls and goals are identical everywhere (physics never changes); each arena
+// has its own sky, lighting, pitch surface, stands, roof and weather. Matches rotate through them.
+const MAPS = {
+  stadium: { name: 'Nitro Stadium', sub: 'Day', sky: { stops: [[0, '#1d4f91'], [0.32, '#3f74b0'], [0.47, '#7fa3c4'], [0.5, '#aebfcd'], [0.56, '#98a7b3'], [1, '#4d5862']], clouds: 'rgba(235,240,248,0.26)' },
+    fog: [0x8796a6, 180, 620], hemi: [0xdcebff, 0x3a5a34, 3.5], sun: [0xfff6e8, 4.3], exp: 0.88, lowSun: { deg: 35.5, dir: [0.83, 0.56] },
+    floor: 'grass', turf: ['#1f6c23', 'rgba(190,255,140,0.11)', 'rgba(0,30,0,0.20)'], ramp: [0xffffff, 0x86bcff, 0xffb27a], glass: [0xd8f0ff, 0x0d1a30, 0.24], trim: 0xeaf6ff,
+    seats: [0x2b3448, 0x323c52, 0x173f7a, 0x8a3f12], riser: 0x1a2030, roof: 0x8d97a3, steel: 0x5d6875, lamp: 0xfffbf0, ceil: [0x9fb3c6, 0.14], roofStyle: 'arches' },
+  night: { name: 'Nitro Stadium', sub: 'Night', sky: { stops: [[0, '#05060f'], [0.3, '#151a3a'], [0.44, '#3a2f63'], [0.49, '#a2577a'], [0.5, '#e6896a'], [0.53, '#4a2a4a'], [1, '#07070c']], clouds: 'rgba(70,80,130,0.35)', stars: 700 },
+    fog: [0x1a1830, 170, 600], hemi: [0x8ea8ff, 0x1c2a22, 1.7], sun: [0xf4f6ff, 5.6], exp: 0.95, lowSun: null, beams: [0x58b4ff, 0xff9a4a, 0xffffff],
+    floor: 'grass', turf: ['#1c6a28', 'rgba(170,255,170,0.10)', 'rgba(0,25,10,0.22)'], ramp: [0xd8dde6, 0x6aa8ff, 0xff9a5a], glass: [0xb8d4ff, 0x10204a, 0.2], trim: 0xffffff,
+    seats: [0x1b2236, 0x222a40, 0x133a7a, 0x7a3510], riser: 0x10141f, roof: 0x4a5260, steel: 0x3a4250, lamp: 0xffffff, ceil: [0x6a7fa0, 0.08], roofStyle: 'arches' },
+  hall: { name: 'Spotlight Hall', sub: 'Indoor', sky: null, fog: [0x070812, 130, 420], hemi: [0x7a88d8, 0x1a1428, 1.35], sun: [0xf0f2ff, 5.4], exp: 1.0, lowSun: null,
+    beams: [0x4a7dff, 0x9a5cff, 0xff8a3a, 0x3ad0ff], gobos: true,
+    floor: 'grass', turf: ['#1d6127', 'rgba(150,255,180,0.09)', 'rgba(0,20,20,0.25)'], ramp: [0xb8c0d0, 0x5a8cff, 0xff8a4a], glass: [0xa8c0ff, 0x1a1040, 0.18], trim: 0xd8e4ff,
+    seats: [0x1a1a2a, 0x222236, 0x1a2f66, 0x66301a], riser: 0x0c0c14, roof: 0x16161e, steel: 0x2a2c36, lamp: 0xeef2ff, ceil: [0x404860, 0.05], roofStyle: 'hall' },
+  dome: { name: 'Abyss Dome', sub: 'Undersea', sky: { stops: [[0, '#0a5a8a'], [0.25, '#06406a'], [0.45, '#03284a'], [0.5, '#021d36'], [1, '#010a14']], rays: true },
+    fog: [0x05304e, 70, 330], hemi: [0x6fc8ff, 0x0a2030, 2.2], sun: [0xbfe6ff, 4.6], exp: 0.95, lowSun: null, weather: 'bubbles',
+    floor: 'hex', ramp: [0x8a96a8, 0x4aa8ff, 0xff9a4a], glass: [0x7fe0ff, 0x053048, 0.16], trim: 0x7fe8ff,
+    seats: [0x14283c, 0x18304a, 0x12407a, 0x6a3a1a], riser: 0x0a1622, roof: 0x9a5a2c, steel: 0xb8692e, lamp: 0xffb46a, ceil: [0x7fd0ff, 0.06], roofStyle: 'dome' },
+  dusk: { name: 'Sunset Bay', sub: 'Dusk', sky: { stops: [[0, '#1c2a5c'], [0.3, '#5e4a8a'], [0.42, '#d8707c'], [0.48, '#ffb06a'], [0.5, '#ffd89a'], [0.55, '#9a6a58'], [1, '#2e2222']], clouds: 'rgba(255,180,150,0.32)' },
+    fog: [0xb07a6a, 170, 600], hemi: [0xffcfb0, 0x4a3a28, 3.0], sun: [0xffd0a0, 4.0], exp: 0.9, lowSun: { deg: 24, dir: [-0.9, 0.42] },
+    floor: 'grass', turf: ['#2a6a20', 'rgba(255,230,150,0.10)', 'rgba(20,20,0,0.20)'], ramp: [0xf2e2cf, 0x86bcff, 0xffb27a], glass: [0xffe2c8, 0x2a1408, 0.22], trim: 0xfff0d8,
+    seats: [0x4a3030, 0x563834, 0x24407a, 0x8a4418], riser: 0x2a1a18, roof: 0xc8a888, steel: 0x6a5040, lamp: 0xffe2b0, ceil: [0xd6a888, 0.1], roofStyle: 'arches' },
+  frost: { name: 'Frostpeak', sub: 'Snow', sky: { stops: [[0, '#7c90a6'], [0.38, '#b2c0ce'], [0.49, '#e2e9f0'], [0.5, '#eef3f7'], [0.56, '#cdd6de'], [1, '#8c97a2']], clouds: 'rgba(255,255,255,0.4)' },
+    fog: [0xc8d3dd, 110, 470], hemi: [0xeef4ff, 0x7a8a90, 3.4], sun: [0xf4f8ff, 3.3], exp: 0.88, lowSun: null, weather: 'snow',
+    floor: 'grass', turf: ['#3a7350', 'rgba(235,250,255,0.17)', 'rgba(20,40,40,0.16)'], frost: true, ramp: [0xf4f8fc, 0x9cc8ff, 0xffc29a], glass: [0xeaf6ff, 0x1a2a3a, 0.26], trim: 0xf4fbff,
+    seats: [0xc4ced8, 0xb2bdc8, 0x5a86c8, 0xc87a4a], riser: 0x8a96a3, roof: 0xe9eef3, steel: 0x9aa6b2, lamp: 0xf4f8ff, ceil: [0xdde7f0, 0.12], roofStyle: 'arches' },
+};
+const MAP_ORDER = ['stadium', 'night', 'hall', 'dome', 'dusk', 'frost'];
+let MAP = MAPS.stadium, mapId = 'stadium';
+let arenaRoot = new THREE.Group(); scene.add(arenaRoot);
+const arenaTick = []; // per-frame animation of the current arena: searchlights, weather
+const mapName = (id) => { const m = MAPS[id]; return m ? (m.sub && id !== 'stadium' && m.name === 'Nitro Stadium' ? `${m.name} (${m.sub})` : m.name) : id; };
+function applyMapLights() {
+  hemi.color.setHex(MAP.hemi[0]); hemi.groundColor.setHex(MAP.hemi[1]); hemi.intensity = MAP.hemi[2];
+  sun.color.setHex(MAP.sun[0]); sun.intensity = MAP.sun[1];
+  scene.fog.color.setHex(MAP.fog[0]); scene.fog.near = MAP.fog[1]; scene.fog.far = MAP.fog[2];
+  renderer.toneMappingExposure = MAP.exp;
+}
+// light beams: long additive cones (searchlights in the stands, moving stage lights indoors)
+const beamMat = (color) => new THREE.ShaderMaterial({
+  uniforms: { c: { value: new THREE.Color(color) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+  vertexShader: 'varying float vY; varying vec3 vN, vV; void main(){ vY = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+  fragmentShader: 'uniform vec3 c; varying float vY; varying vec3 vN, vV; void main(){ float edge = pow(abs(dot(vN, vV)), 1.6); gl_FragColor = vec4(c * 0.22 * pow(vY, 1.6) * edge, 1.0); }',
+});
+function addBeams(list, colors) {
+  const geo = new THREE.CylinderGeometry(0.35, 7, 90, 24, 1, true); geo.translate(0, -45, 0); // tip at the origin, opening downward along -y
+  list.forEach(([x, y, z, aim, phase], i) => {
+    const pivot = new THREE.Group(); pivot.position.set(x, y, z);
+    const cone = new THREE.Mesh(geo, beamMat(colors[i % colors.length])); cone.renderOrder = 6; pivot.add(cone);
+    arenaRoot.add(pivot);
+    arenaTick.push((dt, t) => { const a = aim(t + phase); pivot.rotation.set(a[0], a[1], 0, 'YXZ'); });
+  });
+}
+function addWeather(kind) {
+  const N = kind === 'snow' ? 2600 : 900, pos = new Float32Array(N * 3), spd = new Float32Array(N);
+  const R = [120, 70, 150];
+  for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - 0.5) * 2 * R[0]; pos[i * 3 + 1] = Math.random() * R[1]; pos[i * 3 + 2] = (Math.random() - 0.5) * 2 * R[2]; spd[i] = 0.6 + Math.random() * 0.8; }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const tex = canvasTex(64, 64, (g, w, h) => { const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    if (kind === 'snow') { gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); }
+    else { gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.7, 'rgba(200,240,255,0.15)'); gr.addColorStop(0.86, 'rgba(220,250,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); }
+    g.fillStyle = gr; g.fillRect(0, 0, w, h); });
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: tex, size: kind === 'snow' ? 0.32 : 0.45, transparent: true, depthWrite: false, opacity: kind === 'snow' ? 0.9 : 0.7 }));
+  pts.frustumCulled = false; arenaRoot.add(pts);
+  arenaTick.push((dt, t) => {
+    for (let i = 0; i < N; i++) {
+      const k = i * 3;
+      if (kind === 'snow') { pos[k + 1] -= dt * 2.2 * spd[i]; pos[k] += Math.sin(t * 0.7 + i) * dt * 0.6; pos[k + 2] += Math.cos(t * 0.5 + i * 1.3) * dt * 0.5; if (pos[k + 1] < 0) pos[k + 1] += R[1]; }
+      else { pos[k + 1] += dt * 1.6 * spd[i]; pos[k] += Math.sin(t * 2 + i) * dt * 0.4; if (pos[k + 1] > R[1]) pos[k + 1] -= R[1]; }
+    }
+    geo.attributes.position.needsUpdate = true;
+  });
+}
+function disposeTree(o) {
+  o.traverse((n) => {
+    if (n.geometry) n.geometry.dispose();
+    if (n.material) for (const m of [].concat(n.material)) { for (const k of ['map', 'normalMap', 'bumpMap', 'emissiveMap', 'alphaMap']) if (m[k] && !m[k].userData.keep) m[k].dispose(); m.dispose(); }
+  });
+}
+
 /* ---------- sky ---------- */
-// a bright daytime sky with soft clouds, seen through the stadium's open roof
-{
-  const tex = canvasTex(256, 1024, (g, w, h) => {
-    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#1d4f91'); gr.addColorStop(0.32, '#3f74b0'); gr.addColorStop(0.47, '#7fa3c4'); gr.addColorStop(0.5, '#aebfcd'); gr.addColorStop(0.56, '#98a7b3'); gr.addColorStop(1, '#4d5862');
-    g.fillStyle = gr; g.fillRect(0, 0, w, h);
-    for (let k = 0; k < 70; k++) { const x = Math.random() * w, y = h * (0.12 + Math.random() * 0.34), rx = 20 + Math.random() * 60, ry = 4 + Math.random() * 9; const cg = g.createRadialGradient(x, y, 0, x, y, rx); cg.addColorStop(0, 'rgba(235,240,248,0.26)'); cg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = cg; g.save(); g.translate(x, y); g.scale(1, ry / rx); g.beginPath(); g.arc(0, 0, rx, 0, 7); g.fill(); g.restore(); }
+// each arena's sky dome: daytime clouds, a starry night, an ocean seen from below, or a dark hall ceiling
+function buildSky() {
+  const S = MAP.sky;
+  const tex = canvasTex(512, 1024, (g, w, h) => {
+    const stops = S ? S.stops : [[0, '#020308'], [0.5, '#06070d'], [1, '#020205']];
+    const gr = g.createLinearGradient(0, 0, 0, h); for (const [o, c] of stops) gr.addColorStop(o, c); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    if (S && S.stars) for (let k = 0; k < S.stars; k++) { const y = Math.random() * h * 0.46, a = 0.3 + Math.random() * 0.7; g.fillStyle = `rgba(255,255,255,${a * (1 - y / (h * 0.5))})`; const r = Math.random() < 0.08 ? 1.6 : 0.8; g.fillRect(Math.random() * w, y, r, r); }
+    if (S && S.clouds) for (let k = 0; k < 80; k++) { const x = Math.random() * w, y = h * (0.12 + Math.random() * 0.34), rx = 30 + Math.random() * 110, ry = 5 + Math.random() * 14; const cg = g.createRadialGradient(x, y, 0, x, y, rx); cg.addColorStop(0, S.clouds); cg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = cg; g.save(); g.translate(x, y); g.scale(1, ry / rx); g.beginPath(); g.arc(0, 0, rx, 0, 7); g.fill(); g.restore(); }
+    if (S && S.rays) { // sunlight from the surface, far above, falling through the water
+      for (let k = 0; k < 40; k++) { const x = Math.random() * w, wd = 6 + Math.random() * 30; const rg = g.createLinearGradient(0, 0, 0, h * 0.5); rg.addColorStop(0, 'rgba(170,235,255,0.22)'); rg.addColorStop(1, 'rgba(170,235,255,0)'); g.fillStyle = rg; g.save(); g.translate(x, 0); g.transform(1, 0, (Math.random() - 0.5) * 0.4, 1, 0, 0); g.fillRect(-wd / 2, 0, wd, h * 0.5); g.restore(); }
+      for (let k = 0; k < 160; k++) { g.fillStyle = 'rgba(190,240,255,0.25)'; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h * 0.08, 6 + Math.random() * 20, 1 + Math.random() * 2, 0, 0, 7); g.fill(); }
+    }
   });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false }));
-  scene.add(sky);
+  arenaRoot.add(sky);
 }
 
 /* ---------- stadium shadow ----------
@@ -70,7 +158,7 @@ function canvasTex(w, h, draw, repeat) {
    and the roof arches and stored as a mask at floor level. A point at height y looks the mask up shifted away
    from the sun by y / tan(sun height), so it also falls on the walls, the cars and the ball as they drive through it. */
 const STAD_D = new THREE.Vector2(0.83, 0.56).normalize(); // horizontal direction toward the low sun
-const STAD_K = 1 / Math.tan(THREE.MathUtils.degToRad(35.5)); // horizontal run per unit of height
+let STAD_K = 1 / Math.tan(THREE.MathUtils.degToRad(35.5)); // horizontal run per unit of height (set per arena)
 const shadeU = { stadMask: { value: null }, stadD: { value: STAD_D }, stadK: { value: STAD_K } };
 const STAD_GLSL = `
   { vec2 sp = vStadW.xz - stadD * max(vStadW.y, 0.0) * stadK;
@@ -99,7 +187,9 @@ const shadeTree = (o) => o.traverse((n) => { if (n.material) (Array.isArray(n.ma
 function bakeStadiumShadow({ per, off, oEdge, yEdge, arches }) {
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 1280;
   const g = cv.getContext('2d'), s = cv.width / 192, X = (x) => (x + 96) * s, Y = (z) => (z + 120) * s;
-  g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = MAP.lowSun ? '#000' : '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+  if (MAP.lowSun) { STAD_D.set(MAP.lowSun.dir[0], MAP.lowSun.dir[1]).normalize(); STAD_K = 1 / Math.tan(THREE.MathUtils.degToRad(MAP.lowSun.deg)); shadeU.stadK.value = STAD_K; }
+  if (MAP.lowSun) {
   // lit = sunlight that gets in past the inner edge of the roof canopy
   const sx = -STAD_D.x * yEdge * STAD_K, sz = -STAD_D.y * yEdge * STAD_K;
   g.filter = `blur(${(0.9 * s).toFixed(1)}px)`; g.fillStyle = '#fff'; g.beginPath();
@@ -108,6 +198,8 @@ function bakeStadiumShadow({ per, off, oEdge, yEdge, arches }) {
   g.filter = `blur(${(0.35 * s).toFixed(1)}px)`; g.strokeStyle = '#000'; g.lineCap = 'round';
   for (const { pts, w } of arches) { g.lineWidth = w * s; g.beginPath(); pts.forEach((v, i) => g[i ? 'lineTo' : 'moveTo'](X(v.x - STAD_D.x * v.y * STAD_K), Y(v.z - STAD_D.y * v.y * STAD_K))); g.stroke(); }
   g.filter = 'none';
+  }
+  if (shadeU.stadMask.value) shadeU.stadMask.value.dispose();
   const t = new THREE.CanvasTexture(cv); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
   shadeU.stadMask.value = t;
 }
@@ -188,7 +280,7 @@ function ring(per, prof, mat, colorAt, uScale = 6, vScale = 6, skip = null) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx); geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, mat); scene.add(mesh); return mesh;
+  const mesh = new THREE.Mesh(geo, mat); arenaRoot.add(mesh); return mesh;
 }
 function buildArena() {
   const per = perimeter(), prof = profile(), M = per.length, K = prof.length;
@@ -220,21 +312,21 @@ function buildArena() {
   };
   const white = new THREE.Color(1, 1, 1);
   // the ramp: neutral metal along the sides, warming to the team colour toward each end
-  const rampGeo = wallGeo(0, jTop, (p) => { const { team, f } = teamMix(p.z, 1.05); return tmp.copy(white).lerp(team ? new THREE.Color(0xffb27a) : new THREE.Color(0x86bcff), smooth(0.35, 1, f) * 0.75); });
+  const rampGeo = wallGeo(0, jTop, (p) => { const { team, f } = teamMix(p.z, 1.05); return tmp.set(MAP.ramp[0]).lerp(new THREE.Color(team ? MAP.ramp[2] : MAP.ramp[1]), smooth(0.35, 1, f) * 0.75); });
   const rampMat = new THREE.MeshStandardMaterial({ map: panelTex, vertexColors: true, roughness: 0.42, metalness: 0.45, side: THREE.DoubleSide });
   stadiumShade(rampMat);
-  const ramp = new THREE.Mesh(rampGeo, rampMat); ramp.receiveShadow = true; scene.add(ramp);
-  const glassGeo = wallGeo(jTop, K - 1, (p) => { const { team, f } = teamMix(p.z, 1.2); return tmp.set(0xd8f0ff).lerp(team ? cO : cB, f); });
-  const glass = new THREE.Mesh(glassGeo, new THREE.MeshStandardMaterial({ vertexColors: true, map: hexTex, transparent: true, opacity: 0.24, roughness: 0.08, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false, emissive: 0x0d1a30, emissiveIntensity: 0.3 }));
-  glass.renderOrder = 2; scene.add(glass);
+  const ramp = new THREE.Mesh(rampGeo, rampMat); ramp.receiveShadow = true; arenaRoot.add(ramp);
+  const glassGeo = wallGeo(jTop, K - 1, (p) => { const { team, f } = teamMix(p.z, 1.2); return tmp.set(MAP.glass[0]).lerp(team ? cO : cB, f); });
+  const glass = new THREE.Mesh(glassGeo, new THREE.MeshStandardMaterial({ vertexColors: true, map: hexTex, transparent: true, opacity: MAP.glass[2], roughness: 0.08, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false, emissive: MAP.glass[1], emissiveIntensity: 0.3 }));
+  glass.renderOrder = 2; arenaRoot.add(glass);
   // glowing LED trim along the top of the ramp, blue at the blue end through white to orange
-  const trimCol = (p) => { const { team, f } = teamMix(p.z, 1.3); return tmp.set(0xeaf6ff).lerp(team ? cO : cB, smooth(0.05, 0.6, f)).multiplyScalar(1.6); };
+  const trimCol = (p) => { const { team, f } = teamMix(p.z, 1.3); return tmp.set(MAP.trim).lerp(team ? cO : cB, smooth(0.05, 0.6, f)).multiplyScalar(1.6); };
   const mouth = (p, q) => p.end && q.end && Math.abs((p.x + q.x) / 2) < GW;
   ring(per, [[-0.02, WALL_TOP - 0.05], [-0.02, WALL_TOP + 0.32]], new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }), trimCol, 6, 6, mouth);
   // thinner trim where the floor meets the ramp
   ring(per, [[-RE + 0.02, 0.025], [-RE - 0.5, 0.025]], new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85, side: THREE.DoubleSide, toneMapped: false }), (p) => trimCol(p).multiplyScalar(0.8), 6, 6, mouth);
   // ceiling seam
-  { const pts = per.map((p) => new THREE.Vector3(p.x, H - RE, p.z)); pts.push(pts[0].clone()); scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.6 }))); }
+  { const pts = per.map((p) => new THREE.Vector3(p.x, H - RE, p.z)); pts.push(pts[0].clone()); arenaRoot.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.6 }))); }
   // glass mullions: slim metal posts holding the glass panels
   {
     const posts = [], perLen = []; let acc = 0;
@@ -243,7 +335,7 @@ function buildArena() {
     const ph = H - RE - WALL_TOP, postGeo = new THREE.BoxGeometry(0.22, ph, 0.22);
     const pm = new THREE.InstancedMesh(postGeo, new THREE.MeshStandardMaterial({ color: 0xc9d2dc, roughness: 0.35, metalness: 0.7 }), posts.length);
     const m4 = new THREE.Matrix4(); posts.forEach((p, i) => { m4.makeTranslation(p.x + p.gx * 0.12, WALL_TOP + ph / 2, p.z + p.gz * 0.12); pm.setMatrixAt(i, m4); });
-    scene.add(pm);
+    arenaRoot.add(pm);
   }
 
   // ----- the pitch -----
@@ -257,8 +349,18 @@ function buildArena() {
   const floorTex = canvasTex(FW, FH, (g, w, h) => {
     const s = w / (2 * W), X = (x) => (x + W) * s, Z = (z) => (L + z) * s, TC = ['10,80,235', '240,95,0'];
     // turf: bright green with strong mowing bands across the pitch and a faint lengthwise check
-    g.fillStyle = '#1f6c23'; g.fillRect(0, 0, w, h);
-    const band = 4.27 * s; for (let k = 0; k * band < h; k++) { g.fillStyle = k % 2 ? 'rgba(190,255,140,0.11)' : 'rgba(0,30,0,0.20)'; g.fillRect(0, k * band, w, band + 1); }
+    if (MAP.floor === 'hex') { // undersea: dark metal hex tiles with glowing seams
+      g.fillStyle = '#142233'; g.fillRect(0, 0, w, h);
+      const r = 1.6 * s, dx = r * 1.5, dy = r * Math.sqrt(3);
+      for (let x = -r, i = 0; x < w + r; x += dx, i++) for (let y = (i % 2 ? dy / 2 : 0) - dy; y < h + dy; y += dy) {
+        g.beginPath(); for (let k = 0; k < 6; k++) { const an = (Math.PI / 3) * k; g[k ? 'lineTo' : 'moveTo'](x + r * 0.94 * Math.cos(an), y + r * 0.94 * Math.sin(an)); } g.closePath();
+        const v = 30 + Math.random() * 14; g.fillStyle = `rgb(${v * 0.6 | 0},${v * 0.9 | 0},${v * 1.25 | 0})`; g.fill(); g.strokeStyle = 'rgba(90,190,255,0.35)'; g.lineWidth = 0.08 * s; g.stroke();
+      }
+    } else {
+    g.fillStyle = MAP.turf[0]; g.fillRect(0, 0, w, h);
+    const band = 4.27 * s; for (let k = 0; k * band < h; k++) { g.fillStyle = k % 2 ? MAP.turf[1] : MAP.turf[2]; g.fillRect(0, k * band, w, band + 1); }
+    if (MAP.frost) for (let k = 0; k < 60000; k++) { g.fillStyle = `rgba(240,250,255,${0.08 + Math.random() * 0.22})`; g.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); }
+    }
     const lane = 5.12 * s; for (let k = 0; k * lane < w; k++) if (k % 2) { g.fillStyle = 'rgba(255,255,220,0.035)'; g.fillRect(k * lane, 0, lane, h); }
     const vg = g.createRadialGradient(w / 2, h / 2, w * 0.15, w / 2, h / 2, h * 0.72); vg.addColorStop(0, 'rgba(255,255,210,0.05)'); vg.addColorStop(1, 'rgba(0,25,0,0.16)'); g.fillStyle = vg; g.fillRect(0, 0, w, h);
     const line = (wd = 0.2, a = 0.92) => { g.strokeStyle = `rgba(248,250,244,${a})`; g.lineWidth = wd * s; };
@@ -311,6 +413,7 @@ function buildArena() {
   floorTex.anisotropy = renderer.capabilities.getMaxAnisotropy?.() || 8;
   // real turf: a tile of thousands of mown blades (colour + matching normal map), a softer clump layer on top,
   // and close to the camera a few stacked "shells" of blades so the grass has actual depth
+  const { GT, grassTex, nrmTex, clumpTex, tile } = buildArena.grass ||= (() => {
   const GT = 1.2; // metres per grass tile
   const blades = []; for (let k = 0; k < 26000; k++) blades.push({ x: Math.random(), y: Math.random(), l: 0.006 + Math.random() * 0.012, a: -Math.PI / 2 + (Math.random() - 0.5) * 1.1, w: 1.2 + Math.random() * 1.6, v: Math.random(), hue: Math.random() });
   const drawBlades = (g, n, colour) => {
@@ -353,6 +456,9 @@ function buildArena() {
         gr.addColorStop(0, dry ? 'rgba(170,150,95,0.22)' : 'rgba(70,95,60,0.22)'); gr.addColorStop(1, 'rgba(128,128,128,0)'); g.fillStyle = gr; g.fillRect(x + ox - r, y + oy - r, 2 * r, 2 * r); } }
   }, true);
   clumpTex.colorSpace = THREE.NoColorSpace;
+  for (const t of [grassTex, nrmTex, clumpTex]) t.userData.keep = true;
+  return { GT, grassTex, nrmTex, clumpTex, tile };
+  })();
   // shared GLSL: grass colour at a world position, and the soft darkening where the pitch runs into the walls
   const TURF_GLSL = `
     uniform sampler2D tGrass, tClump;
@@ -366,17 +472,18 @@ function buildArena() {
       return mix(0.62, 1.0, smoothstep(0.0, 6.5, -d));
     }
 `;
-  const turf = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.92, metalness: 0, envMapIntensity: 0.05, normalMap: nrmTex, normalScale: new THREE.Vector2(0.9, 0.9) });
-  turf.onBeforeCompile = (sh) => {
+  const hexFloor = MAP.floor === 'hex';
+  const turf = hexFloor ? new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.32, metalness: 0.45, envMapIntensity: 0.7 }) : new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.92, metalness: 0, envMapIntensity: 0.05, normalMap: nrmTex, normalScale: new THREE.Vector2(0.9, 0.9) });
+  if (!hexFloor) turf.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { tGrass: { value: grassTex }, tClump: { value: clumpTex } });
     sh.vertexShader = 'varying vec3 vTurfW;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTurfW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = 'varying vec3 vTurfW;\n' + TURF_GLSL + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= grassAt(vTurfW.xz) * wallAO(vTurfW.xz);');
   };
-  landscape(turf, 'pitch'); turf.userData.noEnv = true; stadiumShade(turf);
-  const floor = new THREE.Mesh(fgeo, turf); floor.receiveShadow = true; scene.add(floor);
+  if (!hexFloor) { landscape(turf, 'pitch'); turf.userData.noEnv = true; } stadiumShade(turf);
+  const floor = new THREE.Mesh(fgeo, turf); floor.receiveShadow = true; arenaRoot.add(floor);
   // grass shells: stacked layers a few centimetres apart, each keeping only the blades tall enough to reach it.
   // They follow the camera and fade out by ~30 m, where the flat turf already reads the same.
-  if (!LOW_DETAIL) {
+  if (!LOW_DETAIL && !hexFloor) {
     const SH = 8, HT = 0.07, SN = 512;
     const dens = document.createElement('canvas'); dens.width = dens.height = SN;
     { const g = dens.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, SN, SN);
@@ -413,14 +520,14 @@ function buildArena() {
       };
       shells.add(s);
     }
-    scene.add(shells);
+    arenaRoot.add(shells);
   }
   // ceiling: clear glass with a light steel lattice
   const latTex = canvasTex(256, 256, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(220,230,240,0.9)'; g.lineWidth = 4; g.strokeRect(0, 0, w, h); g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, h); g.moveTo(w, 0); g.lineTo(0, h); g.stroke(); }, true);
   latTex.repeat.set(16, 20);
   const cgeo = new THREE.ShapeGeometry(shape, 24); cgeo.rotateX(Math.PI / 2); cgeo.translate(0, H, 0);
   const cuv = cgeo.attributes.uv, cpos = cgeo.attributes.position; for (let i = 0; i < cpos.count; i++) cuv.setXY(i, (cpos.getX(i) + W) / (2 * W), (cpos.getZ(i) + L) / (2 * L));
-  const ceil = new THREE.Mesh(cgeo, new THREE.MeshBasicMaterial({ color: 0x9fb3c6, map: latTex, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })); ceil.renderOrder = 3; scene.add(ceil);
+  const ceil = new THREE.Mesh(cgeo, new THREE.MeshBasicMaterial({ color: MAP.ceil[0], map: latTex, transparent: true, opacity: MAP.ceil[1], side: THREE.DoubleSide, depthWrite: false })); ceil.renderOrder = 3; arenaRoot.add(ceil);
 
   // ----- goals: a heavy rounded metal frame around the mouth with a glowing team-colour inner trim -----
   const netTex = canvasTex(128, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = 3; for (let k = 0; k <= w; k += 16) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, h); g.stroke(); g.beginPath(); g.moveTo(0, k); g.lineTo(w, k); g.stroke(); } }, true);
@@ -450,28 +557,28 @@ function buildArena() {
     // a canopy over the goal, matching the frame
     const hood = new THREE.Mesh(new THREE.BoxGeometry(2 * GW + 4.4, 0.8, GD), fmat); hood.position.set(0, GH + 2.0, sz * (L + GD / 2 + 0.9)); hood.castShadow = true; grp.add(hood);
     const glow = new THREE.PointLight(color, 60, 30, 2); glow.position.set(0, GH * 0.6, sz * (L + GD * 0.6)); grp.add(glow);
-    scene.add(grp);
+    arenaRoot.add(grp);
   }
 
   // ----- stands: a stepped seating bowl all the way round, packed with fans -----
   const TIERS = 18, base = 1.6, tread = 1.6, rise = 1.15, balcony = 9;
   const off = (p) => base + (p.end ? (GD + 1.5) * smooth(GW + 9, GW + 2, Math.abs(p.x)) : 0);
   const tierD = [], tierY = []; { let d = 0, y = 0.8; for (let t = 0; t < TIERS; t++) { y += t === balcony ? 2.4 : rise; tierD.push(d); tierY.push(y); d += tread; } }
-  const seatCol = (p, t) => { const { team, f } = teamMix(p.z, 1.15); const s = smooth(0.45, 0.9, f); return tmp.set(t % 2 ? 0x2b3448 : 0x323c52).lerp(team ? new THREE.Color(0x8a3f12) : new THREE.Color(0x173f7a), s); };
+  const seatCol = (p, t) => { const { team, f } = teamMix(p.z, 1.15); const s = smooth(0.45, 0.9, f); return tmp.set(t % 2 ? MAP.seats[0] : MAP.seats[1]).lerp(new THREE.Color(team ? MAP.seats[3] : MAP.seats[2]), s); };
   {
     // each tier: a riser (vertical face) and a tread (flat step), as separate strips so the colours stay crisp
     const standMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
     let prevY = -0.5;
     for (let t = 0; t < TIERS; t++) {
       const d0 = tierD[t], y0 = prevY, y1 = tierY[t];
-      ring(per, [[(p) => off(p) + d0, y0], [(p) => off(p) + d0, y1]], standMat, () => tmp.set(t === balcony ? 0x10141f : 0x1a2030));
+      ring(per, [[(p) => off(p) + d0, y0], [(p) => off(p) + d0, y1]], standMat, () => tmp.set(t === balcony ? 0x0c0e16 : MAP.riser));
       ring(per, [[(p) => off(p) + d0, y1], [(p) => off(p) + d0 + tread, y1]], standMat, (p) => seatCol(p, t));
       prevY = y1;
     }
     // back wall and the roof canopy over the top rows, with a strip of floodlights on its edge
     const dTop = tierD[TIERS - 1] + tread, yTop = tierY[TIERS - 1];
     ring(per, [[(p) => off(p) + dTop, yTop], [(p) => off(p) + dTop, yTop + 7]], standMat, () => tmp.set(0x1c2333));
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x8d97a3, roughness: 0.5, metalness: 0.6, side: THREE.DoubleSide });
+    const roofMat = new THREE.MeshStandardMaterial({ color: MAP.roof, roughness: 0.5, metalness: 0.6, side: THREE.DoubleSide });
     ring(per, [[(p) => off(p) + dTop * 0.45, yTop + 6.2], [(p) => off(p) + dTop + 1, yTop + 7.4]], roofMat, null);
     ring(per, [[(p) => off(p) + dTop * 0.45 - 0.05, yTop + 5.7], [(p) => off(p) + dTop * 0.45 - 0.05, yTop + 6.2]], new THREE.MeshBasicMaterial({ color: 0xfff4dc, side: THREE.DoubleSide, toneMapped: false }), null);
     // LED advertising band along the balcony front
@@ -505,41 +612,109 @@ function buildArena() {
       else if (r < 0.75) cc.setHSL(Math.random(), 0.55, 0.35 + Math.random() * 0.3); else cc.setHSL(0, 0, 0.15 + Math.random() * 0.75);
       bodies.setColorAt(i, cc); heads.setColorAt(i, cc.set(skins[Math.random() * skins.length | 0]));
     });
-    scene.add(bodies, heads);
+    arenaRoot.add(bodies, heads);
     // big screens above each end
     for (const sz of [-1, 1]) {
       const scr = new THREE.Group(), tex = ledTex(1024, 256, ['NITRO PITCH']); tex.wrapS = THREE.ClampToEdgeWrapping;
       const panel = new THREE.Mesh(new THREE.PlaneGeometry(26, 6.5), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
       const box = new THREE.Mesh(new THREE.BoxGeometry(27.2, 7.6, 1.2), new THREE.MeshStandardMaterial({ color: 0x1b2130, roughness: 0.6, metalness: 0.5 }));
-      panel.position.z = 0.62; scr.add(box, panel); scr.position.set(0, yTop + 13, sz * (L + base + GD + 1.5 + dTop * 0.6)); scr.lookAt(0, 6, 0); scene.add(scr);
+      panel.position.z = 0.62; scr.add(box, panel); scr.position.set(0, yTop + 13, sz * (L + base + GD + 1.5 + dTop * 0.6)); scr.lookAt(0, 6, 0); arenaRoot.add(scr);
     }
   }
 
   // ----- the roof: steel arches over the pitch carrying rows of floodlights -----
   const archShadow = [];
-  {
-    const steel = new THREE.MeshStandardMaterial({ color: 0x5d6875, roughness: 0.45, metalness: 0.75 });
-    const lamp = new THREE.MeshBasicMaterial({ color: 0xfffbf0, toneMapped: false });
+  if (MAP.roofStyle === 'arches') {
+    const steel = new THREE.MeshStandardMaterial({ color: MAP.steel, roughness: 0.45, metalness: 0.75 });
+    const lamp = new THREE.MeshBasicMaterial({ color: MAP.lamp, toneMapped: false });
     const spanX = W + base + tierD[TIERS - 1] + 2, lampGeo = new THREE.BoxGeometry(1.6, 0.25, 0.9);
     const lamps = []; const lampMesh = new THREE.InstancedMesh(lampGeo, lamp, 7 * 13);
     for (let a = 0; a < 7; a++) {
       const z = -54 + a * 18, top = tierY[TIERS - 1] + 20, foot = tierY[TIERS - 1] + 6.8;
       const pts = []; for (let k = 0; k <= 32; k++) { const t = k / 32, x = -spanX + 2 * spanX * t; pts.push(new THREE.Vector3(x, foot + (top - foot) * Math.sin(Math.PI * t), z)); }
-      const arch = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.55, 8), steel); scene.add(arch); archShadow.push({ pts, w: 1.1 });
-      const chord = pts.map((v) => v.clone().setY(v.y - 1.6)); scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(chord), 48, 0.25, 6), steel)); archShadow.push({ pts: chord, w: 0.5 });
+      const arch = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.55, 8), steel); arenaRoot.add(arch); archShadow.push({ pts, w: 1.1 });
+      const chord = pts.map((v) => v.clone().setY(v.y - 1.6)); arenaRoot.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(chord), 48, 0.25, 6), steel)); archShadow.push({ pts: chord, w: 0.5 });
       for (let k = 0; k < 13; k++) { const t = 0.2 + k * 0.05, x = -spanX + 2 * spanX * t; lamps.push([x, foot + (top - foot) * Math.sin(Math.PI * t) - 2.0, z]); }
     }
-    const m4 = new THREE.Matrix4(); lamps.forEach(([x, y, z], i) => { m4.makeTranslation(x, y, z); lampMesh.setMatrixAt(i, m4); }); lampMesh.count = lamps.length; scene.add(lampMesh);
+    const m4 = new THREE.Matrix4(); lamps.forEach(([x, y, z], i) => { m4.makeTranslation(x, y, z); lampMesh.setMatrixAt(i, m4); }); lampMesh.count = lamps.length; arenaRoot.add(lampMesh);
     // floodlight glare: a soft additive glow on every lamp (bloom picks these up too)
     const glowTex = canvasTex(128, 128, (g, w, h) => { const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, 'rgba(255,250,235,1)'); gr.addColorStop(0.18, 'rgba(255,240,210,.55)'); gr.addColorStop(0.5, 'rgba(255,225,180,.12)'); gr.addColorStop(1, 'rgba(255,220,170,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, true);
     const gp = new Float32Array(lamps.length * 3); lamps.forEach(([x, y, z], i) => gp.set([x, y - 0.3, z], i * 3));
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(gp, 3));
     const glare = new THREE.Points(gg, new THREE.PointsMaterial({ map: glowTex, size: 7, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, color: 0xfff3dc, toneMapped: false }));
-    glare.frustumCulled = false; glare.renderOrder = 5; scene.add(glare);
+    glare.frustumCulled = false; glare.renderOrder = 5; arenaRoot.add(glare);
   }
+  // ----- what's overhead depends on the arena -----
+  const yTopS = tierY[TIERS - 1], dTopS = tierD[TIERS - 1] + tread;
+  if (MAP.roofStyle === 'hall') {
+    // an indoor hall: dark ceiling, a steel truss grid and moving stage lights
+    const ceilH = yTopS + 16, cw = W + base + dTopS + 30, cl = L + base + GD + dTopS + 30;
+    const roofM = new THREE.Mesh(new THREE.BoxGeometry(2 * cw, 1, 2 * cl), new THREE.MeshStandardMaterial({ color: 0x07070b, roughness: 0.9 })); roofM.position.y = ceilH + 0.5; arenaRoot.add(roofM);
+    const wallsM = new THREE.Mesh(new THREE.BoxGeometry(2 * cw, ceilH + 2, 2 * cl), new THREE.MeshStandardMaterial({ color: 0x0a0a12, roughness: 0.95, side: THREE.BackSide })); wallsM.position.y = ceilH / 2; arenaRoot.add(wallsM);
+    const truss = new THREE.MeshStandardMaterial({ color: 0x2a2c36, roughness: 0.4, metalness: 0.8 });
+    const bars = []; for (let x = -W - 10; x <= W + 10; x += 12) bars.push([x, 0, 0.6, 0.6, 2 * L + 20]); for (let z = -L - 10; z <= L + 10; z += 14) bars.push([0, z, 2 * W + 20, 0.6, 0.6]);
+    const bm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), truss, bars.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
+    bars.forEach(([x, z, sx, sy, sz2], i) => { m4.compose(ps.set(x, ceilH - 3, z), q, sc.set(sx, sy, sz2)); bm.setMatrixAt(i, m4); }); arenaRoot.add(bm);
+    // rows of small lamps on the truss (they glow; the bloom picks them up)
+    const lamps = []; for (let x = -W; x <= W; x += 12) for (let z = -L; z <= L; z += 9) lamps.push([x, ceilH - 3.6, z]);
+    const lampMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.5, 0.6, 10), new THREE.MeshBasicMaterial({ color: MAP.lamp, toneMapped: false }), lamps.length);
+    lamps.forEach(([x, y, z], i) => { m4.makeTranslation(x, y, z); lampMesh.setMatrixAt(i, m4); }); arenaRoot.add(lampMesh);
+    // moving stage beams from the truss, sweeping across the pitch
+    const list = []; for (let i = 0; i < 10; i++) { const x = (i % 5 - 2) * (W * 0.42), z = (i < 5 ? -1 : 1) * L * 0.55; list.push([x, ceilH - 4, z, (t) => [Math.sin(t * 0.5) * 0.45, Math.cos(t * 0.37) * 0.6], i * 0.9]); }
+    addBeams(list, MAP.beams);
+    // patterned light patches drifting over the pitch, like the projectors at a live event
+    if (MAP.gobos) {
+      const gobo = canvasTex(256, 256, (g, w, h) => { g.clearRect(0, 0, w, h); for (let x = 0; x < 4; x++) for (let y = 0; y < 4; y++) { const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.globalAlpha = 0.85; g.fillRect(x * 64 + 8, y * 64 + 8, 48, 48); } g.globalCompositeOperation = 'destination-in'; const rg = g.createRadialGradient(w / 2, h / 2, w * 0.2, w / 2, h / 2, w / 2); rg.addColorStop(0, 'rgba(0,0,0,1)'); rg.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = rg; g.fillRect(0, 0, w, h); });
+      for (let i = 0; i < 6; i++) {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshBasicMaterial({ map: gobo, color: MAP.beams[i % MAP.beams.length], transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+        m.rotation.x = -Math.PI / 2; m.position.y = 0.06; m.renderOrder = 4; arenaRoot.add(m);
+        arenaTick.push((dt, t) => { m.position.x = Math.sin(t * 0.13 + i * 1.7) * (W - 12); m.position.z = Math.cos(t * 0.11 + i * 2.3) * (L - 14); m.rotation.z = t * 0.2 + i; });
+      }
+    }
+  } else if (MAP.roofStyle === 'dome') {
+    // an undersea dome: copper ribs meeting at a crown, a thin glass shell, kelp and glowing coral outside
+    const a = W + base + dTopS + 6, b = L + base + GD + dTopS + 6, foot = yTopS + 4, apex = yTopS + 34;
+    const copper = new THREE.MeshStandardMaterial({ color: MAP.steel, roughness: 0.35, metalness: 0.85, emissive: 0x2a1004, emissiveIntensity: 0.4 });
+    const lampsD = [];
+    for (let k = 0; k < 12; k++) {
+      const th = (k / 12) * Math.PI * 2, pts = [];
+      for (let s = 0; s <= 24; s++) { const u = (s / 24) * Math.PI / 2; pts.push(new THREE.Vector3(a * Math.cos(th) * Math.cos(u), foot + (apex - foot) * Math.sin(u), b * Math.sin(th) * Math.cos(u))); }
+      arenaRoot.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.75, 8), copper));
+      for (const s of [6, 12, 18]) lampsD.push(pts[s]);
+    }
+    for (const s of [0, 0.38, 0.7, 0.92]) { const u = s * Math.PI / 2, pts = []; for (let k = 0; k <= 64; k++) { const th = (k / 64) * Math.PI * 2; pts.push(new THREE.Vector3(a * Math.cos(th) * Math.cos(u), foot + (apex - foot) * Math.sin(u), b * Math.sin(th) * Math.cos(u))); }
+      arenaRoot.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 128, s ? 0.5 : 1.0, 8, true), copper)); }
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x7fe0ff, transparent: true, opacity: 0.07, roughness: 0.05, metalness: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+    shell.scale.set(a, apex - foot, b); shell.position.y = foot; shell.renderOrder = 3; arenaRoot.add(shell);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(6, 8, 1.6, 32), copper); crown.position.y = apex; arenaRoot.add(crown);
+    const lampMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.6, 12, 8), new THREE.MeshBasicMaterial({ color: MAP.lamp, toneMapped: false }), lampsD.length), m4 = new THREE.Matrix4();
+    lampsD.forEach((v, i) => { m4.makeTranslation(v.x, v.y - 0.8, v.z); lampMesh.setMatrixAt(i, m4); }); arenaRoot.add(lampMesh);
+    // kelp forest and glowing coral beyond the glass
+    const kelpGeo = new THREE.CylinderGeometry(0.25, 0.6, 1, 6, 8); kelpGeo.translate(0, 0.5, 0);
+    const kelpN = 140, kelp = new THREE.InstancedMesh(kelpGeo, new THREE.MeshStandardMaterial({ color: 0x1f6a4a, roughness: 0.8, emissive: 0x0a3a2a, emissiveIntensity: 0.5 }), kelpN);
+    const tips = [], q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), e = new THREE.Euler();
+    for (let i = 0; i < kelpN; i++) { const th = Math.random() * Math.PI * 2, r = 1.08 + Math.random() * 0.5, x = a * r * Math.cos(th), z = b * r * Math.sin(th), hgt = 14 + Math.random() * 30;
+      m4.compose(ps.set(x, -2, z), q.setFromEuler(e.set((Math.random() - 0.5) * 0.2, 0, (Math.random() - 0.5) * 0.2)), sc.set(1, hgt, 1)); kelp.setMatrixAt(i, m4); if (i % 2) tips.push([x, hgt - 2, z]); }
+    arenaRoot.add(kelp);
+    const coral = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.2, 0), new THREE.MeshBasicMaterial({ toneMapped: false }), tips.length), cc = new THREE.Color();
+    tips.forEach(([x, y, z], i) => { m4.makeTranslation(x, y, z); coral.setMatrixAt(i, m4); coral.setColorAt(i, cc.setHSL(0.45 + Math.random() * 0.4, 1, 0.55)); }); arenaRoot.add(coral);
+    // a few big slow fish circling outside the dome
+    const fishGeo = new THREE.SphereGeometry(1, 16, 10); fishGeo.scale(4.5, 1.4, 1.2);
+    for (let i = 0; i < 5; i++) {
+      const fish = new THREE.Mesh(fishGeo, new THREE.MeshStandardMaterial({ color: 0x0c2433, roughness: 0.6 })), r = 1.25 + i * 0.08, hgt = foot + 6 + i * 4, sp = 0.05 + i * 0.012;
+      arenaRoot.add(fish); arenaTick.push((dt, t) => { const th = t * sp + i * 1.3; fish.position.set(a * r * Math.cos(th), hgt + Math.sin(t * 0.3 + i) * 2, b * r * Math.sin(th)); fish.rotation.y = -th; });
+    }
+  }
+  if (MAP.beams && MAP.roofStyle !== 'hall') { // searchlights from the top of the stands, sweeping the sky
+    const list = []; for (const sz of [-1, 1]) for (const sx of [-1, 1]) for (let k = 0; k < 2; k++) list.push([sx * (W + base + dTopS * 0.7), yTopS + 7, sz * (L * 0.35 + k * L * 0.45), (t) => [Math.PI + Math.sin(t * 0.4) * 0.5, sx * 0.4 + Math.cos(t * 0.3) * 0.5], sz + k * 2 + sx]);
+    addBeams(list, MAP.beams);
+  }
+  if (MAP.weather) addWeather(MAP.weather);
+
   bakeStadiumShadow({ per, oEdge: (p) => off(p) + (tierD[TIERS - 1] + tread) * 0.45, yEdge: tierY[TIERS - 1] + 6.2, arches: archShadow });
 }
-buildArena(); scene.children.forEach((o) => { if (o.isGroup) applyEnv(o); });
+function buildMap() { applyMapLights(); buildSky(); buildArena(); arenaRoot.children.forEach((o) => { if (o.isGroup) applyEnv(o); }); }
+buildMap();
 
 /* ---------- ball ---------- */
 const ballTex = canvasTex(1024, 512, (g, w, h) => {
@@ -667,12 +842,31 @@ await loadCars();
 { const bm = buildBall(R); bm.traverse((o) => { if (o.isMesh) stadiumShade(o.material); }); applyEnv(bm); ballMesh.add(bm); ballMesh.material.visible = false; }
 // Reflections from the real stadium: a cube photo of the finished arena (stands, floodlights, LED boards, sky) taken from
 // above the centre spot, blurred for rough surfaces. Car paint, glass, metal and the ball reflect this instead of a studio.
-if (envTex) {
+let envIsStadium = false;
+function captureStadiumEnv() {
+  if (!envTex) return;
   const rt = new THREE.WebGLCubeRenderTarget(256), cc = new THREE.CubeCamera(0.5, 900, rt);
   cc.position.set(0, 9, 0); ballMesh.visible = false; cc.update(renderer, scene); ballMesh.visible = true;
   const pm = new THREE.PMREMGenerator(renderer), stad = pm.fromCubemap(rt.texture).texture; pm.dispose(); rt.dispose();
   const old = envTex; envTex = stad;
   scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) if (m.envMap === old) { m.envMap = stad; m.needsUpdate = true; } });
+  if (scene.environment === old) scene.environment = stad;
+  if (envIsStadium) old.dispose(); envIsStadium = true;
+}
+captureStadiumEnv();
+// switch arena: tear the old one down and build the new one (cars, ball and particles stay)
+function setMap(id) {
+  if (!MAPS[id] || id === mapId) return;
+  scene.remove(arenaRoot); disposeTree(arenaRoot);
+  arenaRoot = new THREE.Group(); scene.add(arenaRoot); arenaTick.length = 0;
+  MAP = MAPS[id]; mapId = id; buildMap(); captureStadiumEnv();
+}
+// which arena the next match is in: the one picked in the menu, or the next one in the rotation
+function nextMap(peek = false) {
+  if (settings.map && settings.map !== 'rotate' && MAPS[settings.map]) return settings.map;
+  const i = (settings.mapIdx || 0) % MAP_ORDER.length;
+  if (!peek) { settings.mapIdx = i + 1; persist(); }
+  return MAP_ORDER[i];
 }
 let carViews = [];
 function bodyBox(model) {
@@ -880,7 +1074,7 @@ let game = null, running = false, paused = false, humans = [], feed = [], banner
 function flash(t, dur = 1.6) { flashMsg = { t, until: performance.now() + dur * 1000 }; }
 function start(mode) {
   const freeplay = mode === 'free', split = mode === 'split';
-  settings.mode = mode; persist(); hidePreview();
+  settings.mode = mode; persist(); hidePreview(); setMap(nextMap());
   game = createGame({ mode: split ? '1v1' : mode, difficulty: settings.diff, minutes: settings.minutes, humans: split ? 2 : 1, styles: settings.styles, freeplay }); if (!game.freeplay) game.replays = settings.replays !== false;
   humans = game.cars.filter((c) => c.human);
   humans.forEach((c, i) => { c.look = settings.garage[i] || null; });
@@ -1104,6 +1298,7 @@ addEventListener('resize', resize); resize();
 let last = performance.now(), acc = 0;
 const STEP = 1 / 120;
 function frame(now) {
+  { const adt = Math.min(0.05, (now - (frame.lt || now)) / 1000), at = now / 1000; frame.lt = now; for (const f of arenaTick) f(adt, at); }
   { const pf = $('profile'), hid = $('menu').hidden; if (pf.hidden !== hid) pf.hidden = hid; }
   weather104(now,running&&!paused);
   requestAnimationFrame(frame);
@@ -1249,8 +1444,15 @@ function renderProfile() {
   const lv = Quests.level(); $('pfLv').textContent = lv.level; $('pfName').textContent = (settings.netName || 'Player').slice(0, 14);
   $('pfXp').textContent = `Level ${lv.level} · ${lv.into} / ${lv.per} XP`; $('pfBar').style.width = Math.round((lv.into / lv.per) * 100) + '%';
 }
+function renderMaps() {
+  const el = $('mapChips'); if (!el) return;
+  const cur = settings.map || 'rotate';
+  el.innerHTML = `<button class="chip${cur === 'rotate' ? ' on' : ''}" data-map="rotate">⟳ Rotate</button>` + MAP_ORDER.map((id) => `<button class="chip${cur === id ? ' on' : ''}" data-map="${id}">${esc(mapName(id))}</button>`).join('');
+  $('mapNext').textContent = `Next match: ${mapName(nextMap(true))}`;
+  el.querySelectorAll('[data-map]').forEach((b) => (b.onclick = () => { settings.map = b.dataset.map; persist(); renderMaps(); if (settings.map !== 'rotate') setMap(settings.map); }));
+}
 function setTab(t) {
-  renderProfile();
+  renderProfile(); renderMaps();
   menuTab = t;
   document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
   for (const id of ['play', 'garage', 'quests']) $('tab-' + id).hidden = id !== t;
@@ -1433,7 +1635,7 @@ function hostStartMatch() {
   }
   for (const e of NET.peers) e.carId = roster.findIndex((r) => r.pid === e.id);
   NET.inputs.clear(); NET.sendT = 0;
-  broadcast({ t: 'start', roster, minutes: settings.minutes, diff: settings.diff });
+  const arena = nextMap(); broadcast({ t: 'start', roster, minutes: settings.minutes, diff: settings.diff, map: arena }); setMap(arena);
   startOnline(roster, settings.minutes, settings.diff);
 }
 const R3 = (v) => Math.round(v * 1000) / 1000, V3 = (v) => [R3(v.x), R3(v.y), R3(v.z)];
@@ -1504,7 +1706,7 @@ function guestMsg(m) {
   if (m.t === 'welcome') NET.myId = m.id;
   else if (m.t === 'full') { alert('That game is full.'); location.reload(); }
   else if (m.t === 'lobby') { NET.players = m.players; renderLobby(m.players, m.size); }
-  else if (m.t === 'start') { NET.snap = null; NET.snapN = -1; startOnline(m.roster, m.minutes, m.diff); }
+  else if (m.t === 'start') { NET.snap = null; NET.snapN = -1; if (m.map) setMap(m.map); startOnline(m.roster, m.minutes, m.diff); }
   else if (m.t === 's') { if (m.n > NET.snapN) { NET.snapN = m.n; NET.snap = m; NET.snapAt = performance.now(); } }
   else if (m.t === 'ev' && game) {
     const byId = (id) => (id == null ? null : game.cars[id] || null);

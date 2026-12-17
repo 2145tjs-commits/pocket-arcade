@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.56 - Nitro Pitch 2.21: six arenas that rotate between matches. Nitro Stadium (day), Nitro Stadium (Night) with a starry sky and searchlights, Spotlight Hall (an indoor event hall with moving stage beams and light patterns on the pitch), Abyss Dome (an undersea glass dome with copper ribs, a metal hex floor, kelp, glowing coral, fish and bubbles), Sunset Bay (golden hour with long stadium shadows) and Frostpeak (falling snow and frosted turf). Each new match goes to the next arena; the Play tab shows which is next and can lock one arena instead. Online, the host's arena is used. The pitch, walls and goals are the same in every arena. All arenas are Nitro Pitch's own designs.
+
 v12.55 - Nitro Pitch: goals sized like Rocket League's relative to the ball: the mouth is now 9.6x the ball's diameter wide and 3.5x tall (it was 5.5x and 2x, because the ball is bigger than RL's), and a little deeper.
 
 v12.54 - Nitro Pitch: the whole hitbox now collides with the arena. Every corner, edge and face of the box, and all four wheels, are kept out of the floor, walls, ceiling and goals, so a car can no longer get stuck nose-down in the ground; a dug-in nose pitches back up, a car scraping on its body slows down, and a car propped on its nose, tail or a corner flips back onto its wheels like one on its roof.
