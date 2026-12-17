@@ -30,12 +30,14 @@ const AUDIO = {
     return Math.max(0, 1 - d / range);
   },
   burst(dur, freq, type, gain, q = 1, at = 0) {
+    if (window.SFXEngine) { window.SFXEngine.noise(this.ctx, this.master, dur, freq, gain, type, q, at); return; }
     const c = this.ctx, t = c.currentTime + at, s = c.createBufferSource(); s.buffer = this.noiseBuf;
     const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
     const g = c.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f); f.connect(g); g.connect(this.master); s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.02);
   },
   tone(f0, f1, dur, type, gain, at = 0) {
+    if (window.SFXEngine) { window.SFXEngine.tone(this.ctx, this.master, f0, dur, type, gain, f1 !== f0 ? f1 : 0, at); return; }
     const c = this.ctx, t = c.currentTime + at, o = c.createOscillator(); o.type = type;
     o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
     const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
@@ -47,30 +49,39 @@ const AUDIO = {
     return s === 'wood' ? [500, 'bandpass', 2] : s === 'grass' ? [2400, 'highpass', 0.7] : s === 'sand' ? [3200, 'highpass', 0.5] : s === 'gravel' ? [900, 'bandpass', 0.8]
       : s === 'snow' ? [1800, 'lowpass', 0.6] : s === 'glass' ? [3800, 'bandpass', 6] : s === 'cloth' ? [700, 'lowpass', 0.5] : [1100, 'bandpass', 1.2];
   },
-  step(def) { if (!this.ctx || !def) return; const [f, t, q] = this.material(def); this.burst(0.09, f * (0.9 + Math.random() * 0.2), t, 0.12, q); },
-  dig(def) { if (!this.ctx) return; const [f, t, q] = this.material(def); this.burst(0.12, f * 0.8 * (0.9 + Math.random() * 0.2), t, 0.22, q); },
+  body(def) { const s = def && def.sound; return s === 'wood' ? 150 : s === 'glass' ? 0 : s === 'grass' || s === 'sand' || s === 'snow' || s === 'cloth' ? 90 : 120; },
+  step(def) {
+    if (!this.ctx || !def) return; const [f, t, q] = this.material(def), r = 0.88 + Math.random() * 0.24, b = this.body(def);
+    this.burst(0.08, f * r, t, 0.1, q); if (b) this.tone(b * r, b * 0.6, 0.06, 'sine', 0.09); this.burst(0.03, f * 2.2 * r, 'bandpass', 0.03, 1.5, 0.02);
+  },
+  dig(def) {
+    if (!this.ctx) return; const [f, t, q] = this.material(def), r = 0.9 + Math.random() * 0.2, b = this.body(def);
+    this.burst(0.1, f * 0.8 * r, t, 0.2, q); this.burst(0.015, 3800 * r, 'bandpass', 0.08, 2); if (b) this.tone(b * 1.3 * r, b * 0.7, 0.07, 'sine', 0.1);
+  },
   breakBlock(def) {
     if (!this.ctx) return; const [f, t, q] = this.material(def);
-    for (let i = 0; i < 3; i++) this.burst(0.18, f * (0.7 + Math.random() * 0.5), t, 0.3, q, i * 0.035);
+    const b = this.body(def); if (b) this.tone(b * 1.6, b * 0.6, 0.16, 'sine', 0.22);
+    for (let i = 0; i < 4; i++) this.burst(0.16, f * (0.7 + Math.random() * 0.5), t, 0.26, q, i * 0.03 + Math.random() * 0.02);
+    for (let i = 0; i < 3; i++) this.burst(0.03, 1500 + Math.random() * 2500, 'bandpass', 0.06, 2, 0.12 + i * 0.05 + Math.random() * 0.04); // crumbs
     if (def && def.sound === 'glass') for (let i = 0; i < 5; i++) this.tone(2000 + Math.random() * 3000, 1500, 0.2, 'sine', 0.05, i * 0.03);
   },
   play(name, pos) {
     if (!this.ctx) return; const g = this.gainFor(pos, name === 'explode' ? 70 : /^(dragon|firework|endPortal)/.test(name) ? 140 : 24); if (g <= 0) return;
     switch (name) {
-      case 'place': this.burst(0.1, 700, 'bandpass', 0.3 * g, 1.2); break;
-      case 'hurt': this.tone(320, 160, 0.22, 'sawtooth', 0.18 * g); this.burst(0.08, 600, 'lowpass', 0.25 * g); break;
-      case 'land': this.burst(0.12, 400, 'lowpass', 0.25 * g); break;
-      case 'splash': for (let i = 0; i < 4; i++) this.burst(0.35, 1500 + i * 400, 'bandpass', 0.18 * g, 0.8, i * 0.04); break;
-      case 'eat': for (let i = 0; i < 4; i++) this.burst(0.07, 1800, 'bandpass', 0.2 * g, 2, i * 0.16); break;
-      case 'pop': this.tone(600, 1100, 0.08, 'sine', 0.12 * g); break;
-      case 'craft': this.burst(0.08, 900, 'bandpass', 0.2 * g, 2); this.tone(500, 700, 0.12, 'triangle', 0.06 * g, 0.05); break;
-      case 'swing': this.burst(0.12, 1200, 'bandpass', 0.08 * g, 0.7); break;
-      case 'hit': this.burst(0.1, 500, 'lowpass', 0.35 * g); break;
+      case 'place': this.tone(170, 80, 0.09, 'sine', 0.28 * g); this.burst(0.07, 800, 'bandpass', 0.24 * g, 1.6); this.burst(0.015, 3500, 'bandpass', 0.06 * g, 2.5, 0.01); break;
+      case 'hurt': window.SFXEngine.fx(this.ctx, this.master, 'punch', { v: 1.1 * g }); this.tone(330, 190, 0.2, 'sawtooth', 0.07 * g, 0.02); break;
+      case 'land': window.SFXEngine.fx(this.ctx, this.master, 'land', { v: 1.4 * g }); break;
+      case 'splash': window.SFXEngine.fx(this.ctx, this.master, 'splash', { v: 1.3 * g }); this.burst(0.5, 500, 'lowpass', 0.15 * g, 0.7, 0.05); break;
+      case 'eat': for (let i = 0; i < 4; i++) { const k = i * 0.16 + Math.random() * 0.03; this.burst(0.06, 1500 + Math.random() * 900, 'bandpass', 0.2 * g, 1.6, k); this.burst(0.03, 4200, 'highpass', 0.06 * g, 0.7, k + 0.01); this.tone(130, 90, 0.05, 'sine', 0.06 * g, k); } break;
+      case 'pop': window.SFXEngine.fx(this.ctx, this.master, 'pickup', { v: 1.2 * g }); break;
+      case 'craft': this.burst(0.05, 900, 'bandpass', 0.2 * g, 2); this.tone(160, 100, 0.08, 'sine', 0.15 * g); this.burst(0.04, 1300, 'bandpass', 0.16 * g, 2, 0.09); window.SFXEngine.fx(this.ctx, this.master, 'pickup', { v: 0.6 * g, at: 0.14 }); break;
+      case 'swing': window.SFXEngine.fx(this.ctx, this.master, 'swing', { v: 0.6 * g }); break;
+      case 'hit': window.SFXEngine.fx(this.ctx, this.master, 'hit', { v: 1.2 * g }); break;
       case 'pig': { const b = 220 + Math.random() * 60; this.tone(b, b * 0.7, 0.16, 'square', 0.08 * g); this.tone(b * 1.1, b * 0.8, 0.14, 'square', 0.06 * g, 0.2); break; }
-      case 'zombie': { const b = 90 + Math.random() * 30; this.tone(b, b * 0.75, 0.9, 'sawtooth', 0.12 * g); this.tone(b * 1.5, b, 0.7, 'sawtooth', 0.05 * g, 0.1); break; }
+      case 'zombie': { const b = 90 + Math.random() * 30; this.tone(b, b * 0.75, 0.9, 'sawtooth', 0.1 * g); this.tone(b * 1.5, b, 0.7, 'sawtooth', 0.05 * g, 0.1); this.burst(0.8, 500, 'bandpass', 0.08 * g, 2.5, 0.05); break; } // a wet groan
       case 'zombieHurt': this.tone(160, 90, 0.3, 'sawtooth', 0.14 * g); break;
       case 'break': this.tone(900, 300, 0.25, 'triangle', 0.1 * g); this.burst(0.2, 2000, 'highpass', 0.15 * g); break;
-      case 'click': this.tone(900, 900, 0.03, 'square', 0.03); break;
+      case 'click': window.SFXEngine.fx(this.ctx, this.master, 'click', { v: 0.8 }); break;
       case 'skeleton': for (let i = 0; i < 5; i++) this.burst(0.05, 1600 + Math.random() * 1600, 'bandpass', 0.14 * g, 5, i * 0.06); break; // rattling bones
       case 'skeletonHurt': for (let i = 0; i < 3; i++) this.burst(0.06, 2200, 'bandpass', 0.22 * g, 4, i * 0.05); this.tone(500, 300, 0.12, 'square', 0.04 * g); break;
       case 'spider': this.burst(0.35, 1300, 'bandpass', 0.12 * g, 1.5); this.burst(0.25, 2600, 'highpass', 0.06 * g, 1, 0.1); break;
@@ -78,14 +89,14 @@ const AUDIO = {
       case 'creeperHurt': this.burst(0.15, 900, 'lowpass', 0.3 * g); break;
       case 'fuse': this.burst(1.5, 5200, 'highpass', 0.22 * g, 0.6); this.burst(1.5, 3000, 'bandpass', 0.08 * g, 1); break; // the hiss
       case 'explode': // a crack, a deep boom and rubble
-        this.burst(0.25, 3000, 'highpass', 0.5 * g, 0.5); this.burst(1.6, 160, 'lowpass', 0.9 * g, 0.7); this.tone(80, 30, 1.2, 'sine', 0.6 * g);
+        window.SFXEngine.fx(this.ctx, this.master, 'explosion', { v: 1.5 * g }); this.burst(1.6, 160, 'lowpass', 0.5 * g, 0.7);
         for (let i = 0; i < 6; i++) this.burst(0.2, 700 + Math.random() * 900, 'bandpass', 0.18 * g, 1, 0.15 + i * 0.09); break;
       case 'villager': { const b = 260 + Math.random() * 60; this.tone(b, b * 1.25, 0.12, 'sawtooth', 0.05 * g); this.tone(b * 1.2, b * 0.9, 0.18, 'sawtooth', 0.05 * g, 0.12); break; } // hrmm
       case 'villagerHurt': this.tone(320, 220, 0.2, 'sawtooth', 0.08 * g); break;
       case 'trade': this.tone(700, 1100, 0.12, 'triangle', 0.08 * g); this.tone(1100, 1400, 0.1, 'triangle', 0.06 * g, 0.08); break;
       case 'bucket': this.burst(0.25, 900, 'bandpass', 0.18 * g, 0.8); this.tone(400, 250, 0.15, 'sine', 0.06 * g); break;
       case 'lavaPop': this.burst(0.12, 300, 'lowpass', 0.2 * g); this.tone(160, 90, 0.1, 'sine', 0.08 * g); break;
-      case 'chest': this.burst(0.2, 500, 'bandpass', 0.2 * g, 2); this.tone(180, 140, 0.18, 'square', 0.03 * g); break;
+      case 'chest': this.tone(200, 300, 0.3, 'sawtooth', 0.04 * g); this.burst(0.3, 600, 'bandpass', 0.16 * g, 3); this.tone(150, 90, 0.1, 'sine', 0.2 * g, 0.25); this.burst(0.06, 900, 'lowpass', 0.2 * g, 0.8, 0.25); break;
       case 'glass': for (let i = 0; i < 5; i++) this.tone(2400 + Math.random() * 1600, 1800, 0.12, 'triangle', 0.06 * g, i * 0.03); this.burst(0.15, 4000, 'highpass', 0.15 * g); break;
       case 'elytra': this.burst(0.6, 500, 'bandpass', 0.18, 0.7); break;
       case 'elytraEquip': this.burst(0.25, 900, 'bandpass', 0.2, 1.5); this.tone(300, 420, 0.2, 'triangle', 0.05); break;
@@ -116,8 +127,8 @@ const AUDIO = {
       case 'fireworkTwinkle': for (let i = 0; i < 12; i++) this.burst(0.05, 3000 + Math.random() * 3000, 'bandpass', 0.12 * g, 6, i * 0.06 + Math.random() * 0.05); break;
       case 'cow': this.tone(160, 120, 0.9, 'sawtooth', 0.07 * g); this.tone(80, 70, 0.9, 'sine', 0.1 * g); break;
       case 'cowHurt': this.tone(220, 140, 0.35, 'sawtooth', 0.1 * g); break;
-      case 'xp': { const f = 1500 + Math.random() * 900; this.tone(f, f * 1.02, 0.12, 'sine', 0.06); this.tone(f * 1.5, f * 1.5, 0.08, 'sine', 0.03, 0.02); break; }
-      case 'levelUp': [523, 659, 784, 1047].forEach((f, i) => this.tone(f, f, 0.35, 'triangle', 0.07, i * 0.09)); break;
+      case 'xp': window.SFXEngine.fx(this.ctx, this.master, 'chime', { notes: [1200 + Math.random() * 1200], v: 0.55 }); break;
+      case 'levelUp': window.SFXEngine.fx(this.ctx, this.master, 'chime', { notes: [523, 659, 784, 1047, 1319], gap: 0.08, v: 1.2 }); this.tone(262, 262, 0.8, 'triangle', 0.05, 0.3); break;
       case 'enchant': for (let i = 0; i < 6; i++) this.tone(700 + i * 180, 900 + i * 220, 0.5, 'sine', 0.04, i * 0.07); break;
       case 'witherSpawn': this.tone(120, 40, 3, 'sawtooth', 0.2 * g); this.burst(2.5, 300, 'lowpass', 0.4 * g); for (let i = 0; i < 4; i++) this.tone(400 + i * 90, 100, 2, 'square', 0.03 * g, i * 0.3); break;
       case 'wither': this.tone(160, 90, 1.2, 'sawtooth', 0.07 * g); this.burst(1, 800, 'bandpass', 0.08 * g, 0.5); break;
@@ -155,8 +166,8 @@ const AUDIO = {
       case 'golemHit': this.burst(0.2, 300, 'lowpass', 0.5 * g); this.tone(90, 50, 0.3, 'sine', 0.2 * g); break;
       case 'fireball': this.burst(0.3, 1500, 'bandpass', 0.18 * g, 0.8); break;
       case 'fireballBig': this.burst(0.5, 700, 'bandpass', 0.25 * g, 0.6); break;
-      case 'bow': this.tone(220, 120, 0.18, 'triangle', 0.12 * g); this.burst(0.15, 1800, 'bandpass', 0.12 * g, 1); break;
-      case 'arrowHit': this.burst(0.06, 900, 'bandpass', 0.25 * g, 2); this.tone(300, 180, 0.08, 'square', 0.05 * g); break;
+      case 'bow': this.tone(180, 95, 0.14, 'triangle', 0.16 * g); this.burst(0.02, 2600, 'bandpass', 0.14 * g, 2); window.SFXEngine.fx(this.ctx, this.master, 'whoosh', { v: 0.45 * g, dur: 0.22, at: 0.01 }); break;
+      case 'arrowHit': this.burst(0.02, 3000, 'bandpass', 0.2 * g, 2); this.tone(260, 120, 0.12, 'sine', 0.2 * g); this.tone(520, 480, 0.18, 'sine', 0.04 * g, 0.01); break;
       case 'ignite': this.burst(0.18, 4200, 'highpass', 0.3 * g, 0.8); this.tone(1400, 600, 0.1, 'square', 0.04 * g); break;
     }
   },

@@ -26,23 +26,12 @@ function pay(n) { if (n > 0) setBal(bal + n, 'up'); }
 let AC = null, muted = !!save.muted;
 $('mute').textContent = muted ? '🔇' : '🔊';
 $('mute').onclick = () => { muted = !muted; save.muted = muted; persist(); $('mute').textContent = muted ? '🔇' : '🔊'; };
-function tone(kind) {
+function tone(kind) { // designed casino sounds from the shared engine (chip clinks, card flicks, reel stops, dice rattle, jingles)
   if (muted) return;
   try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
-  const t = AC.currentTime, beep = (f, d, type = 'sine', v = 0.12, at = 0) => {
-    const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = f;
-    g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(v, t + at + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + at + d);
-    o.connect(g).connect(AC.destination); o.start(t + at); o.stop(t + at + d + 0.02);
-  };
-  if (kind === 'chip') { beep(2200, 0.05, 'triangle', 0.08); beep(3100, 0.04, 'triangle', 0.05, 0.015); }
-  else if (kind === 'card') beep(900, 0.04, 'square', 0.03);
-  else if (kind === 'tick') beep(1500 + Math.random() * 500, 0.025, 'square', 0.025);
-  else if (kind === 'peg') beep(1800 + Math.random() * 900, 0.03, 'sine', 0.035);
-  else if (kind === 'stop') beep(220, 0.09, 'triangle', 0.12);
-  else if (kind === 'dice') { for (let k = 0; k < 3; k++) beep(300 + Math.random() * 300, 0.03, 'square', 0.04, k * 0.03); }
-  else if (kind === 'win') [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.22, 'triangle', 0.1, i * 0.08));
-  else if (kind === 'big') [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => beep(f, 0.25, 'triangle', 0.11, i * 0.09));
-  else if (kind === 'lose') { beep(300, 0.18, 'sawtooth', 0.05); beep(220, 0.25, 'sawtooth', 0.05, 0.12); }
+  if (AC.state === 'suspended') AC.resume();
+  const E = window.SFXEngine; if (!E) return;
+  E.fx(AC, null, { chip: 'chip', card: 'card', tick: 'tick', peg: 'peg', stop: 'reel', dice: 'dice', win: 'win', big: 'bigwin', lose: 'lose' }[kind] || 'click');
 }
 function msg(id, text, cls = '') { const m = $(id); m.textContent = text; m.className = 'msg ' + cls; }
 

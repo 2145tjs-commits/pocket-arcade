@@ -2874,8 +2874,11 @@ function ensureAudio() {
   for (const f of [220, 330.5]) { const o = AC.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.connect(eg); o.start(); }
   exitTone = { eg, ep };
 }
+let llBus = null; // one input that feeds both the dry mix and the room acoustics
+function bus() { if (!llBus) { llBus = AC.createGain(); llBus.connect(master); llBus.connect(acoustics.send); } return llBus; }
 function burstNoise(dur, freq, vol, type = 'lowpass', q = 0.7, panV = 0) {
   if (!AC) return;
+  if (window.SFXEngine) { window.SFXEngine.noise(AC, bus(), dur, freq, vol, type, q, 0, clamp(panV, -1, 1)); return; }
   const s = AC.createBufferSource(); s.buffer = noiseBuf; const f = AC.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
   const g = AC.createGain(), t = AC.currentTime, p = AC.createStereoPanner(); p.pan.value = clamp(panV, -1, 1);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
@@ -2883,6 +2886,7 @@ function burstNoise(dur, freq, vol, type = 'lowpass', q = 0.7, panV = 0) {
 }
 function tone(freq, dur, type, vol, to, panV = 0) {
   if (!AC) return;
+  if (window.SFXEngine) { window.SFXEngine.tone(AC, bus(), freq, dur, type, vol, to, 0, clamp(panV, -1, 1)); return; }
   const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime, p = AC.createStereoPanner(); p.pan.value = panV;
   o.type = type; o.frequency.setValueAtTime(freq, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); o.connect(g).connect(p).connect(master);p.connect(acoustics.send); o.start(t); o.stop(t + dur + 0.05);

@@ -737,15 +737,23 @@ function ensureAudio() {
 }
 function tone(freq, dur, type = 'sine', vol = 0.15, to = 0) {
   if (!audio || muted) return;
-  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime; o.type = type; o.frequency.setValueAtTime(freq, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.05);
+  window.SFXEngine.tone(audio, master, freq, dur, type, vol, to); // shared engine voice
 }
 function noise(dur, freq, vol, type = 'lowpass', q = 0.8) {
   if (!audio || muted) return;
-  const s = audio.createBufferSource(); s.buffer = noiseBuf; const f = audio.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const g = audio.createGain(), t = audio.currentTime;
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); s.connect(f).connect(g).connect(master); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  window.SFXEngine.noise(audio, master, dur, freq, vol, type, q); // shared engine noise
 }
 function cheer(v = 0.3, dur = 2.5) { if (!audio || muted) return; const g = engines.crowd; const t = audio.currentTime; g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(v, t + 0.2); g.gain.linearRampToValueAtTime(0.025, t + dur); }
+function ballHit(power, v) { // a rubbery thwack with a hollow ring that gets bigger with the hit
+  if (!audio || muted) return; const k = (0.15 + power * 0.85) * v;
+  tone(95 + power * 60, 0.18, 'sine', 0.45 * k, 48); noise(0.025, 3400, 0.22 * k, 'bandpass', 1.1); noise(0.09, 700 + power * 900, 0.3 * k, 'lowpass', 0.9);
+  tone(410 + power * 80, 0.22, 'sine', 0.06 * k, 360); tone(690 + power * 120, 0.16, 'sine', 0.035 * k, 610);
+  if (power > 0.7) noise(0.4, 400, 0.12 * k, 'lowpass', 0.6);
+}
+function goalHorn() { // stadium air horn: two detuned saws a fourth apart, swelling in
+  if (!audio || muted) return;
+  for (const [f, g] of [[233, 0.07], [311, 0.06], [234.5, 0.05]]) tone(f, 1.3, 'sawtooth', g, 0);
+}
 function updateEngines() {
   if (!audio) return;
   humans.forEach((c, i) => {
@@ -777,18 +785,18 @@ function freeplayToss() { const c = game.cars[0], b = game.ball; b.pos.set(c.pos
 function handleEvents(evs) {
   for (const e of evs) {
     const near = (p) => { let m = 1e9; for (const v of views) if (v.car) m = Math.min(m, v.cam.position.distanceTo(p)); return Math.max(0.15, 1 - m / 90); };
-    if (e.type === 'hit') { const v = near(e.pos); tone(110 + e.power * 140, 0.16, 'triangle', (0.1 + e.power * 0.35) * v, 55); noise(0.08, 900 + e.power * 1500, (0.08 + e.power * 0.2) * v); burst(e.pos, 0xffffff, 6 + Math.round(e.power * 18), 6 + e.power * 10, 0.25, 0.4, 2); views.forEach((w) => { if (w.car === e.car) w.shake = Math.max(w.shake, e.power * 0.6); }); }
-    else if (e.type === 'bounce') noise(0.06, 500, 0.05 + e.power * 0.12);
-    else if (e.type === 'jump' && mine(e.car)) noise(0.12, 1400, 0.06, 'bandpass', 1);
-    else if (e.type === 'dodge') { if (mine(e.car)) { noise(0.18, 2200, 0.08, 'bandpass', 1); } burst(e.car.pos, 0xbfefff, 8, 3, 0.3, 0.35, 0); }
-    else if (e.type === 'land' && mine(e.car)) noise(0.06, 300, 0.07);
-    else if (e.type === 'pad') { if (mine(e.car)) { tone(e.big ? 520 : 880, e.big ? 0.25 : 0.08, 'square', 0.05, e.big ? 1300 : 1500); } burst(e.car.pos, 0xffc94a, e.big ? 18 : 5, 3, 0.35, 0.5, -1); }
-    else if (e.type === 'tick') tone(520, 0.14, 'square', 0.07);
-    else if (e.type === 'go') { tone(1040, 0.35, 'square', 0.08); cheer(0.12, 1.2); }
+    if (e.type === 'hit') { const v = near(e.pos); ballHit(e.power, v); burst(e.pos, 0xffffff, 6 + Math.round(e.power * 18), 6 + e.power * 10, 0.25, 0.4, 2); views.forEach((w) => { if (w.car === e.car) w.shake = Math.max(w.shake, e.power * 0.6); }); }
+    else if (e.type === 'bounce') { const k = 0.05 + e.power * 0.12; noise(0.05, 700, k, 'lowpass', 1.2); tone(160, 0.1, 'sine', k * 1.2, 95); }
+    else if (e.type === 'jump' && mine(e.car)) { noise(0.1, 900, 0.08, 'bandpass', 1); tone(140, 0.1, 'sine', 0.08, 90); noise(0.15, 2400, 0.04, 'highpass', 0.7); }
+    else if (e.type === 'dodge') { if (mine(e.car)) { if (audio) window.SFXEngine.fx(audio, master, 'whoosh', { v: 0.55, dur: 0.3 }); noise(0.04, 500, 0.08); } burst(e.car.pos, 0xbfefff, 8, 3, 0.3, 0.35, 0); }
+    else if (e.type === 'land' && mine(e.car)) { tone(110, 0.12, 'sine', 0.14, 55); noise(0.08, 450, 0.1, 'lowpass', 0.8); noise(0.03, 3000, 0.03, 'bandpass', 2); }
+    else if (e.type === 'pad') { if (mine(e.car) && audio) { if (e.big) { window.SFXEngine.fx(audio, master, 'powerup', { v: 0.7 }); } else window.SFXEngine.fx(audio, master, 'pickup', { v: 0.8 }); } burst(e.car.pos, 0xffc94a, e.big ? 18 : 5, 3, 0.35, 0.5, -1); }
+    else if (e.type === 'tick') { if (audio) window.SFXEngine.fx(audio, master, 'countdown', { v: 1.2 }); }
+    else if (e.type === 'go') { if (audio) window.SFXEngine.fx(audio, master, 'go', { v: 1.3 }); cheer(0.12, 1.2); }
     else if (e.type === 'countdown') { rebuildPadState(); }
-    else if (e.type === 'bump') noise(0.1, 400, 0.12 * e.power + 0.04);
+    else if (e.type === 'bump') { const k = 0.12 * e.power + 0.04; tone(90, 0.16, 'sine', k * 1.6, 45); noise(0.1, 700, k * 1.2, 'lowpass', 0.8); noise(0.04, 2600, k * 0.6, 'bandpass', 1.4); }
     else if (e.type === 'demo') {
-      burst(e.pos, 0xffb04a, 70, 14, 0.7, 1.0, 3); burst(e.pos, 0x555555, 40, 6, 1.1, 1.6, -1); noise(0.8, 300, 0.4); tone(70, 0.6, 'sine', 0.3, 30);
+      burst(e.pos, 0xffb04a, 70, 14, 0.7, 1.0, 3); burst(e.pos, 0x555555, 40, 6, 1.1, 1.6, -1); if (audio) { window.SFXEngine.fx(audio, master, 'explosion', { v: 1.5 }); for (let k = 0; k < 5; k++) noise(0.05, 1500 + Math.random() * 2500, 0.07, 'bandpass', 2); }
       pushFeed(`${e.by.name} demolished ${e.car.name}`, e.by.team);
       views.forEach((w) => { if (w.car === e.car || w.car === e.by) w.shake = 0.8; });
     }
@@ -797,14 +805,14 @@ function handleEvents(evs) {
       const col = TEAM[e.team];
       burst(e.pos, col, 260, 26, 0.9, 1.6, 2); burst(e.pos, 0xffffff, 80, 18, 0.5, 1.0, 2);
       shockwaves.push({ p: e.pos.clone(), t: 0, col });
-      noise(1.2, 250, 0.5); tone(60, 0.8, 'sine', 0.35, 30); [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.5, 'sawtooth', 0.05), 300 + i * 90));
+      if (audio) { window.SFXEngine.fx(audio, master, 'explosion', { v: 1.7 }); window.SFXEngine.fx(audio, master, 'chime', { notes: [523, 659, 784, 1047, 1319], gap: 0.09, v: 1.5, at: 0.3 }); for (const f of [131, 196, 262]) tone(f, 1.2, 'sawtooth', 0.05); goalHorn(); }
       cheer(0.45, 3.5);
       const kmh = Math.round(e.speed * 3.6);
       if (game.replays !== false && !game.freeplay) startReplay(performance.now());
       banner = { title: 'GOAL!', sub: e.scorer ? `${e.scorer.name}${e.assist ? ' · assist ' + e.assist.name : ''}` : 'Own goal', extra: `${kmh} km/h`, team: e.team, until: performance.now() + 2800 };
       views.forEach((w) => (w.shake = 0.9));
     }
-    else if (e.type === 'overtime') { banner = { title: 'OVERTIME', sub: 'Next goal wins', team: -1, until: performance.now() + 2500 }; tone(220, 0.8, 'sawtooth', 0.08, 440); }
+    else if (e.type === 'overtime') { banner = { title: 'OVERTIME', sub: 'Next goal wins', team: -1, until: performance.now() + 2500 }; if (audio) { goalHorn(); tone(220, 0.8, 'sawtooth', 0.06, 440); } }
     else if (e.type === 'end') setTimeout(showEnd, 1200);
   }
 }

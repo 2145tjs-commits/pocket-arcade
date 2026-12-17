@@ -253,8 +253,10 @@ function engineFor(car) { // two detuned oscillators through a filter, pitched b
   if (!ac) return null;
   const o1 = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
   o1.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.frequency.value = 900; g.gain.value = 0;
-  o1.connect(f); o2.connect(f); f.connect(g); g.connect(master); o1.start(); o2.start();
-  return { o1, o2, f, g };
+  f.Q.value = 2.2; // a resonant intake peak that sweeps with revs
+  const o3 = ac.createOscillator(); o3.type = 'sine'; const g3 = ac.createGain(); g3.gain.value = 0.9; o3.connect(g3); g3.connect(f); // the low firing pulse
+  o1.connect(f); o2.connect(f); f.connect(g); g.connect(master); o1.start(); o2.start(); o3.start();
+  return { o1, o2, o3, f, g };
 }
 let skid = null;
 function skidNode() {
@@ -262,8 +264,12 @@ function skidNode() {
   const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1700; f.Q.value = 2; const g = ac.createGain(); g.gain.value = 0;
   s.connect(f); f.connect(g); g.connect(master); s.start(); skid = g;
 }
-function thump(v) { if (!ac) return; const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(110, ac.currentTime); o.frequency.exponentialRampToValueAtTime(40, ac.currentTime + 0.25); g.gain.setValueAtTime(Math.min(0.6, v * 0.04), ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.3); o.connect(g); g.connect(master); o.start(); o.stop(ac.currentTime + 0.32); }
-function beep(f, d = 0.18, v = 0.25) { if (!ac) return; const o = ac.createOscillator(), g = ac.createGain(); o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(v, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + d); o.connect(g); g.connect(master); o.start(); o.stop(ac.currentTime + d + 0.02); }
+function thump(v) { // a body hit plus bent-metal ring, bigger with speed
+  if (!ac) return; const E = window.SFXEngine, k = Math.min(1.6, v * 0.09);
+  E.fx(ac, master, 'thud', { v: k }); E.noise(ac, master, 0.05, 2600, 0.2 * k, 'bandpass', 1.2);
+  for (const [f, g] of [[640, 0.05], [1060, 0.035], [1750, 0.02]]) E.tone(ac, master, f * (0.9 + Math.random() * 0.2), 0.3, 'sine', g * k, f * 0.97, 0.01);
+}
+function beep(f, d = 0.18, v = 0.25) { if (!ac) return; window.SFXEngine.tone(ac, master, f, d, 'square', v); }
 const GEARS = [0, 9, 17, 25, 33, 42, 60];
 const gearOf = (v, vmax) => { const k = Math.abs(v) / vmax * 52; let g = 1; while (g < 6 && k > GEARS[g]) g++; return g; };
 const revsOf = (v, vmax) => { const k = Math.abs(v) / vmax * 52, g = gearOf(v, vmax), lo = GEARS[g - 1], hi = GEARS[g]; return clamp((k - lo) / (hi - lo), 0, 1); };
@@ -297,7 +303,7 @@ function makeRacer(k, carIdx, paint, human, name) {
 function startRace() {
   if (state !== 'menu' && state !== 'done') return;
   audio(); skidNode();
-  for (const r of racers) { scene.remove(r.mesh); if (r.eng) { r.eng.o1.stop(); r.eng.o2.stop(); } }
+  for (const r of racers) { scene.remove(r.mesh); if (r.eng) { r.eng.o1.stop(); r.eng.o2.stop(); r.eng.o3.stop(); } }
   laps = store.laps; diff = store.diff;
   const pool = [0, 1, 2, 3, 4, 5].filter((c) => c !== store.car), paints = PAINTS.filter((_, i) => i !== store.paint);
   racers = [];
@@ -523,9 +529,9 @@ function frame(now) {
     if (state === 'count') { countT += dt;
       const n = 3 - Math.floor(countT); const lit = clamp(Math.floor(countT * 5 / 3) + 0, 0, 5);
       world.lights.forEach((l, i) => (l.material.emissiveIntensity = i < lit && countT < 3 ? 3 : 0));
-      if (n >= 1 && n <= 3 && Math.floor(countT - dt) !== Math.floor(countT)) { flash(String(n)); beep(440); }
-      if (countT === dt || countT < dt * 1.5) { flash('3'); beep(440); }
-      if (countT >= 3) { state = 'race'; flash('GO!'); beep(880, 0.4); world.lights.forEach((l) => (l.material.emissiveIntensity = 0)); for (const r of racers) { r.started = false; r.lapStart = 0; r.prevFr = r.idx / NS; } }
+      if (n >= 1 && n <= 3 && Math.floor(countT - dt) !== Math.floor(countT)) { flash(String(n)); window.SFXEngine.fx(ac, master, 'countdown', { v: 1.6 }); }
+      if (countT === dt || countT < dt * 1.5) { flash('3'); window.SFXEngine.fx(ac, master, 'countdown', { v: 1.6 }); }
+      if (countT >= 3) { state = 'race'; flash('GO!'); window.SFXEngine.fx(ac, master, 'go', { v: 1.8 }); world.lights.forEach((l) => (l.material.emissiveIntensity = 0)); for (const r of racers) { r.started = false; r.lapStart = 0; r.prevFr = r.idx / NS; } }
     }
     if (state === 'race' || state === 'done') raceT += state === 'race' ? dt : dt;
     acc += dt;
@@ -536,7 +542,7 @@ function frame(now) {
     for (const r of racers) { r.mesh.position.set(r.x, 0, r.z); r.mesh.rotation.set(0, r.h, 0); r.mesh.children[0].rotation.z = clamp(-r.yawRate * r.vf * 0.0016, -0.05, 0.05); }
     // sound: each engine louder the closer it is to you; tyre squeal from your car
     if (ac) for (const r of racers) if (r.eng) { const d = Math.hypot(r.x - me.x, r.z - me.z), rev = revsOf(r.vf, r.spec.vmax), f = 55 + rev * 150 + gearOf(r.vf, r.spec.vmax) * 6;
-      r.eng.o1.frequency.setTargetAtTime(f, ac.currentTime, 0.03); r.eng.o2.frequency.setTargetAtTime(f * 0.501, ac.currentTime, 0.03); r.eng.f.frequency.setTargetAtTime(500 + rev * 1600, ac.currentTime, 0.05);
+      r.eng.o1.frequency.setTargetAtTime(f, ac.currentTime, 0.03); r.eng.o2.frequency.setTargetAtTime(f * 0.501, ac.currentTime, 0.03); r.eng.o3.frequency.setTargetAtTime(f * 0.25, ac.currentTime, 0.03); r.eng.f.frequency.setTargetAtTime(500 + rev * 1600, ac.currentTime, 0.05);
       r.eng.g.gain.setTargetAtTime(state === 'paused' ? 0 : (r.human ? 0.11 : 0.06 / (1 + d * 0.15)), ac.currentTime, 0.05); }
     if (skid) skid.gain.setTargetAtTime(state === 'race' && me.slip > 3.5 && Math.abs(me.vf) > 5 ? Math.min(0.25, me.slip * 0.03) : 0, ac.currentTime, 0.05);
     updateCamera(dt); updateHud(dt);

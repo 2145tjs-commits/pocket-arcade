@@ -17,6 +17,7 @@ const sound=(()=>{
  function ambience(active){if(wind){wind.gain.setTargetAtTime(active?(settings.vault?.075:.165):0,ctx.currentTime,.2);hum.gain.setTargetAtTime(active?(settings.vault?.065:.028):0,ctx.currentTime,.16)}}
  function play(freq,end,amp,len,delay=0,type='sine',pan=0){
   if(!ctx||!settings.vol)return;
+  if(type!=='noise'&&window.SFXEngine){window.SFXEngine.tone(ctx,out,freq,len,type,amp,end!==freq?end:0,delay,pan);return}
   let n=type==='noise'?ctx.createBufferSource():ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+delay;
   if(type==='noise'){
    n.buffer=buf;let b=ctx.createBiquadFilter();b.type='lowpass';b.frequency.setValueAtTime(freq,t);b.frequency.exponentialRampToValueAtTime(end,t+len);n.connect(b);b.connect(g);
@@ -27,24 +28,39 @@ const sound=(()=>{
   g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(amp,t+.004);g.gain.exponentialRampToValueAtTime(.0001,t+len);
   n.start(t);n.stop(t+len+.01)
  }
+ // Designed with the shared engine: every sound has a transient, a body and a tail. `a` is the pan
+ // (or the alternate gun for 'shot', or win/lose for 'end').
+ const N=(d,f,v,t='lowpass',q=.8,at=0,p=0)=>window.SFXEngine.noise(ctx,out,d,f,v,t,q,at,p);
+ const T=(f,d,type,v,to=0,at=0,p=0)=>window.SFXEngine.tone(ctx,out,f,d,type,v,to,at,p);
  const fx=(id,a=0)=>{
-  if(!ctx)return;
-  if(settings.vault){
-   if(id==='hiss'){play(2200,190,.43,.72,0,'noise',a);play(318,50,.19,.53,0,'sawtooth',a);play(171,59,.195,.6,.08,'triangle',a);return}
-   if(id==='step'){play(110,41,.39,.23);play(431,336,.043,.26,.02);play(2700,217,.21,.21,.01,'noise');return}
-   if(id==='shot'||id==='boom'){play(1150,106,.17,.68,.107,'noise',.38);play(815,96,.11,.91,.19,'noise',-.5)}
-  }
+  if(!ctx||!settings.vol)return;
+  if(!window.SFXEngine)return;
+  const r=.94+Math.random()*.12,vault=settings.vault;
   switch(id){
-   case 'shot':play(9000,200,.75,.26,0,'noise');play(196,38,.66,.205);play(a?1200:710,95,.19,a?.36:.15,0,'triangle');play(1200,210,.26,.65,.052,'noise');play(7900,1000,.11,.075,.059,'noise');break;
-   case 'zap':play(845,110,.24,.39,0,'triangle',a);play(3350,240,.22,.3,0,'noise',a);break;
-   case 'hit':play(2400,1200,.11,.09);play(790,600,.14,.145);break;
-   case 'boom':play(165,31,.63,.48);play(3900,120,.74,.86,0,'noise',a);play(8100,160,.37,.34,.094,'noise');play(1100,760,.12,.4,.12);break;
-   case 'hurt':play(100,38,.64,.46);play(560,100,.57,.5,0,'noise');break;
-   case 'step':play(1020,100,.3,.18,0,'noise');play(7900,200,.1,.19,.02,'noise');break;
-   case 'click':play(3410,900,.2,.09,0,'noise');play(700,500,.1,.07);break;
-   case 'reload':for(let i of [0,.15,.68,.9]){play(7200,280,.23,.16,i,'noise');play(420,110,.12,.11,i,'triangle')}break;
-   case 'wave':for(let i=0;i<3;i++)play(440+i*110,440+i*110,.11,.45,i*.11);break;
-   case 'end':for(let i=0;i<4;i++)play((a?1:2)*[330,440,550,660][a?i:3-i],a?600:140,.12,.8,i*.17,'triangle');break;
+   case 'shot':{
+    const alt=!!a;
+    N(.02,7000,.5,'highpass',.7);                                   // crack
+    N(alt?.2:.13,alt?1200:1700,.62,'lowpass',.8);                    // body
+    T((alt?110:150)*r,alt?.22:.14,'sine',.55,alt?40:55);             // punch
+    N(.012,alt?3000:4400,.16,'bandpass',4,.006);                     // bolt
+    N(.012,5200,.08,'bandpass',4,.075);                              // casing
+    T(5200*r,.05,'sine',.025,0,.12); T(6900*r,.04,'sine',.018,0,.16); // brass tinkle
+    if(vault){N(.9,700,.12,'lowpass',.6,.03,.35);N(1.1,400,.1,'lowpass',.6,.07,-.4)} // metal corridor slap
+    else N(alt?1.2:.85,480,.14,'lowpass',.6,.04);                   // echo off the peaks
+    break}
+   case 'zap':T(900*r,.3,'sawtooth',.08,140,0,a);T(1800*r,.18,'square',.03,300,0,a);N(.25,3400,.18,'bandpass',1.2,0,a);N(.04,6000,.12,'highpass',.7,0,a);break;
+   case 'hit':T(1300,.05,'triangle',.12);N(.02,4300,.18,'bandpass',2.4);T(780,.12,'sine',.06,600,.02);break;
+   case 'boom':window.SFXEngine.fx(ctx,out,'explosion',{v:1.4,pan:a});for(let i=0;i<6;i++)N(.05,1500+Math.random()*3000,.07,'bandpass',2,.2+i*.08+Math.random()*.05,a);break;
+   case 'hurt':window.SFXEngine.fx(ctx,out,'punch',{v:1.3});T(200,.25,'sawtooth',.06,120,.02);N(.3,300,.12,'lowpass',.7,.03);break;
+   case 'step':
+    if(vault){T(105*r,.09,'sine',.3,55);N(.04,2400*r,.14,'bandpass',2.2);T(430*r,.2,'sine',.03,330,.02);N(.25,600,.05,'lowpass',.6,.03)} // metal grating ring
+    else{N(.08,2400*r,.14,'highpass',.7);N(.1,500*r,.22,'lowpass',.8,.01);N(.05,5200*r,.05,'bandpass',1.4,.04)}                        // snow crunch
+    break;
+   case 'click':N(.015,3600,.2,'bandpass',3);T(720,.05,'triangle',.06,520);break;
+   case 'reload':N(.03,2400,.22,'bandpass',2.5);T(380,.05,'triangle',.07,260);N(.05,1600,.3,'bandpass',2,.18);T(240,.06,'sine',.14,160,.18);N(.025,4200,.22,'bandpass',3,.62);N(.03,3000,.24,'bandpass',3,.72);T(520,.04,'triangle',.06,400,.72);break;
+   case 'wave':window.SFXEngine.fx(ctx,out,'chime',{notes:vault?[294,370,440]:[440,554,659],gap:.12,v:1.3});T(vault?73:110,1.1,'sawtooth',.05,0,.05);N(1.2,vault?300:900,.06,'lowpass',.6,.05);break;
+   case 'end':if(a)window.SFXEngine.fx(ctx,out,'win',{v:1.4});else{window.SFXEngine.fx(ctx,out,'lose',{v:1.3});T(55,1.6,'sawtooth',.06,40,.5)}break;
+   case 'hiss':N(.75,3000,.35,'bandpass',1.4,0,a);N(.5,7000,.12,'highpass',.7,0,a);T(300*r,.5,'sawtooth',.12,60,0,a);T(170*r,.6,'triangle',.14,55,.08,a);N(.6,500,.16,'lowpass',.8,.05,a);break;
   }
  };
  return {start,volume,ambience,fx};

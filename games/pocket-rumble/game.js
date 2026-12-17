@@ -828,13 +828,10 @@ function drawHud() {
 
 // ---------- sound ----------
 let audio = null, muted = false;
-function tone(freq, dur, type, vol, slideTo) {
+function tone(freq, dur, type, vol, slideTo) { // shared engine voice: click-free, warmer, filtered
   if (!audio || muted) return;
-  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
-  o.type = type; o.frequency.setValueAtTime(freq, t);
-  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur + 0.02);
+  if (audio.state === 'suspended') audio.resume();
+  window.SFXEngine.tone(audio, null, freq, dur, type, vol, slideTo);
 }
 
 // ---------- menus ----------

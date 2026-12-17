@@ -1485,7 +1485,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyP" || e.code === "Escape") { paused = !paused; $("pause").hidden = !paused; }
   if (paused) return;
   if (e.code === "KeyE" || e.code === "KeyF" || e.code === "Enter") { if (!tryInteract()) useVehicle(); }
-  if (e.code === "Space" && !player.car && player.y <= 0 && !player.swim && player.downT <= 0) { player.vy = 6.8; tone(300, 0.1, "sine", 0.05, 520); }
+  if (e.code === "Space" && !player.car && player.y <= 0 && !player.swim && player.downT <= 0) { player.vy = 6.8; window.SFXEngine.fx(audio, sfxGain, "jump", { v: 0.8 }); }
   if (e.code === "KeyG") { gfx = (gfx + 2) % 3; ArcQuality.preset(gfx); note(["Graphics: low", "Graphics: medium (glow)", "Graphics: high (shadows, glow, shading)"][gfx]); }
   if (e.code === "KeyR") { if (!player.car && MAG[inv.cur] && !player.swim) { if (!startReload()) note(magOf(inv.cur) >= MAG[inv.cur] ? "Magazine is full" : "No spare ammo"); } else { station = (station + 1) % STATIONS.length; note(`📻 ${STATIONS[station].name}`); music.next = 0; } }
   if (e.code === "KeyH" && player.car) horn();
@@ -1652,7 +1652,7 @@ function updatePeds(dt) {
       if (sp > 6 && v.y < 1.2 && !v.sunk && Math.abs(v.x - p.x) < 4 && Math.abs(v.z - p.z) < 4 && dist(v, p) < v.r + 0.5) {
         hurtPed(p, sp * 3.5, v === player.car ? "player" : null, v.vx * 0.6, v.vz * 0.6);
         if (p.state !== "dead") { p.state = "down"; p.t = 3; p.vx = v.vx * 0.6; p.vz = v.vz * 0.6; p.a = Math.atan2(v.vz, v.vx); }
-        tone(160, 0.12, "triangle", 0.12, 80);
+        window.SFXEngine.fx(audio, sfxGain, "thud", { v: 1.1 }); window.SFXEngine.fx(audio, sfxGain, "hit", { v: 0.6 });
         break;
       }
     }
@@ -1694,7 +1694,7 @@ function hurtPed(p, dmg, by, kx = 0, kz = 0) {
 function killPed(p, by, kx, kz) {
   p.state = "dead"; p.deadT = 0; p.hp = 0; p.vx = kx; p.vz = kz; p.aimT = 0;
   if (Math.abs(kx) + Math.abs(kz) > 0.1) p.a = Math.atan2(kz, kx);
-  tone(120, 0.2, "triangle", 0.12, 60);
+  window.SFXEngine.fx(audio, sfxGain, "punch", { v: 0.8 });
   panic = { x: p.x, z: p.z, t: 2 };
   if (by !== "player") return;
   if (p.kind === "cop") crime(2);
@@ -1988,7 +1988,7 @@ const magOf = (w) => Math.min(inv.mag[w] ?? MAG[w] ?? 0, inv.ammo[w] || 0);
 function startReload() {
   const w = inv.cur; if (!MAG[w] || player.reload || player.car || player.swim) return false;
   if (magOf(w) >= MAG[w] || (inv.ammo[w] || 0) <= magOf(w)) return false;
-  player.reload = { w, t: 0, dur: RELOAD[w] }; tone(520, 0.05, "square", 0.04, 300); return true;
+  player.reload = { w, t: 0, dur: RELOAD[w] }; reloadSound(RELOAD[w]); return true;
 }
 
 const tracers = [];
@@ -1998,15 +1998,15 @@ function tracer(x1, y1, z1, x2, y2, z2) {
   const l = new THREE.Line(g, tracerMat); scene.add(l); tracers.push({ l, t: 0.06 });
 }
 function muzzle(src) { puff(src.x + Math.cos(src.a) * 1.05, 1.38, src.z + Math.sin(src.a) * 1.05, 0xffd27a, 0.8, 0.07, 0, true); }
-function shotSound(kind, d) {
+function shotSound(kind, d) { // layered gunshot: crack, body, punch, action, and a city echo that grows with distance
   if (!audio) return;
-  const f = Math.max(0.12, 1 - d / 80), t = audio.currentTime;
-  const s = audio.createBufferSource(), fl = audio.createBiquadFilter(), g = audio.createGain();
-  s.buffer = noiseBuf; fl.type = "bandpass"; fl.frequency.value = kind === "shotgun" ? 700 : kind === "smg" ? 1800 : 1200;
-  const dur = kind === "shotgun" ? 0.3 : kind === "smg" ? 0.07 : 0.14;
-  g.gain.setValueAtTime(0.6 * f, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  s.connect(fl).connect(g).connect(sfxGain); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.02);
-  tone(kind === "shotgun" ? 70 : 120, dur, "sine", 0.25 * f, 40);
+  const E = window.SFXEngine, f = Math.max(0.12, 1 - d / 80), far = 1 - f;
+  const body = kind === "shotgun" ? [0.26, 900, 85] : kind === "smg" ? [0.07, 2300, 190] : kind === "rifle" ? [0.14, 1500, 130] : [0.11, 1900, 160];
+  E.noise(audio, sfxGain, 0.02, 6500, 0.45 * f * (1 - far * 0.7), "highpass", 0.7);
+  E.noise(audio, sfxGain, body[0], body[1] * (1 - far * 0.45), 0.55 * f, "lowpass", 0.8);
+  E.tone(audio, sfxGain, body[2] * 1.8, body[0] * 1.2, "sine", 0.4 * f, body[2] * 0.45);
+  E.noise(audio, sfxGain, 0.01, 4200, 0.12 * f, "bandpass", 4, 0.005);
+  E.noise(audio, sfxGain, 0.7 + far * 0.6, 520, 0.1 * (0.5 + far) * Math.max(0.3, f), "lowpass", 0.6, 0.04);
 }
 
 // Instant-hit shot: stops at the first building, person or car in its path.
@@ -2039,7 +2039,7 @@ function playerAttack() {
   if (player.swim) return;
   fireCd = W.rate; player.aimT = 0.5;
   if (W.melee) {
-    player.punchT = inv.cur === "bat" ? 0.3 : 0.22; tone(200, 0.07, "triangle", 0.06, 120);
+    player.punchT = inv.cur === "bat" ? 0.3 : 0.22; window.SFXEngine.fx(audio, sfxGain, "swing", { v: inv.cur === "bat" ? 1.1 : 0.7 });
     let best = null, bd = W.range;
     for (const p of peds) {
       if (p.state === "dead") continue;
@@ -2050,12 +2050,12 @@ function playerAttack() {
       const a = Math.atan2(best.z - player.z, best.x - player.x);
       hurtPed(best, W.dmg, "player", Math.cos(a) * 3, Math.sin(a) * 3);
       if (best.state !== "dead" && best.hp < 22) { best.state = "down"; best.t = 2.2; best.a = a; best.vx = Math.cos(a) * 3; best.vz = Math.sin(a) * 3; }
-      tone(90, 0.1, "square", 0.12, 60);
+      window.SFXEngine.fx(audio, sfxGain, inv.cur === "bat" ? "thud" : "punch", { v: 1.2 });
     }
     return;
   }
   if (player.reload) return;
-  if (inv.ammo[inv.cur] <= 0) { tone(1400, 0.04, "square", 0.05); note("Out of ammo · press Q to switch"); fireCd = 0.3; return; }
+  if (inv.ammo[inv.cur] <= 0) { window.SFXEngine.noise(audio, sfxGain, 0.012, 3200, 0.2, "bandpass", 4); window.SFXEngine.tone(audio, sfxGain, 1100, 0.025, "triangle", 0.04); note("Out of ammo · press Q to switch"); fireCd = 0.3; return; }
   if (magOf(inv.cur) <= 0) { startReload(); fireCd = 0.2; return; }
   inv.ammo[inv.cur]--; inv.mag[inv.cur] = magOf(inv.cur) - 1; if (pgun) pgun.shotAt = gunClock;
   const base = aimTarget ? Math.atan2(aimTarget.z - player.z, aimTarget.x - player.x) : player.a;
@@ -2072,7 +2072,7 @@ function hurtPlayer(dmg) {
   if (player.hp <= 0) return;
   if (player.armor > 0) { const soak = Math.min(player.armor, dmg * 0.75); player.armor -= soak; dmg -= soak; }
   player.hp -= dmg; hitFlash = 0.4; player.hurtT = 0.22;
-  tone(220, 0.1, "square", 0.06, 110);
+  window.SFXEngine.fx(audio, sfxGain, "punch", { v: 1 }); window.SFXEngine.tone(audio, sfxGain, 210, 0.16, "sawtooth", 0.04, 140, 0.02);
   if (player.hp <= 0) playerDown();
 }
 function removeCopPeds() { for (let k = peds.length - 1; k >= 0; k--) if (peds[k].kind === "cop") { scene.remove(peds[k].mesh); peds.splice(k, 1); } }
@@ -2097,7 +2097,7 @@ function explodeAt(x, z, by, spare = false, skip = null) {
   for (let k = 0; k < 8; k++) puff(x + (Math.random() - 0.5) * 3, 1.5, z + (Math.random() - 0.5) * 3, 0x333333, 2.4, 2, 3);
   const P = playerPos();
   if (Math.hypot(x - P.x, z - P.z) < 35) shake = Math.max(shake, 0.5);
-  tone(55, 0.9, "sawtooth", 0.3, 25);
+  window.SFXEngine.fx(audio, sfxGain, "explosion", { v: 1.7 }); for (let k = 0; k < 6; k++) window.SFXEngine.noise(audio, sfxGain, 0.05, 1500 + Math.random() * 3000, 0.08, "bandpass", 2, 0.2 + k * 0.08 + Math.random() * 0.05);
   panic = { x, z, t: 3 };
   for (const p of peds) if (p.state !== "dead" && Math.hypot(p.x - x, p.z - z) < 7) { const a = Math.atan2(p.z - z, p.x - x); hurtPed(p, 70, by, Math.cos(a) * 9, Math.sin(a) * 9); }
   if (!spare && !player.car && Math.hypot(player.x - x, player.z - z) < 6.5) hurtPlayer(35);
@@ -2110,7 +2110,7 @@ function spawnRocket(src, angle, by) {
   const m = new THREE.Mesh(rocketGeo, rocketMat);
   const r = { x: src.x + Math.cos(angle) * 1.3, z: src.z + Math.sin(angle) * 1.3, a: angle, t: 0, by, mesh: m };
   m.position.set(r.x, 1.4, r.z); m.rotation.y = -angle; scene.add(m); rockets.push(r);
-  tone(160, 0.4, "sawtooth", 0.12, 600);
+  window.SFXEngine.fx(audio, sfxGain, "whoosh", { v: 1, dur: 0.7 }); window.SFXEngine.tone(audio, sfxGain, 120, 0.3, "sine", 0.35, 45); window.SFXEngine.noise(audio, sfxGain, 0.35, 800, 0.3, "lowpass", 0.7);
 }
 function updateRockets(dt) {
   for (let k = rockets.length - 1; k >= 0; k--) {
@@ -2333,7 +2333,7 @@ function update(dt) {
     // swimming in the bay
     const wasSwim = player.swim;
     player.swim = inWater(player.x, player.z);
-    if (player.swim && !wasSwim) { for (let k = 0; k < 10; k++) puff(player.x, 0.2, player.z, 0xdff6ff, 0.8, 0.6, 2); tone(500, 0.2, "sine", 0.06, 200); player.y = 0; player.vy = 0; }
+    if (player.swim && !wasSwim) { for (let k = 0; k < 10; k++) puff(player.x, 0.2, player.z, 0xdff6ff, 0.8, 0.6, 2); window.SFXEngine.fx(audio, sfxGain, "splash", { v: 1.1 }); player.y = 0; player.vy = 0; }
     if (player.swim && Math.hypot(player.vx, player.vz) > 1 && Math.random() < 0.15) puff(player.x, 0.1, player.z, 0xdff6ff, 0.5, 0.5, 0.6);
   }
 
@@ -2408,7 +2408,7 @@ function throwRider(v, hit) {
   player.downT = 1.4; player.vx = vx * 0.6; player.vz = vz * 0.6;
   hurtPlayer(Math.min(35, hit * 0.9));
   v.fallen = true; v.vx *= 0.3; v.vz *= 0.3;
-  tone(120, 0.3, "sawtooth", 0.12, 50); note("Thrown off!");
+  window.SFXEngine.fx(audio, sfxGain, "thud", { v: 1.4 }); window.SFXEngine.fx(audio, sfxGain, "whoosh", { v: 0.6, dur: 0.25 }); note("Thrown off!");
 }
 function carAirAndWater(v, dt) {
   if (v.sunk) return;
@@ -2418,7 +2418,7 @@ function carAirAndWater(v, dt) {
     if (v.y <= 0) {
       v.y = 0; v.air = false;
       if (v.vy < -14) { damage(v, (-v.vy - 14) * 3, -v.vy); shake = Math.max(shake, 0.3); }
-      tone(90, 0.2, "triangle", 0.15, 50);
+      window.SFXEngine.fx(audio, sfxGain, "thud", { v: 1.3 }); window.SFXEngine.noise(audio, sfxGain, 0.06, 2400, 0.08, "bandpass", 2, 0.02);
       for (let k = 0; k < 8; k++) puff(v.x, 0.3, v.z, onSand(v.x, v.z) ? 0xe8d39a : 0x999999, 1, 0.7, 1);
       if (v === player.car && v.airT > 0.9) { const bonus = Math.round(v.airT * 40); money += bonus; save(); cash(); say("STUNT JUMP", `${v.airT.toFixed(1)}s of air · +$${bonus}`, "#3ff7ff", 2.2); }
       v.vy = 0;
@@ -2448,20 +2448,20 @@ function carAirAndWater(v, dt) {
 function sinkVehicle(v) {
   setDriverMesh(v, null);
   v.sunk = true; v.wrecked = true; v.hp = 0; v.burnT = 0; v.sinkT = 0;
-  tone(200, 0.6, "sine", 0.1, 60);
+  window.SFXEngine.fx(audio, sfxGain, "splash", { v: 1.4 }); window.SFXEngine.noise(audio, sfxGain, 1.2, 400, 0.15, "lowpass", 0.7, 0.2);
   if (v === player.car) { player.car = null; v.driver = null; player.x = v.x; player.z = v.z; player.vx = player.vz = 0; say("SPLASH!", "Your ride sank. Swim for shore!", "#7fd8ff", 2.6); }
   else v.driver = null;
 }
 function damage(v, amount, impact) {
   if (v.wrecked) return;
   v.hp -= amount;
-  if (impact > 0 && v.crashCd <= 0 && (v === player.car || dist(v, playerPos()) < 60)) { tone(90, 0.18, "sawtooth", Math.min(0.25, impact / 120), 40); v.crashCd = 0.3; }
+  if (impact > 0 && v.crashCd <= 0 && (v === player.car || dist(v, playerPos()) < 60)) { crashSound(Math.min(1.6, impact / 60)); v.crashCd = 0.3; }
   if (v === player.car && impact > 16) shake = 0.3;
   if (v.hp <= 0) {
     v.hp = 0; v.wrecked = true; v.burnT = 4; wreckLook(v);
     const wasMine = v === player.car;
     for (let k = 0; k < 14; k++) puff(v.x, 1 + Math.random(), v.z, pick([0xff5a1f, 0xffb02a, 0xffe14a]), 2, 0.7, 4, true);
-    tone(70, 0.6, "sawtooth", 0.25, 30);
+    window.SFXEngine.fx(audio, sfxGain, "explosion", { v: 1.8 }); window.SFXEngine.noise(audio, sfxGain, 0.4, 3000, 0.12, "bandpass", 0.8, 0.05);
     if (v === player.car) { useVehicle(); say("WRECKED", "Find another ride", "#ff8a4f"); }
     else if (v.driver === "ai" || v.driver === "cop") { const p = spawnPed(v.x + 3.5, v.z, v.driver === "cop"); p.state = "flee"; p.t = 3; p.fx = 1; p.fz = 0; v.driver = null; setDriverMesh(v, null); }
     explode(v, wasMine);
@@ -2683,26 +2683,42 @@ function initAudio() {
   noiseBuf = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
   const d = noiseBuf.getChannelData(0); for (let k = 0; k < d.length; k++) d[k] = Math.random() * 2 - 1;
   const eo = audio.createOscillator(), eg = audio.createGain(), ef = audio.createBiquadFilter();
-  eo.type = "sawtooth"; ef.type = "lowpass"; ef.frequency.value = 500; eg.gain.value = 0; eo.connect(ef).connect(eg).connect(sfxGain); eo.start(); engine = { o: eo, g: eg };
-  const so = audio.createOscillator(), sg = audio.createGain(); so.type = "square"; sg.gain.value = 0; so.connect(sg).connect(sfxGain); so.start(); siren = { o: so, g: sg };
+  // engine: a saw and a detuned square a fifth/octave apart through one filter that opens with revs, plus exhaust rumble
+  eo.type = "sawtooth"; ef.type = "lowpass"; ef.frequency.value = 500; ef.Q.value = 1.6; eg.gain.value = 0; eo.connect(ef).connect(eg).connect(sfxGain); eo.start();
+  const eo2 = audio.createOscillator(); eo2.type = "square"; eo2.detune.value = -1195; const eo2g = audio.createGain(); eo2g.gain.value = 0.55; eo2.connect(eo2g).connect(ef); eo2.start();
+  const rn = audio.createBufferSource(); rn.buffer = noiseBuf; rn.loop = true; const rf = audio.createBiquadFilter(); rf.type = "lowpass"; rf.frequency.value = 180; const rg = audio.createGain(); rg.gain.value = 0;
+  rn.connect(rf).connect(rg).connect(sfxGain); rn.start();
+  engine = { o: eo, o2: eo2, f: ef, g: eg, rg };
+  // siren: a rounder wail through a filter instead of a raw square
+  const so = audio.createOscillator(), sg = audio.createGain(), sf = audio.createBiquadFilter(); so.type = "sawtooth"; sf.type = "lowpass"; sf.frequency.value = 2400; sg.gain.value = 0; so.connect(sf).connect(sg).connect(sfxGain); so.start(); siren = { o: so, g: sg };
   setVolumes(); setInterval(scheduleMusic, 25);
 }
 function setVolumes() { if (master) master.gain.value = muted ? 0 : 0.9; }
 function tone(freq, dur, type, vol, slideTo) {
   if (!audio) return;
-  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
-  o.type = type; o.frequency.setValueAtTime(freq, t);
-  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g).connect(sfxGain); o.start(t); o.stop(t + dur + 0.02);
+  window.SFXEngine.tone(audio, sfxGain, freq, dur, type, vol, slideTo); // shared engine voice
 }
-function horn() { tone(392, 0.35, "square", 0.08); tone(494, 0.35, "square", 0.06); }
-function cash() { [784, 988, 1319].forEach((f, k) => setTimeout(() => tone(f, 0.12, "triangle", 0.12), k * 70)); }
+function horn() { if (audio) window.SFXEngine.fx(audio, sfxGain, "horn"); }
+function cash() { if (audio) { window.SFXEngine.fx(audio, sfxGain, "coin", { v: 1.2 }); window.SFXEngine.fx(audio, sfxGain, "chime", { notes: [784, 988, 1319], gap: 0.07, v: 1.1, at: 0.05 }); } }
+function crashSound(k) { // metal crunch: low body hit, bent-panel ring, glass tinkles on hard hits
+  if (!audio || k < 0.05) return; const E = window.SFXEngine;
+  E.tone(audio, sfxGain, 95, 0.22, "sine", 0.35 * k, 45); E.noise(audio, sfxGain, 0.18, 1100, 0.32 * k, "lowpass", 0.8); E.noise(audio, sfxGain, 0.05, 2600, 0.2 * k, "bandpass", 1.2);
+  for (const [f, g] of [[620, 0.05], [1030, 0.035], [1710, 0.025]]) E.tone(audio, sfxGain, f * (0.9 + Math.random() * 0.2), 0.35, "sine", g * k, f * 0.97, 0.01);
+  if (k > 0.8) for (let i = 0; i < 6; i++) E.tone(audio, sfxGain, 3000 + Math.random() * 4000, 0.08, "sine", 0.03 * k, 0, 0.05 + i * 0.03 + Math.random() * 0.03);
+}
+function reloadSound(dur) { // mag out, mag in, slide
+  if (!audio) return; const E = window.SFXEngine, d = Math.max(0.6, dur || 1);
+  E.noise(audio, sfxGain, 0.03, 2400, 0.2, "bandpass", 2.5); E.tone(audio, sfxGain, 380, 0.05, "triangle", 0.06, 260);
+  E.noise(audio, sfxGain, 0.05, 1600, 0.28, "bandpass", 2, d * 0.45); E.tone(audio, sfxGain, 240, 0.06, "sine", 0.12, 160, d * 0.45);
+  E.noise(audio, sfxGain, 0.025, 4200, 0.2, "bandpass", 3, d * 0.85); E.noise(audio, sfxGain, 0.03, 3000, 0.22, "bandpass", 3, d * 0.92);
+}
 function updateSounds() {
   if (!audio) return;
   const t = audio.currentTime, car = player.car, sp = car ? Math.abs(car.sp) : 0;
-  engine.o.frequency.setTargetAtTime(car ? 45 + sp * 3.2 : 40, t, 0.08);
-  engine.g.gain.setTargetAtTime(car && !car.wrecked ? 0.05 + Math.min(sp / 46, 1) * 0.05 : 0, t, 0.1);
+  const rev = car ? 45 + sp * 3.2 : 40, on = car && !car.wrecked, k = Math.min(sp / 46, 1);
+  engine.o.frequency.setTargetAtTime(rev, t, 0.08); engine.o2.frequency.setTargetAtTime(rev * 1.5, t, 0.08);
+  engine.f.frequency.setTargetAtTime(380 + k * 1500, t, 0.1);
+  engine.g.gain.setTargetAtTime(on ? 0.05 + k * 0.05 : 0, t, 0.1); engine.rg.gain.setTargetAtTime(on ? 0.06 + k * 0.08 : 0, t, 0.12);
   let near = 999; const P = playerPos();
   for (const v of vehicles) if (v.driver === "cop" && v.mode === "chase") near = Math.min(near, dist(v, P));
   siren.o.frequency.setTargetAtTime(Math.sin(t * 7) > 0 ? 960 : 720, t, 0.02);

@@ -20,20 +20,14 @@ const myName = () => (save.name || '').trim().slice(0, 12) || 'Player';
 let AC = null;
 function tone(f, d = 0.08, type = 'square', v = 0.05, delay = 0) {
   try {
-    AC = AC || new AudioContext(); const t = AC.currentTime + delay, o = AC.createOscillator(), g = AC.createGain();
-    o.type = type; o.frequency.setValueAtTime(f, t); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0008, t + d);
-    o.connect(g).connect(AC.destination); o.start(t); o.stop(t + d + 0.02);
+    AC = AC || new AudioContext(); if (AC.state === 'suspended') AC.resume();
+    window.SFXEngine.tone(AC, null, f, d, type, v, 0, delay);
   } catch { /* audio unavailable */ }
 }
-const sfx = {
-  task: () => [660, 880, 1320].forEach((f, i) => tone(f, 0.1, 'triangle', 0.06, i * 0.07)),
-  kill: () => { tone(120, 0.35, 'sawtooth', 0.12); tone(70, 0.5, 'square', 0.08, 0.05); },
-  alarm: () => [0, 0.32, 0.64].forEach((d) => { tone(740, 0.15, 'square', 0.07, d); tone(520, 0.15, 'square', 0.07, d + 0.16); }),
-  vote: () => tone(440, 0.06, 'square', 0.05),
-  vent: () => tone(180, 0.12, 'triangle', 0.08),
-  lights: () => { tone(300, 0.3, 'sawtooth', 0.06); tone(200, 0.4, 'sawtooth', 0.05, 0.2); },
-  win: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.18, 'triangle', 0.07, i * 0.12)),
-  lose: () => [392, 330, 262].forEach((f, i) => tone(f, 0.25, 'sawtooth', 0.05, i * 0.18)),
+const fx = (name, v = 1) => { try { AC = AC || new AudioContext(); if (AC.state === 'suspended') AC.resume(); window.SFXEngine.fx(AC, null, name, { v }); } catch { /* audio unavailable */ } };
+const sfx = { // designed sounds from the shared engine
+  task: () => fx('task', 0.8), kill: () => fx('kill'), alarm: () => fx('alarm', 0.9), vote: () => fx('vote', 0.8),
+  vent: () => fx('vent'), lights: () => fx('powerdown'), win: () => fx('win', 0.9), lose: () => fx('lose', 0.9),
 };
 
 /* ---------------- state ---------------- */

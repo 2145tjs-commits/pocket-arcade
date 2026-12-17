@@ -134,37 +134,45 @@ function ac() {
 }
 function noise(dur, freq, vol, type = 'lowpass', q = 0.8) {
   const a = ac(); if (!a || muted || vol < 0.004) return;
-  if (!noiseBuf) { noiseBuf = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
-  const s = a.createBufferSource(); s.buffer = noiseBuf;
-  const f = a.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
-  const g = a.createGain(), t = a.currentTime; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  s.connect(f).connect(g).connect(a.destination); s.start(t, Math.random() * 0.4); s.stop(t + dur + 0.05);
+  window.SFXEngine.noise(a, null, dur, freq, vol, type, q); // shared engine noise
 }
 function tone(freq, dur, type, vol, to) {
   const a = ac(); if (!a || muted || vol < 0.004) return;
-  const o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
-  o.type = type; o.frequency.setValueAtTime(freq, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.05);
+  window.SFXEngine.tone(a, null, freq, dur, type, vol, to); // shared engine voice
 }
-const SHOT = { light: [0.12, 2600, 0.35, 170], mid: [0.16, 1800, 0.45, 130], heavy: [0.3, 1100, 0.6, 90], big: [0.42, 900, 0.7, 80], rocket: [0.5, 500, 0.5, 70] };
-const SFX = {
-  shot(kind, v = 1) { const k = SHOT[kind]; if (v <= 0) return; noise(k[0], k[1], k[2] * v); tone(k[3], k[0] * 0.8, 'triangle', 0.22 * v, 40); },
-  build(v = 1) { tone(220, 0.08, 'square', 0.07 * v, 110); noise(0.08, 900, 0.14 * v); },
-  chop(v = 1) { noise(0.07, 3000, 0.25 * v, 'bandpass', 2); tone(300, 0.05, 'square', 0.05 * v, 200); },
-  hit(head) { tone(head ? 1700 : 1200, 0.06, 'sine', 0.18); },
-  pick() { tone(660, 0.06, 'sine', 0.12); setTimeout(() => tone(990, 0.08, 'sine', 0.12), 60); },
-  chest(v = 1) { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.12, 'triangle', 0.12 * v), i * 70)); },
-  boom(v = 1) { noise(0.9, 400, 0.8 * v); tone(80, 0.6, 'sine', 0.5 * v, 30); },
-  hurt() { noise(0.12, 700, 0.25); },
-  elim() { tone(880, 0.1, 'square', 0.1); setTimeout(() => tone(1320, 0.15, 'square', 0.1), 90); },
-  glide() { noise(0.6, 1200, 0.2, 'bandpass', 1); },
-  reload() { tone(500, 0.04, 'square', 0.06); setTimeout(() => tone(700, 0.04, 'square', 0.06), 180); },
-  storm() { noise(0.5, 200, 0.25); },
-  win() { [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => tone(f, 0.25, 'triangle', 0.15), i * 120)); },
-  heal() { tone(520, 0.15, 'sine', 0.1, 780); },
-  empty() { tone(900, 0.03, 'square', 0.05); },
+// Weapon voices: [crack, body length, body tone, thump Hz, tail, mechanical click Hz]
+const SHOT = { light: [0.55, 0.09, 2400, 210, 0.35, 5200], mid: [0.7, 0.13, 1700, 150, 0.55, 4200], heavy: [0.85, 0.24, 1000, 95, 0.8, 3000], big: [1, 0.2, 1300, 85, 1.1, 3600], rocket: [0.3, 0.35, 600, 70, 0.9, 2200] };
+const E = () => window.SFXEngine;
+const SFX = { // layered sounds from the shared engine: every one has a transient, a body and a tail
+  shot(kind, v = 1, pan = 0) {
+    const a = ac(); if (!a || muted || v <= 0.004) return; const k = SHOT[kind] || SHOT.mid, e = E(), far = 1 - Math.min(1, v * 1.6);
+    if (kind === 'rocket') { e.fx(a, null, 'whoosh', { v: 0.9 * v, dur: 0.6, pan }); e.tone(a, null, 140, 0.35, 'sine', 0.5 * v, 45, 0, pan); e.noise(a, null, 0.4, 700, 0.35 * v, 'lowpass', 0.7, 0, pan); return; }
+    e.noise(a, null, 0.022, 6500, k[0] * 0.55 * v * (1 - far * 0.8), 'highpass', 0.7, 0, pan);          // the crack
+    e.noise(a, null, k[1], k[2] * (1 - far * 0.5), 0.5 * v, 'lowpass', 0.8, 0, pan);                    // the body (duller far away)
+    e.tone(a, null, k[3] * 1.8, k[1] * 1.1, 'sine', 0.42 * v * (1 - far * 0.6), k[3] * 0.5, 0, pan);   // the punch in your chest
+    e.noise(a, null, 0.012, k[5], 0.12 * v * (1 - far), 'bandpass', 4, 0.004, pan);                     // the action cycling
+    e.noise(a, null, k[4], 520, 0.12 * v * (0.6 + far), 'lowpass', 0.6, 0.03, pan);                      // the echo off the hills
+    if (kind === 'heavy') e.noise(a, null, 0.3, 300, 0.25 * v, 'lowpass', 0.7, 0.01, pan);
+  },
+  build(v = 1, pan = 0) { const a = ac(); if (!a || muted || v <= 0.004) return; const e = E(); e.tone(a, null, 190, 0.12, 'sine', 0.32 * v, 85, 0, pan); e.noise(a, null, 0.07, 750, 0.28 * v, 'bandpass', 2.4, 0, pan); e.noise(a, null, 0.012, 3800, 0.1 * v, 'bandpass', 3, 0.05, pan); e.noise(a, null, 0.012, 3600, 0.08 * v, 'bandpass', 3, 0.09, pan); },
+  chop(v = 1, pan = 0) { const a = ac(); if (!a || muted || v <= 0.004) return; const e = E(); e.noise(a, null, 0.02, 4200, 0.3 * v, 'bandpass', 1.4, 0, pan); for (const [f, g] of [[1180, 0.12], [1870, 0.07], [2930, 0.05]]) e.tone(a, null, f * (0.95 + Math.random() * 0.1), 0.16, 'sine', g * v, 0, 0, pan); e.tone(a, null, 150, 0.09, 'sine', 0.22 * v, 70, 0, pan); },
+  hit(head) { const a = ac(); if (!a || muted) return; const e = E(); if (head) { e.fx(a, null, 'chime', { notes: [1760, 2637], gap: 0.03, v: 1.1 }); e.noise(a, null, 0.015, 7000, 0.14, 'highpass', 0.7); } else { e.tone(a, null, 1250, 0.05, 'triangle', 0.13); e.noise(a, null, 0.018, 4500, 0.16, 'bandpass', 2.5); } },
+  pick() { const a = ac(); if (!a || muted) return; E().fx(a, null, 'pickup', { v: 1.3 }); E().noise(a, null, 0.05, 1600, 0.08, 'bandpass', 1.2); },
+  chest(v = 1) { const a = ac(); if (!a || muted || v <= 0.004) return; const e = E(); e.tone(a, null, 220, 0.25, 'sawtooth', 0.05 * v, 330); e.noise(a, null, 0.2, 900, 0.12 * v, 'bandpass', 3); e.fx(a, null, 'chime', { notes: [784, 988, 1175, 1568], gap: 0.06, v: 1.2 * v, at: 0.12 }); e.noise(a, null, 0.6, 7000, 0.05 * v, 'highpass', 0.7, 0.15); },
+  boom(v = 1, pan = 0) { const a = ac(); if (!a || muted || v <= 0.004) return; E().fx(a, null, 'explosion', { v: 1.6 * v, pan }); for (let i = 0; i < 5; i++) E().noise(a, null, 0.05, 1500 + Math.random() * 2500, 0.08 * v, 'bandpass', 2, 0.25 + i * 0.09 + Math.random() * 0.05, pan); },
+  hurt() { const a = ac(); if (!a || muted) return; const e = E(); e.fx(a, null, 'punch', { v: 1.1 }); e.tone(a, null, 240, 0.18, 'sawtooth', 0.05, 150, 0.02); },
+  elim() { const a = ac(); if (!a || muted) return; const e = E(); e.fx(a, null, 'chime', { notes: [988, 1480], gap: 0.09, v: 1.6 }); e.tone(a, null, 123, 0.4, 'triangle', 0.14, 0, 0.09); e.noise(a, null, 0.4, 6000, 0.06, 'highpass', 0.7, 0.09); },
+  glide() { const a = ac(); if (!a || muted) return; const e = E(); e.noise(a, null, 0.09, 500, 0.4, 'lowpass', 0.8); e.tone(a, null, 110, 0.15, 'sine', 0.3, 60); e.fx(a, null, 'whoosh', { v: 0.9, dur: 0.8, at: 0.05 }); },
+  reload() { const a = ac(); if (!a || muted) return; const e = E(); e.noise(a, null, 0.03, 2600, 0.2, 'bandpass', 2.5); e.tone(a, null, 420, 0.04, 'triangle', 0.06, 300); e.noise(a, null, 0.04, 1800, 0.28, 'bandpass', 2, 0.2); e.tone(a, null, 260, 0.05, 'sine', 0.12, 180, 0.2); e.noise(a, null, 0.025, 3800, 0.22, 'bandpass', 3, 0.34); e.noise(a, null, 0.03, 3000, 0.2, 'bandpass', 3, 0.42); },
+  storm() { const a = ac(); if (!a || muted) return; const e = E(); e.noise(a, null, 0.6, 180, 0.3, 'lowpass', 0.7); for (let i = 0; i < 4; i++) e.noise(a, null, 0.02, 3000 + Math.random() * 3000, 0.1, 'bandpass', 3, i * 0.05 + Math.random() * 0.04); e.tone(a, null, 70, 0.5, 'sawtooth', 0.05, 55); },
+  win() { const a = ac(); if (!a || muted) return; const e = E(); e.fx(a, null, 'chime', { notes: [523, 659, 784, 1047, 1319], gap: 0.12, v: 1.4 }); for (const f of [262, 330, 392]) e.tone(a, null, f, 1.4, 'sawtooth', 0.04, 0, 0.6); e.noise(a, null, 1.2, 7000, 0.05, 'highpass', 0.7, 0.6); },
+  heal() { const a = ac(); if (!a || muted) return; const e = E(); e.tone(a, null, 520, 0.4, 'sine', 0.1, 1040); e.fx(a, null, 'chime', { notes: [1047, 1319, 1568], gap: 0.08, v: 0.7, at: 0.15 }); },
+  empty() { const a = ac(); if (!a || muted) return; E().noise(a, null, 0.012, 3200, 0.18, 'bandpass', 4); E().tone(a, null, 900, 0.025, 'triangle', 0.04); },
 };
+function pan3(x, z) { // -1 left .. 1 right of where the camera faces
+  if (!camera) return 0; const dx = x - camera.position.x, dz = z - camera.position.z, l = Math.hypot(dx, dz); if (l < 1.5) return 0;
+  const e = camera.matrixWorld.elements; return clamp((dx * e[0] + dz * e[2]) / l, -1, 1) * 0.75;
+}
 function vol3(x, y, z, range = 260) {
   if (!camera) return 1;
   const d = Math.hypot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
@@ -1393,8 +1401,8 @@ function tracer(a, b, local) {
 }
 function sound(name, x, y, z, arg) {
   if (!netQuiet) emit(['snd', name, r2(x), r2(y), r2(z), arg]);
-  const v = vol3(x, y, z, name === 'boom' ? 320 : 260);
-  if (name === 'shot') SFX.shot(arg, v); else if (name === 'boom') SFX.boom(v); else if (name === 'build') SFX.build(v); else if (name === 'chop') SFX.chop(v);
+  const v = vol3(x, y, z, name === 'boom' ? 320 : 260), pan = pan3(x, z);
+  if (name === 'shot') SFX.shot(arg, v, pan); else if (name === 'boom') SFX.boom(v, pan); else if (name === 'build') SFX.build(v, pan); else if (name === 'chop') SFX.chop(v, pan);
 }
 function notify(text, t = 2.4) { notice.text = text; notice.t = t; }
 function pushFeed(text) { killFeed.push({ text, t: 7 }); if (killFeed.length > 6) killFeed.shift(); }
@@ -2229,9 +2237,10 @@ function updateCamera(dt) {
 function footstep(c, run) {
   const v = vol3(c.x, c.y, c.z, 55) * (run ? 1 : 0.55) * (c === player ? 0.45 : 1);
   if (v < 0.01) return;
-  const hard = c.y - terrainAt(c.x, c.z) > 0.25;
-  noise(0.06, hard ? 900 : 420, (hard ? 0.3 : 0.22) * v, 'lowpass', 1);
-  if (hard) tone(140, 0.05, 'sine', 0.08 * v, 90);
+  const hard = c.y - terrainAt(c.x, c.z) > 0.25, a = ac(); if (!a || muted) return;
+  const e = window.SFXEngine, pan = c === player ? 0 : pan3(c.x, c.z), r = 0.9 + Math.random() * 0.2;
+  if (hard) { e.noise(a, null, 0.018, 3200 * r, 0.16 * v, 'bandpass', 2.2, 0, pan); e.tone(a, null, 130 * r, 0.06, 'sine', 0.16 * v, 80, 0, pan); e.noise(a, null, 0.05, 900 * r, 0.12 * v, 'lowpass', 0.8, 0.01, pan); }
+  else { e.noise(a, null, 0.07, 2600 * r, 0.12 * v, 'highpass', 0.7, 0, pan); e.noise(a, null, 0.08, 520 * r, 0.2 * v, 'lowpass', 0.8, 0.01, pan); e.noise(a, null, 0.03, 4800 * r, 0.05 * v, 'bandpass', 1.5, 0.035, pan); }
 }
 // the soldier: everything is posed in soldier.js from what the character is doing
 function syncRig(c, dt, A, key) {
