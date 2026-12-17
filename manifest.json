@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Pocket Arcade v12.48",
-  "version": "12.48",
+  "name": "Pocket Arcade v12.49",
+  "version": "12.49",
   "description": "Twelve games in one arcade, including Lumenfall, Whiteout, Stormfall, Neon Bay 3D, Nitro Pitch and Backrooms.",
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Pocket Arcade v12.48",
+    "default_title": "Pocket Arcade v12.49",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",

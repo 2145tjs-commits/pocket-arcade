@@ -2014,13 +2014,25 @@ function hitscan(src, y, angle, range, dmg, by) {
   const dx = Math.cos(angle), dz = Math.sin(angle), ox = src.x + dx * 0.7, oz = src.z + dz * 0.7;
   let hitT = range, hit = null, kind = null;
   for (let t = 0.5; t < range; t += 0.5) if (solidAt(ox + dx * t, oz + dz * t)) { hitT = t; break; }
+  // hitboxes that match the models: people are a body-width circle, vehicles are their real rotated rectangle
   const test = (o, r, k) => {
     const rx = o.x - ox, rz = o.z - oz, t = rx * dx + rz * dz;
     if (t > 0 && t < hitT && Math.abs(rx * dz - rz * dx) < r) { hit = o; hitT = t; kind = k; }
   };
-  for (const p of peds) if (p !== src && p.state !== "dead" && !(by !== "player" && by.kind === p.kind)) test(p, 0.55, "ped");
-  if (by !== "player" && !player.car) test(player, 0.5, "player");
-  for (const v of vehicles) if (!(by === "player" && v === player.car)) test(v, v.r * 0.85, "car");
+  const testCar = (v) => {
+    const fx = Math.cos(v.a), fz = Math.sin(v.a), rx = ox - v.x, rz = oz - v.z; // the shot in the car's own space
+    const lo = [rx * fx + rz * fz, -rx * fz + rz * fx], ld = [dx * fx + dz * fz, -dx * fz + dz * fx], half = [v.K.len / 2, v.K.wid / 2];
+    let a = 0, b = hitT;
+    for (let i = 0; i < 2; i++) {
+      if (Math.abs(ld[i]) < 1e-9) { if (Math.abs(lo[i]) > half[i]) return; continue; }
+      let t0 = (-half[i] - lo[i]) / ld[i], t1 = (half[i] - lo[i]) / ld[i]; if (t0 > t1) { const q = t0; t0 = t1; t1 = q; }
+      a = Math.max(a, t0); b = Math.min(b, t1); if (a > b) return;
+    }
+    if (a > 0 && a < hitT) { hit = v; hitT = a; kind = "car"; }
+  };
+  for (const p of peds) if (p !== src && p.state !== "dead" && !(by !== "player" && by.kind === p.kind)) test(p, 0.34, "ped");
+  if (by !== "player" && !player.car) test(player, 0.34, "player");
+  for (const v of vehicles) if (!(by === "player" && v === player.car) && !v.sunk) testCar(v);
   const ex = ox + dx * hitT, ez = oz + dz * hitT;
   tracer(ox, y, oz, ex, kind === "ped" || kind === "player" ? 1.2 : y, ez);
   if (kind === "ped") hurtPed(hit, dmg, by === "player" ? "player" : null, dx * 3, dz * 3);

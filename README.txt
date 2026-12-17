@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.49 - Accurate hitboxes. Stormfall: every player and bot is hit-tested with capsules on its animated skeleton (head, neck, chest, shoulders, arms, legs, feet) instead of one big box, so shots only land on the body, headshots are real head hits (crouched players can be headshot now), and skydiving, gliding, mantling and crouching bodies are hit where they are. Whiteout: drones are hit on their real hull, lens and round rotor guards (the lens is the weak spot), and vault creatures are tested against their actual mesh triangles, posed as drawn (the skull is the weak spot). Neon Bay: people are a body-width target and cars are their real rotated rectangle.
+
 v12.48 - Backrooms: the fluorescent buzz is back, kept quiet and soft on top of the low hum.
 
 v12.47 - Backrooms: the buzz is gone and the light hum is about a third as loud and softer; the room ambience is quieter too.

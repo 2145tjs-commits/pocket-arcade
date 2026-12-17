@@ -1011,6 +1011,73 @@ function rayRamp(p, O, D, tmax) {
   return px >= iG - 0.01 && px <= iG + G + 0.01 && pz >= jG - 0.01 && pz <= jG + G + 0.01 ? t : -1;
 }
 const _cmn = [0, 0, 0], _cmx = [0, 0, 0]; let rayStamp = 0;
+/* ---------- hitboxes that follow the body: capsules on the animated skeleton ---------- */
+// [from bone, to bone, radius, part]  part: 2 = head, 1 = body, 0 = arms and legs
+const HIT_BONES = [
+  ['Head', 'HeadTop_End', 0.125, 2], ['Neck', 'Head', 0.06, 1],
+  ['Hips', 'Spine', 0.16, 1], ['Spine', 'Spine2', 0.18, 1], ['Spine2', 'Neck', 0.12, 1], ['LeftArm', 'RightArm', 0.085, 1],
+  ['LeftArm', 'LeftForeArm', 0.065, 0], ['LeftForeArm', 'LeftHand', 0.055, 0], ['RightArm', 'RightForeArm', 0.065, 0], ['RightForeArm', 'RightHand', 0.055, 0],
+  ['LeftUpLeg', 'LeftLeg', 0.095, 0], ['LeftLeg', 'LeftFoot', 0.07, 0], ['LeftFoot', 'LeftToeBase', 0.055, 0],
+  ['RightUpLeg', 'RightLeg', 0.095, 0], ['RightLeg', 'RightFoot', 0.07, 0], ['RightFoot', 'RightToeBase', 0.055, 0],
+];
+const _hv = new THREE.Vector3(), _hw = new THREE.Vector3();
+function hitShapes(c) {
+  const f = time; // worked out once per simulation step
+  if (c._hsF === f && c._hs) return c._hs;
+  const out = c._hs || (c._hs = []); out.length = 0; c._hsF = f;
+  const rig = c.rig;
+  if (rig && rig.root.visible && rig.bones) {
+    rig.root.updateMatrixWorld(true);
+    const bn = (n) => rig.bones['mixamorig' + n], at = c._rigAt || [c.x, c.y, c.z], ox = c.x - at[0], oy = c.y - at[1], oz = c.z - at[2]; // follow the body if it moved since it was posed
+    for (const [a, b, r, part] of HIT_BONES) {
+      const A = bn(a); if (!A) continue; const Bn = bn(b);
+      A.getWorldPosition(_hv);
+      if (Bn) Bn.getWorldPosition(_hw); else if (part === 2) _hw.set(_hv.x, _hv.y + 0.22, _hv.z); else continue;
+      out.push([_hv.x + ox, _hv.y + oy, _hv.z + oz, _hw.x + ox, _hw.y + oy, _hw.z + oz, r, part]);
+    }
+    // the head bone sits at the base of the skull: centre the head capsule on the skull itself
+    const h = out.find((q) => q[7] === 2);
+    if (h) { const dx = h[3] - h[0], dy = h[4] - h[1], dz = h[5] - h[2]; h[0] += dx * 0.18; h[1] += dy * 0.18; h[2] += dz * 0.18; h[3] -= dx * 0.12; h[4] -= dy * 0.12; h[5] -= dz * 0.12; }
+    if (out.length > 6) return out;
+    out.length = 0;
+  }
+  // no animated skeleton for this one (still loading, or too far away to be animated): shapes from its state
+  const x = c.x, y = c.y, z = c.z, fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw);
+  if (c.state === 'sky') { // skydiving: lying flat, head forward
+    out.push([x - fx * 0.75, y + 0.3, z - fz * 0.75, x + fx * 0.45, y + 0.3, z + fz * 0.45, 0.2, 1]);
+    out.push([x + fx * 0.62, y + 0.32, z + fz * 0.62, x + fx * 0.8, y + 0.34, z + fz * 0.8, 0.13, 2]);
+  } else if (!c.alive) {
+    out.push([x - fx * 0.7, y + 0.2, z - fz * 0.7, x + fx * 0.6, y + 0.2, z + fz * 0.6, 0.2, 1]);
+  } else {
+    const cr = c.crouch || c.ncr, top = cr ? 1.12 : 1.5;
+    out.push([x, y + 0.12, z, x, y + top - 0.32, z, 0.21, 1]);           // legs to chest
+    out.push([x, y + top - 0.3, z, x, y + top - 0.05, z, 0.25, 1]);       // shoulders
+    out.push([x + fx * (cr ? 0.06 : 0), y + top + 0.12, z + fz * (cr ? 0.06 : 0), x + fx * (cr ? 0.06 : 0), y + top + 0.3, z + fz * (cr ? 0.06 : 0), 0.13, 2]); // head
+  }
+  return out;
+}
+// ray against a capsule: returns the distance along the ray, or -1
+function rayCapsule(O, D, q, tmax) {
+  const ax = q[0], ay = q[1], az = q[2], bax = q[3] - ax, bay = q[4] - ay, baz = q[5] - az, r = q[6];
+  const oax = O[0] - ax, oay = O[1] - ay, oaz = O[2] - az;
+  const baba = bax * bax + bay * bay + baz * baz, bard = bax * D[0] + bay * D[1] + baz * D[2], baoa = bax * oax + bay * oay + baz * oaz;
+  const rdoa = D[0] * oax + D[1] * oay + D[2] * oaz, oaoa = oax * oax + oay * oay + oaz * oaz;
+  if (baba < 1e-8) { const h = rdoa * rdoa - oaoa + r * r; if (h < 0) return -1; const t = -rdoa - Math.sqrt(h); return t >= 0 && t < tmax ? t : -1; }
+  const a = baba - bard * bard, b = baba * rdoa - baoa * bard, c = baba * oaoa - baoa * baoa - r * r * baba;
+  let h = b * b - a * c;
+  if (h >= 0 && a > 1e-9) {
+    const t = (-b - Math.sqrt(h)) / a, y = baoa + t * bard;
+    if (y > 0 && y < baba) return t >= 0 && t < tmax ? t : -1;
+  }
+  // the round ends
+  let best = -1;
+  for (const e of [0, 1]) {
+    const px = O[0] - (ax + bax * e), py = O[1] - (ay + bay * e), pz = O[2] - (az + baz * e);
+    const bb = D[0] * px + D[1] * py + D[2] * pz, cc = px * px + py * py + pz * pz - r * r; h = bb * bb - cc;
+    if (h < 0) continue; const t = -bb - Math.sqrt(h); if (t >= 0 && t < tmax && (best < 0 || t < best)) best = t;
+  }
+  return best;
+}
 function rayCast(o, d, maxD, opts = {}) {
   let best = maxD, hit = null;
   const O = [o.x, o.y, o.z], D = [d.x, d.y, d.z];
@@ -1037,8 +1104,9 @@ function rayCast(o, d, maxD, opts = {}) {
   }
   if (!opts.noChars) for (const c of chars) {
     if (!c.alive || c === opts.ignore || c.state === 'ship') continue;
-    _cmn[0] = c.x - 0.42; _cmn[1] = c.y; _cmn[2] = c.z - 0.42; _cmx[0] = c.x + 0.42; _cmx[1] = c.y + (c.crouch || c.ncr ? 1.35 : 1.9); _cmx[2] = c.z + 0.42;
-    const t = rayBox(O, D, _cmn, _cmx, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'char', ref: c }; }
+    _cmn[0] = c.x - 1.3; _cmn[1] = c.y - 0.4; _cmn[2] = c.z - 1.3; _cmx[0] = c.x + 1.3; _cmx[1] = c.y + 2.4; _cmx[2] = c.z + 1.3; // anywhere the body could reach
+    const t0 = rayBox(O, D, _cmn, _cmx, best); if (t0 < 0 || t0 >= best) continue;
+    for (const q of hitShapes(c)) { const t = rayCapsule(O, D, q, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'char', ref: c, part: q[7] }; } }
   }
   { const t = rayTerrain(O, D, best); if (t >= 0 && t < best) { best = t; hit = { kind: 'ground' }; } }
   return { t: best, hit, x: O[0] + D[0] * best, y: O[1] + D[1] * best, z: O[2] + D[2] * best };
@@ -1473,7 +1541,7 @@ function fireWeapon(c, o, d, aiming) {
       if (p < 3) tracer(mz, r);
       if (!r.hit) continue;
       if (r.hit.kind === 'char') {
-        const t = r.hit.ref, head = r.y > t.y + 1.5;
+        const t = r.hit.ref, head = r.hit.part === 2;
         const fall = r.t > W.range * 0.5 ? lerp(1, 0.65, (r.t - W.range * 0.5) / (W.range * 0.5)) : 1;
         let dmg = W.dmg * R.mult * (head ? W.head : 1) * fall;
         if (c.ctl === 'bot' && t.ctl !== 'bot') dmg *= DIFFS[save.diff].dmg;
@@ -2245,6 +2313,7 @@ function footstep(c, run) {
 // the soldier: everything is posed in soldier.js from what the character is doing
 function syncRig(c, dt, A, key) {
   const m = c.mesh; m.visible = false; const rig = c.rig; rig.root.visible = true;
+  c._rigAt = c._rigAt || [0, 0, 0]; c._rigAt[0] = c.x; c._rigAt[1] = c.y; c._rigAt[2] = c.z; // where the body was posed, for the hitboxes
   const sp = Math.min(12, Math.hypot(A.vx, A.vz)), air = c.state === 'sky' || c.state === 'glide' || (c.ctl === 'net' ? c.nair : !c.grounded);
   A.jt = air ? Math.min((A.jt ?? 0) + dt, 0.35) : -1;
   let reloadU = -1;
@@ -3140,7 +3209,7 @@ function copyText(el) { el.select(); try { navigator.clipboard.writeText(el.valu
 setupMenu();
 requestAnimationFrame(frame);
 
-window.__debug = {
+window.__debug = { hitShapes: (c) => hitShapes(c), rayCapsule: (O, D, q, m) => rayCapsule(O, D, q, m), rayCast: (o, d, m, opts) => rayCast(o, d, m, opts),
   step: (n, dt = 1 / 60) => { for (let k = 0; k < n; k++) update(dt); },
   get player() { return player; }, get chars() { return chars; }, get bots() { return bots; }, storm, ship, pieces, get loot() { return loot; }, get chests() { return chests; },
   POIS, houseSpecs, buildTarget, placeBuild, rayCast, props, rollWeapon, findLedge, ceilingAt, damagePiece, camera, startSolo, setCam: (y, p) => { camYaw = y; camPitch = p; }, setBuild: (m) => { buildMode = m; },

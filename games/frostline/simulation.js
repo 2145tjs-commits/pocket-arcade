@@ -75,6 +75,72 @@ function burst(x,y,z,n,power,ice=false){
   particles.push({x,y,z,vx:cos(a)*v,vy:random(-.6,1.1)*v+.8,vz:sin(a)*v,age:t,life:t,ice,smoke:i%6===0,size:random(.015,.047)});
  }
 }
+// ---------- hitboxes that match the models ----------
+// A shot is carried into each model's own space with the same matrix the model is drawn with, then tested
+// against the model's real parts, so it hits exactly what you see (and nothing in the empty space around it).
+function localRay(m,o,d){
+ const ox=o.x-m[9],oy=o.y-m[10],oz=o.z-m[11],r=[0,0,0,0,0,0];
+ for(let i=0;i<3;i++){const cx=m[i*3],cy=m[i*3+1],cz=m[i*3+2],l=cx*cx+cy*cy+cz*cz||1;r[i]=(cx*ox+cy*oy+cz*oz)/l;r[3+i]=(cx*d.x+cy*d.y+cz*d.z)/l}
+ return r
+}
+function slab(r,x0,y0,z0,x1,y1,z1,tmax){ // ray (in model space) against a box; the distance stays in world units
+ let lo=0,hi=tmax;const mn=[x0,y0,z0],mx=[x1,y1,z1];
+ for(let i=0;i<3;i++){
+  const o=r[i],d=r[3+i];
+  if(abs(d)<1e-9){if(o<mn[i]||o>mx[i])return -1;continue}
+  let a=(mn[i]-o)/d,b=(mx[i]-o)/d;if(a>b){const t=a;a=b;b=t}
+  if(a>lo)lo=a;if(b<hi)hi=b;if(lo>hi)return -1
+ }
+ return lo
+}
+function rayMesh(r,m,tmax){ // exact: the ray against every triangle of a part (Moller-Trumbore), in the part's own space
+ const P=m.pos,I=m.ids,ox=r[0],oy=r[1],oz=r[2],dx=r[3],dy=r[4],dz=r[5];let best=-1,lim=tmax;
+ for(let k=0;k<I.length;k+=3){
+  const a=I[k]*3,b=I[k+1]*3,c=I[k+2]*3;
+  const e1x=P[b]-P[a],e1y=P[b+1]-P[a+1],e1z=P[b+2]-P[a+2],e2x=P[c]-P[a],e2y=P[c+1]-P[a+1],e2z=P[c+2]-P[a+2];
+  const px=dy*e2z-dz*e2y,py=dz*e2x-dx*e2z,pz=dx*e2y-dy*e2x,det=e1x*px+e1y*py+e1z*pz;
+  if(abs(det)<1e-12)continue;const inv=1/det,tx=ox-P[a],ty=oy-P[a+1],tz=oz-P[a+2];
+  const u=(tx*px+ty*py+tz*pz)*inv;if(u<0||u>1)continue;
+  const qx=ty*e1z-tz*e1y,qy=tz*e1x-tx*e1z,qz=tx*e1y-ty*e1x,v=(dx*qx+dy*qy+dz*qz)*inv;if(v<0||u+v>1)continue;
+  const t=(e2x*qx+e2y*qy+e2z*qz)*inv;if(t>0&&t<lim){lim=t;best=t}
+ }
+ return best
+}
+function rayDisc(r,q,tmax){ // a rotor guard: a flat round disc, radius q[3], thickness 2*q[4]
+ const ox=r[0]-q[0],oz=r[2]-q[2],dx=r[3],dz=r[5],R=q[3];let best=-1;
+ const a=dx*dx+dz*dz,b=ox*dx+oz*dz,c=ox*ox+oz*oz-R*R;
+ const check=t=>{if(t<0||t>=tmax||(best>=0&&t>=best))return;const y=r[1]+r[4]*t;if(y<q[1]-q[4]||y>q[1]+q[4])return;const hx=ox+dx*t,hz=oz+dz*t;if(hx*hx+hz*hz>R*R*1.0001)return;best=t};
+ if(a>1e-12){const h=b*b-a*c;if(h>=0){check((-b-Math.sqrt(h))/a);check((-b+Math.sqrt(h))/a)}}
+ if(abs(r[4])>1e-12){check((q[1]-q[4]-r[1])/r[4]);check((q[1]+q[4]-r[1])/r[4])}
+ return best
+}
+// drone parts in model units: [centre x,y,z, half sizes x,y,z, kind]  kind 0 = body, 1 = the red lens (weak spot), 2 = rotor guard (round)
+const DRONE_PARTS=[
+ [0,0,0,.47,.245,.41,0],[0,.155,.01,.52,.16,.355,0],[0,.286,0,.29,.075,.235,0],[0,.158,.374,.287,.14,.02,0],[0,-.349,.17,.18,.043,.195,0],[0,-.118,.346,.295,.225,.185,0],
+ [0,-.104,.575,.215,.215,.045,1],
+ [-.51,.05,.02,.05,.087,.2,0],[.51,.05,.02,.05,.087,.2,0],
+ [-.575,.055,-.36,.34,.09,.16,0],[.575,.055,-.36,.34,.09,.16,0],[-.575,.055,.36,.34,.09,.16,0],[.575,.055,.36,.34,.09,.16,0],
+ [-.91,.15,-.52,.46,.08,.46,2],[.91,.15,-.52,.46,.08,.46,2],[-.91,.15,.52,.46,.08,.46,2],[.91,.15,.52,.46,.08,.46,2],
+];
+const DRONE_EXTRA=[[],[[-.59,-.172,.01,.118,.123,.36,0],[.59,-.172,.01,.118,.123,.36,0]],[[-.59,-.172,.01,.118,.123,.36,0],[.59,-.172,.01,.118,.123,.36,0],[0,.36,0,.42,.085,.255,0]]];
+function hitEnemy(e,o,d,tmax){ // -> {t, weak} or null
+ let best=tmax,weak=false,hit=false;
+ if(settings.vault){
+  for(const [key,M,b,mesh] of Rigs.parts(e)){
+   const r=localRay(M,o,d);if(slab(r,b[0],b[1],b[2],b[3],b[4],b[5],best)<0)continue; // cheap box first
+   const t=mesh?rayMesh(r,mesh,best):slab(r,b[0],b[1],b[2],b[3],b[4],b[5],best);
+   if(t>=0&&t<best){best=t;hit=true;weak=key==='skull'||key==='jaw'}
+  }
+ }else{
+  const r=localRay(transform(e.x,e.y,e.z,e.yaw,e.tilt,e.roll,e.size),o,d);
+  for(const q of DRONE_PARTS.concat(DRONE_EXTRA[e.t]||[])){
+   const t=q[6]===2?rayDisc(r,q,best):slab(r,q[0]-q[3],q[1]-q[4],q[2]-q[5],q[0]+q[3],q[1]+q[4],q[2]+q[5],best);
+   if(t<0||t>=best)continue;
+   best=t;hit=true;weak=q[6]===1
+  }
+ }
+ return hit?{t:best,weak}:null
+}
 function fire(){
  const p=player,g=guns[p.gun];
  if(p.reload>0||p.switching>.02||p.delay>0)return;
@@ -88,12 +154,13 @@ function fire(){
  for(let e of enemies){
   if(e.hp<=0)continue;
   const x=e.x-p.x,y=e.y-p.y,z=e.z-p.z,d=x*dir.x+y*dir.y+z*dir.z;
-  if(d<=0||d>dist)continue;
-  const dy=(y-d*dir.y)/e.size,dx=hypot(x-d*dir.x,z-d*dir.z)/e.size;
-  const help=touchMode?.19:0;
-  if(dx<1.28+help&&abs(dy)<(settings.vault?(dx<.53?1.09:.66):(dx<.6?.47:.29))+help){
-   target=e;dist=d;weak=dx<.27&&abs(dy-.09)<.22;
+  if(d<=0||d>dist+3*e.size||hypot(x-d*dir.x,y-d*dir.y,z-d*dir.z)>2.4*e.size)continue; // nowhere near this one
+  let h=hitEnemy(e,p,dir,dist);
+  if(!h&&touchMode){ // on touch screens, a near miss still counts (small screens, thumbs)
+   const dy=(y-d*dir.y)/e.size,dx=hypot(x-d*dir.x,z-d*dir.z)/e.size;
+   if(dx<.75&&abs(dy)<.6)h={t:d,weak:false}
   }
+  if(h&&h.t<dist){target=e;dist=h.t;weak=h.weak}
  }
  let pos=V(p.x+dir.x*dist,p.y+dir.y*dist,p.z+dir.z*dist);
  p.recoil=min(1.3,p.recoil+(p.gun?.98:.55));p.flash=.066;
@@ -105,7 +172,7 @@ function fire(){
    if(settings.vault)Containment.drop(e);
    kills++;combo=chain>0?combo+1:1;chain=3.5;
    const pts=[100,200,1200][e.t]+(weak?50:0)+min(5,combo-1)*25;
-   score+=pts;bonus='+'+pts+(weak?'   CORE':'')+(combo>1?'   ×'+combo:'');bonusTime=1;
+   score+=pts;bonus='+'+pts+(weak?(settings.vault?'   HEAD':'   CORE'):'')+(combo>1?'   ×'+combo:'');bonusTime=1;
    burst(e.x,e.y,e.z,62,7);sound.fx('boom',clamp((e.x-p.x)/15,-1,1));
    shake=max(shake,.38);
   }

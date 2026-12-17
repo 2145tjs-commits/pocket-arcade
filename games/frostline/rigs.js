@@ -2,7 +2,7 @@
 // Whiteout, F07 recovery suit and hive. The indexed meshes use a common
 // packed format with a baked visibility sample at each surface vertex.
 const Rigs=(()=>{
- const pieces={},sides=[-1,1];
+ const pieces={},bounds={},meshes={},sides=[-1,1];
  let device,spine,flash;
  function load(name,encoded){
   const raw=atob(encoded),mem=new Uint8Array(raw.length);
@@ -20,6 +20,13 @@ const Rigs=(()=>{
    normals[n+3]=mem[p+17]/255;
    geometry[k+3]=dv.getInt16(p+6,true)/4096;geometry[k+4]=dv.getInt16(p+8,true)/4096;
    geometry[k+8]=mats[mem[p+16]];
+  }
+  { // the piece's own bounding box, for hitboxes that match the model
+   const b=[1e9,1e9,1e9,-1e9,-1e9,-1e9];
+   for(let j=0;j<nv;j++)for(let a=0;a<3;a++){const v=geometry[j*9+a];if(v<b[a])b[a]=v;if(v>b[3+a])b[3+a]=v}
+   bounds[name]=b;
+   const pos=new Float32Array(nv*3);for(let j=0;j<nv;j++){pos[j*3]=geometry[j*9];pos[j*3+1]=geometry[j*9+1];pos[j*3+2]=geometry[j*9+2]}
+   meshes[name]={pos,ids:new Uint16Array(ids)}; // the real triangles, for exact hits
   }
   if(Screen.gpu)return Screen.prepare(geometry,normals,ids);
   // The software scanline renderer uses the same UVs and occlusion.
@@ -69,33 +76,35 @@ const Rigs=(()=>{
   }
   Screen.layer(0)
  }
- function beast(e,mirror=false,depthPass=false){
+ function beast(e,mirror=false,depthPass=false,collect=null){
   const d=hypot(e.x-player.x,e.z-player.z)/e.size;
   const far=mirror||depthPass||d>[0,7,11,15,20][settings.quality]*(1+.54*player.ads)||(!Screen.gpu&&d>6);
-  const part=key=>pieces[far?key+'_far':key];
+  const part=key=>pieces[far?key+'_far':key],draw=(key,M)=>collect?collect.push([key,M]):Screen.draw(part(key),M);
   let phase=e.life*5.88+e.seed,a=sin(phase),lunge=e.wait<.68?sin(Math.PI*(1-e.wait/.68)):0;
   if(e.age!==undefined){lunge=0;a=0}
   let m=transform(e.x,e.y+.038*abs(a),e.z,e.yaw+.122*a,e.tilt-.13*lunge-.06,e.roll*.72+.036*a,e.size);
   if(mirror)m=multiply(Vault.reflection,m);
-  Screen.draw(part('thorax'),m);
+  draw('thorax',m);
   let head=multiply(m,transform(0,.255+.032*a,.218+.13*lunge,-.166*a,.086+.092*cos(phase)+.212*lunge,-.133*a));
-  Screen.draw(part('skull'),head);
-  Screen.draw(part('jaw'),multiply(head,transform(0,-.038,.089,0,-.243-.59*lunge+.129*sin(phase*.67))));
+  draw('skull',head);
+  draw('jaw',multiply(head,transform(0,-.038,.089,0,-.243-.59*lunge+.129*sin(phase*.67))));
   for(let i of sides){
    const swing=a*i,knee=max(0,-cos(phase)*i),fold=e.age===undefined?0:min(1,4*e.age);
    function pair(key,x,y,z,yaw,pitch,roll){
     const t=transform(i*x,y,z,i*yaw,pitch,i*roll);
     for(let j=0;j<3;j++)t[j]*=i;
     const model=multiply(m,t);
-    Screen.draw(part(key),model);
+    draw(key,model);
     return model
    }
    const arm=pair('humerus',.443,.267,-.057,-.096,-swing*.43+.58*lunge,.089+.175*knee+.47*lunge-.39*fold);
-   Screen.draw(part('forearm'),multiply(arm,transform(.235,-.406,0,-.227-.43*lunge,.022+.31*knee+.59*lunge+.39*fold,-.074-.191*knee)));
+   draw('forearm',multiply(arm,transform(.235,-.406,0,-.227-.43*lunge,.022+.31*knee+.59*lunge+.39*fold,-.074-.191*knee)));
    const leg=pair('haunch',.126,-.335,-.05,.07,.51*swing+.21*knee,-.094+.63*fold);
-   Screen.draw(part('hock'),multiply(leg,transform(.151,-.32,.154,0,-.79*knee-.25*swing-.65*fold)));
+   draw('hock',multiply(leg,transform(.151,-.32,.154,0,-.79*knee-.25*swing-.65*fold)));
    if(e.t)pair('diadem',0,.04,-.07,.12*sin(phase*.6),-.09+.24*lunge,.046*cos(phase*.73)+.18*lunge)
   }
  }
- return {build,beast,suit,get spine(){return spine},get flash(){return flash}}
+ // every body part as [name, matrix, bounds], posed exactly as it is drawn this frame
+ function parts(e){const c=[];beast(e,false,false,c);return c.map(([k,M])=>[k,M,bounds[k],meshes[k]]).filter(q=>q[2])}
+ return {build,beast,parts,suit,get spine(){return spine},get flash(){return flash}}
 })();
