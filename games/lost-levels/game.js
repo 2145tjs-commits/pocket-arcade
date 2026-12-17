@@ -412,6 +412,30 @@ function buildTextures(images) {
   // water ripples
   p = pixels(256, (x, y) => { const n = fbm(x / 24, y / 24, 81, 10.67, 4); return [n * 255, n * 255, n * 255, n]; });
   TX.waterN = tex(normalMap(p.height, 5), false);
+  // the Underlot's paint: hazard stripes for the pillar bases, stencilled bay numbers, worn floor lines (yellow above, white below)
+  { const c = cnv(256, 64), g = c.getContext('2d'), im = g.createImageData(256, 64);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 256; x++) {
+      const st = ((x + y) % 64) < 32, wear = fbm(x / 40, y / 22, 811, 7, 4), chip = ihash(x >> 1, y >> 1, 812) < 0.04 + Math.max(0, 0.3 - y / 64) * 0.5;
+      const dirt = 0.7 + 0.3 * fbm(x / 13, y / 13, 813, 20, 3), k = (y * 256 + x) * 4;
+      let col = st ? [214, 166, 18] : [26, 25, 23]; if (chip || wear < 0.32) col = [118, 116, 110];
+      im.data[k] = col[0] * dirt; im.data[k + 1] = col[1] * dirt; im.data[k + 2] = col[2] * dirt; im.data[k + 3] = 255;
+    }
+    g.putImageData(im, 0, 0); TX.hazard = tex(c); }
+  { const c = cnv(512, 512), g = c.getContext('2d'); g.fillStyle = 'rgba(0,0,0,0)'; g.fillRect(0, 0, 512, 512);
+    g.font = '700 64px "Arial Narrow", "Helvetica Neue", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const rows = 'ABCDEFGH';
+    for (let k = 0; k < 16; k++) { const x = (k % 4) * 128 + 64, y = Math.floor(k / 4) * 128 + 64; g.fillStyle = 'rgba(236,232,220,0.9)'; g.fillText(rows[k % 8] + '-' + String(3 + k * 7 % 40).padStart(2, '0'), x, y); }
+    const d = g.getImageData(0, 0, 512, 512); // stencil bridges and paint wear
+    for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) { const k = (y * 512 + x) * 4; const w = fbm(x / 30, y / 18, 821, 17, 3); if ((x % 128) % 37 < 3 && (y % 128) > 50 && (y % 128) < 78) d.data[k + 3] = 0; d.data[k + 3] *= clamp((w - 0.28) * 3, 0, 1); }
+    g.putImageData(d, 0, 0); TX.stencil = tex(c); }
+  { const c = cnv(256, 128), g = c.getContext('2d'), im = g.createImageData(256, 128);
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 256; x++) {
+      const k = (y * 256 + x) * 4, w = fbm(x / 34, y / 9, 831, 8, 4), tyre = vnoise(x / 6, y / 50, 832, 43);
+      const a = clamp((w - 0.3) * 3.2, 0, 1) * (0.55 + 0.45 * tyre) * (ihash(x, y, 833) < 0.08 ? 0.3 : 1);
+      const col = y < 64 ? [205, 160, 30] : [214, 214, 206];
+      im.data[k] = col[0]; im.data[k + 1] = col[1]; im.data[k + 2] = col[2]; im.data[k + 3] = 255 * a;
+    }
+    g.putImageData(im, 0, 0); TX.lane = tex(c); }
   // light panel: a prismatic acrylic lens with three fluorescent tubes behind it. The tubes show as soft bright bands, the lens's
   // pyramids as a fine sparkle, and the end caps and the reflector between the tubes are dimmer. One tube end has gone grey.
   { const W = 256, H = 128, c = cnv(W, H), g = c.getContext('2d'), im = g.createImageData(W, H);
@@ -562,7 +586,7 @@ const LEVELS = [
   { name: 'LEVEL 0', sub: 'The Yellow Rooms', cs: 3.6, wh: 2.85, fog: 0xcdbd78, fogD: 0.017, hemi: [0xfff4cf, 0x8a7a45, 1.1], amb: 0.38, light: 0xfff1c8, lightI: 3.6, lightD: 10,
     bake: { amb: 0.05, I: 3.05, r0: 1.63, R: 8.65, col: [1, 0.904, 0.68] }, darkT: 0.63, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x6b5330, exitDist: 20, spawn: 55, speed: 3.7, notes: [0, 1, 2], surface: 'carpet', hum: 1, water: 0.012, battery: 0.004, dark: false },
   { name: 'LEVEL 1', sub: 'The Underlot', cs: 5, wh: 4.2, fog: 0x2a2f35, fogD: 0.026, hemi: [0xb0c0d0, 0x3a3f46, 0.85], amb: 0.24, light: 0xdfe8ff, lightI: 10, lightD: 22,
-    bake: { amb: 0.008, I: 2.4, r0: 2.6, R: 15, col: [0.86, 0.93, 1] }, darkT: 0.58, wall: 'concrete', floor: 'floorConcrete', ceil: 'concrete', trim: 0x3a3c40, exitDist: 15, spawn: 40, speed: 4.1, notes: [3, 4], surface: 'concrete', hum: 0.6, water: 0.01, battery: 0.016, dark: false },
+    bake: { amb: 0.008, I: 2.4, r0: 2.6, R: 15, col: [0.93, 0.96, 1] }, darkT: 0.58, wall: 'concrete', floor: 'floorConcrete', ceil: 'concrete', trim: 0x3a3c40, exitDist: 15, spawn: 40, speed: 4.1, notes: [3, 4], surface: 'concrete', hum: 0.6, water: 0.01, battery: 0.016, dark: false },
   // a low crawlspace ceiling with pipes crossing under it (overhead: how far the lowest of them hangs below the ceiling).
   // the lamps hang close over your head, so they are a little weaker than the other levels' to keep the dark
   { name: 'LEVEL 2', sub: 'Pipeworks', cs: 2.5, wh: 1.6, overhead: 0.165, fog: 0x4a3322, fogD: 0.042, hemi: [0xb07a55, 0x4a321e, 1.15], amb: 0.32, light: 0xff9a4a, lightI: 3.1, lightD: 12,
@@ -838,6 +862,9 @@ function buildMaterials() {
   for(const key of ['cabinet','louver','outlet'])MAT[key]=std(TX[key]||null,TX[key+'N']||null,{roughness:key==='outlet' ? .39:.64,side:THREE.DoubleSide});
   MAT.leak=std(TX.leak,null,{transparent:true,depthWrite:false,roughness:.65,polygonOffset:true,polygonOffsetFactor:-1});
   MAT.pipe = baked(new THREE.MeshStandardMaterial({ color: 0x8a7a6a, roughness: 0.55, metalness: 0.3, vertexColors: true }));
+  MAT.hazard = baked(new THREE.MeshStandardMaterial({ map: TX.hazard, roughness: 0.62, vertexColors: true }));
+  MAT.stencil = baked(new THREE.MeshStandardMaterial({ map: TX.stencil, roughness: 0.8, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, vertexColors: true }));
+  MAT.lane = baked(new THREE.MeshStandardMaterial({ map: TX.lane, roughness: 0.55, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, vertexColors: true }));
   MAT.tbar = baked(new THREE.MeshStandardMaterial({ color: 0xe2dccb, roughness: 0.42, metalness: 0.25, vertexColors: true })); // painted steel ceiling grid and light frames
   MAT.light = new THREE.MeshBasicMaterial({ map: TX.panel, vertexColors: true, toneMapped: false });
   MAT.arrow = baked(new THREE.MeshStandardMaterial({ map: TX.arrow, transparent: true, depthWrite: false, roughness: 0.95, vertexColors: true, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: -2 }));
@@ -1198,6 +1225,36 @@ function ceilingGrid(B,i,j,x0,z0,wh,li,cs){
     if(!inLight(a,b+.3))bar(a,b,a,b+.6,false);  // runs along z on the line x=a
   }
 }
+// The Underlot is a parking structure: each pillar wears a chipped hazard band and a stencilled bay number,
+// downstand beams run between the pillar lines, and worn paint marks the aisles and bays on the floor
+function underlotPillar(B,i,j,mx,mz,pr,wh){
+  const e=pr+.012,x0=mx-e,x1=mx+e,z0=mz-e,z1=mz+e,h=1.05,per=2*e/1; // hazard stripes run around the column, about 0.5 m a repeat
+  const c=[.55,.55,1,1];
+  B.hazard.quad([x1,0,z0],[x0,0,z0],[x0,h,z0],[x1,h,z0],[0,0,-1],[[0,0],[per,0],[per,h/.25],[0,h/.25]],c);
+  B.hazard.quad([x0,0,z1],[x1,0,z1],[x1,h,z1],[x0,h,z1],[0,0,1],[[0,0],[per,0],[per,h/.25],[0,h/.25]],c);
+  B.hazard.quad([x0,0,z0],[x0,0,z1],[x0,h,z1],[x0,h,z0],[-1,0,0],[[0,0],[per,0],[per,h/.25],[0,h/.25]],c);
+  B.hazard.quad([x1,0,z1],[x1,0,z0],[x1,h,z0],[x1,h,z1],[1,0,0],[[0,0],[per,0],[per,h/.25],[0,h/.25]],c);
+  B.hazard.quad([x0,h,z0],[x0,h,z1],[x1,h,z1],[x1,h,z0],[0,1,0],FULL_UV,fill4(.8));
+  const n=Math.floor(chash(140,i,j)*16),u0=(n%4)/4,v0=1-(Math.floor(n/4)+1)/4,uv=[[u0+.01,v0+.06],[u0+.24,v0+.06],[u0+.24,v0+.19],[u0+.01,v0+.19]],y0=2.05,y1=2.45,f=e+.002;
+  B.stencil.quad([mx+.42,y0,mz-f],[mx-.42,y0,mz-f],[mx-.42,y1,mz-f],[mx+.42,y1,mz-f],[0,0,-1],uv,fill4(1));
+  B.stencil.quad([mx-.42,y0,mz+f],[mx+.42,y0,mz+f],[mx+.42,y1,mz+f],[mx-.42,y1,mz+f],[0,0,1],uv,fill4(1));
+  B.stencil.quad([mx-f,y0,mz-.42],[mx-f,y0,mz+.42],[mx-f,y1,mz+.42],[mx-f,y1,mz-.42],[-1,0,0],uv,fill4(1));
+  B.stencil.quad([mx+f,y0,mz+.42],[mx+f,y0,mz-.42],[mx+f,y1,mz-.42],[mx+f,y1,mz+.42],[1,0,0],uv,fill4(1));
+}
+function underlotDecor(B,i,j,x0,z0,x1,z1,wE,wW,wN,wS,t,wh){
+  const mx=(x0+x1)/2,mz=(z0+z1)/2,bw=.17,bd=.34,yb=wh-bd,ts=4;
+  const beam=(ax,az,bx,bz)=>{ // a downstand beam: two sides and a soffit, in the ceiling's concrete
+    B.ceil.quad([ax,yb,az],[bx,yb,az],[bx,yb,bz],[ax,yb,bz],[0,-1,0],[[ax/ts,az/ts],[bx/ts,az/ts],[bx/ts,bz/ts],[ax/ts,bz/ts]],[.8,.8,.8,.8]);
+    if(bz-az<bx-ax){ B.ceil.quad([bx,yb,az],[ax,yb,az],[ax,wh,az],[bx,wh,az],[0,0,-1],[[bx/ts,0],[ax/ts,0],[ax/ts,bd/ts],[bx/ts,bd/ts]],[.85,.85,.5,.5]); B.ceil.quad([ax,yb,bz],[bx,yb,bz],[bx,wh,bz],[ax,wh,bz],[0,0,1],[[ax/ts,0],[bx/ts,0],[bx/ts,bd/ts],[ax/ts,bd/ts]],[.85,.85,.5,.5]); }
+    else { B.ceil.quad([ax,yb,az],[ax,yb,bz],[ax,wh,bz],[ax,wh,az],[-1,0,0],[[az/ts,0],[bz/ts,0],[bz/ts,bd/ts],[az/ts,bd/ts]],[.85,.85,.5,.5]); B.ceil.quad([bx,yb,bz],[bx,yb,az],[bx,wh,az],[bx,wh,bz],[1,0,0],[[bz/ts,0],[az/ts,0],[az/ts,bd/ts],[bz/ts,bd/ts]],[.85,.85,.5,.5]); }
+  };
+  if(!(j&1))beam(x0,mz-bw,x1,mz+bw);
+  if(!(i&1))beam(mx-bw,z0,mx+bw,z1);
+  // floor paint: a dashed yellow line down the aisles, white bay lines off the pillar rows
+  const y=.004,lane=(ax,az,bx,bz,white)=>{const v0=white?.04:.54,v1=white?.46:.96;B.lane.quad([ax,y,bz],[bx,y,bz],[bx,y,az],[ax,y,az],[0,1,0],[[0,v0],[(bx-ax+bz-az)/2.4,v0],[(bx-ax+bz-az)/2.4,v1],[0,v1]],fill4(1));};
+  if(j&1){ for(let k=0;k<2;k++){const a=x0+.4+k*2.5;lane(a,mz-.06,a+1.6,mz+.06,false);} }
+  if(!(j&1)&&chash(141,i,j)<.8){ for(const xx of [x0+.05,mx+.05]) for(const s of [-1,1]){const za=s<0?mz-2.35:mz+.75,zb=za+1.6;lane(xx-.06,za,xx+.06,zb,true);} }
+}
 function ceilingDetails(B,i,j,x0,z0,wh,hole) {
   const r=chash(120,i,j);
   if(hole){ // the void above a missing tile: the slab, a flex duct and a sheet-metal trunk, a hanger wire, in the dark
@@ -1397,7 +1454,7 @@ const BEAM = [{ rt: 0.45, rb: 1.5, h: 2.5, flat: 0.6, s: 0.07 }, { rt: 1.0, rb: 
 let lightList = [], itemList = [], picked = new Set(), exitObj = null;
 function buildChunk(cx, cz) {
   const cs = L.cs, wh = L.wh, t = LV === 2 ? 0.16 : 0.11, ts = LV === 1 ? 4 : LV === 2 ? 2 : LV === 3 ? 1.6 : LV === 4 ? 1.4 : L.wall === 'wallpaper' ? 1.15 : 2.45; // wallpaper at its real print size: stripes about 17 cm wide
-  const B = { plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), off0: new Builder(), off1: new Builder(), off2: new Builder(), off3: new Builder(), off4: new Builder(), off5: new Builder(), screen: new Builder(), outlet:new Builder(), louver:new Builder(), tbar:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
+  const B = { plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), off0: new Builder(), off1: new Builder(), off2: new Builder(), off3: new Builder(), off4: new Builder(), off5: new Builder(), screen: new Builder(), outlet:new Builder(), louver:new Builder(), tbar:new Builder(), hazard:new Builder(), stencil:new Builder(), lane:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
   const words = [];
   const grp = new THREE.Group(), lights = [], items = [];
   const i0 = cx * N, j0 = cz * N;
@@ -1489,7 +1546,8 @@ function buildChunk(cx, cz) {
     else if (pr && L.run) junkPile(B, i, x0 + cs / 2, z0 + cs / 2, pr);
     else if (pr) { const mx = x0 + cs / 2, mz = z0 + cs / 2; wallBox(B.wall, mx - pr, mz - pr, mx + pr, mz + pr, fy, wh, ts);
       if (LV === 0)trimBox(B.trim,mx-pr-.019,mz-pr-.019,mx+pr+.019,mz+pr+.019,.12);
-      if (LV === 1) trimBox(B.trim, mx - pr - 0.01, mz - pr - 0.01, mx + pr + 0.01, mz + pr + 0.01, 0.9); }
+      if (LV === 1) underlotPillar(B, i, j, mx, mz, pr, wh); }
+    if(LV===1)underlotDecor(B,i,j,x0,z0,x1,z1,wE,wW,wN,wS,t,wh);
     if(LV===0){ceilingDetails(B,i,j,x0,z0,wh,hole);ceilingGrid(B,i,j,x0,z0,wh,lightIn(i,j),cs);}
     if(LV!==3 && LV!==4) {
       if(wE)utilityWall(B,0,i,j,cs,t,wh);
@@ -1590,10 +1648,10 @@ function buildChunk(cx, cz) {
     if (ni >= i0 && ni < i0 + N && nj >= j0 && nj < j0 + N && !save.notes.includes(n) && !picked.has('note' + n)) items.push(makeItem('note', (ni + 0.5) * cs, floorAt((ni + 0.5) * cs, (nj + 0.5) * cs), (nj + 0.5) * cs, 'note' + n, n));
   });
   const baker = makeBaker(i0, j0);
-  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak','tbar','plant','bush','steel','sheet','door','party0','party1','party2','party3','party4','off0','off1','off2','off3','off4','off5']) if (B[k].p.length) B[k].bake(baker);
+  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak','tbar','hazard','stencil','lane','plant','bush','steel','sheet','door','party0','party1','party2','party3','party4','off0','off1','off2','off3','off4','off5']) if (B[k].p.length) B[k].bake(baker);
   const add = (b, m, cast) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = !!cast; mesh.userData.floorLike = !cast; mesh.userData.staticRoom = true; grp.add(mesh); return mesh; } return null; };
   add(B.wall, MAT[L.wall], true); add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]);
-  add(B.trim, MAT.trim, true); add(B.tbar, MAT.tbar);
+  add(B.trim, MAT.trim, true); add(B.tbar, MAT.tbar); add(B.hazard, MAT.hazard, true); add(B.lane, MAT.lane); add(B.stencil, MAT.stencil);
   add(B.roof, MAT.roof, true); add(B.bark, MAT.bark, true); add(B.leaf, MAT.leaf, true); add(B.paint, MAT.paint, true); add(B.win, MAT.win); add(B.glow, MAT.glow);
   for(const k of ['outlet','louver','cabinet','leak'])add(B[k],MAT[k],k==='cabinet');
   add(B.plant, MAT.plant); add(B.bush, MAT.bush); add(B.steel, MAT.steel, true); add(B.sheet, MAT.sheet, true); add(B.door, MAT.door, true);
@@ -3934,7 +3992,7 @@ function frame(now) {
   // Exposure follows the brightest visible pools, adapting more slowly when the lights go out.
   const nl=nearestLight(player.x,player.z);
   if (!L.outdoor) { // Level 94 sets its own exposure as the day turns to night (updateOutdoors)
-    const baseEV=[.97,1.32,1.24,.76][LV] ?? 1.15; // levels past the Poolrooms had no entry here (NaN exposure)
+    const baseEV=[.97,1.24,1.24,.76][LV] ?? 1.15; // levels past the Poolrooms had no entry here (NaN exposure)
     const targetEV=baseEV*(1+smooth((nl-2.25)/6.4)*.38)*(player.light ? .885:1);
     renderer.toneMappingExposure=lerp(renderer.toneMappingExposure,targetEV,1-Math.exp(-dt*(targetEV>renderer.toneMappingExposure?1.05:3.7)));
   }
