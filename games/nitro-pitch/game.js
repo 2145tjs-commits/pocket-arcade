@@ -138,7 +138,7 @@ function perimeter() {
 function profile() {
   const p = [];
   for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI / 2; p.push([RE - RE * Math.sin(a), RE - RE * Math.cos(a)]); }
-  const ys = [WALL_TOP, GH, 10, 14, H - RE].filter((y) => y > RE + 0.1 && y <= H - RE);
+  const ys = [...new Set([WALL_TOP, GH, 10, 14, H - RE])].filter((y) => y > RE + 0.1 && y <= H - RE).sort((a, b) => a - b);
   for (const y of ys) p.push([0, y]);
   for (let i = 1; i <= 10; i++) { const a = (i / 10) * Math.PI / 2; p.push([RE - RE * Math.cos(a), H - RE + RE * Math.sin(a)]); }
   return p;

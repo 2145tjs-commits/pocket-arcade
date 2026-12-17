@@ -5,7 +5,7 @@ import * as THREE from './vendor/three.module.js';
 
 // ---------- arena ----------
 // A rounded box: vertical corners rounded with radius RC, floor and ceiling edges rounded with radius RE.
-export const F = { W: 40.96, L: 51.2, H: 20.44, RC: 11.5, RE: 2.56, GW: 8.93, GH: 6.43, GD: 8.8, R: 1.62 }; // ball radius: its diameter is about 1.49x the car's length
+export const F = { W: 40.96, L: 51.2, H: 20.44, RC: 11.5, RE: 2.56, GW: 15.6, GH: 11.24, GD: 11, R: 1.62 }; // goal mouth: 9.6x the ball's diameter wide and 3.5x tall, as in RL // ball radius: its diameter is about 1.49x the car's length
 // ---------- cars: Rocket League's six hitbox types, with their wheels ----------
 // RocketSim's car configs in Unreal units (x forward, y side, z up): box size [length, width, height], where the box sits
 // relative to the car's origin [forward, up], and each axle's wheels [radius, suspension rest length, forward, side, up].

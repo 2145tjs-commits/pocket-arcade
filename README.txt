@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.55 - Nitro Pitch: goals sized like Rocket League's relative to the ball: the mouth is now 9.6x the ball's diameter wide and 3.5x tall (it was 5.5x and 2x, because the ball is bigger than RL's), and a little deeper.
+
 v12.54 - Nitro Pitch: the whole hitbox now collides with the arena. Every corner, edge and face of the box, and all four wheels, are kept out of the floor, walls, ceiling and goals, so a car can no longer get stuck nose-down in the ground; a dug-in nose pitches back up, a car scraping on its body slows down, and a car propped on its nose, tail or a corner flips back onto its wheels like one on its roof.
 
 v12.53 - Nitro Pitch 2.18: new menu and HUD look, and better lighting. Menus: a pro sports style of our own, with a bold italic font (Saira), slanted panels and buttons, a big left-hand nav (Play, Garage, Quests), large mode tiles, and a profile badge with your level and XP. HUD: a slanted blue/orange score bug and a boost dial with tick marks. Lighting: bloom on the floodlights, LED trims, boost and goal explosions; cars, glass and metal now reflect the real stadium; glare on every floodlight. Also fixed the balcony LED band, whose texture coordinates were broken.
