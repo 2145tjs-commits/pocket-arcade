@@ -40,3 +40,6 @@ GLTFLoader and its helpers: three.js add-ons, MIT License (see vendor/THREE-LICE
   three.js, MIT License (see vendor/THREE-LICENSE.txt)
 
 Everything else (game code, arena, ball, sounds, icon) was made for this game.
+
+Saira font (menus and HUD): by the Saira Project Authors (Omnibus-Type), SIL Open Font License 1.1 (see fonts/OFL-Saira.txt).
+Bloom: three.js EffectComposer, UnrealBloomPass and OutputPass add-ons, MIT License; EffectComposer changed to use whole-pixel sizes.

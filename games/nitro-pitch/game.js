@@ -6,6 +6,10 @@ import { F, CAR, CAR_LENGTHS, createGame, step, arenaSD, BOT_NAMES, botStyle } f
 import { Peer, Signal, makeCode, cleanCode, roomId } from './net.js';
 import { buildCar, buildBall, loadCars, CAR_STYLES } from './cars.js';
 import * as Quests from './quests.js';
+import { EffectComposer } from './vendor/postprocessing/EffectComposer.js';
+import { RenderPass } from './vendor/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from './vendor/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { RoomEnvironment } from './vendor/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
@@ -172,7 +176,8 @@ function ledTex(w, h, words) {
 function ring(per, prof, mat, colorAt, uScale = 6, vScale = 6, skip = null) {
   const M = per.length, K = prof.length, pos = [], col = [], uv = [], idx = [];
   let acc = 0; const along = per.map((p, i) => { if (i) acc += Math.hypot(p.x - per[i - 1].x, p.z - per[i - 1].z); return acc; });
-  let pacc = 0; const up = prof.map((q, j) => { if (j) pacc += Math.hypot(q[0] - prof[j - 1][0], q[1] - prof[j - 1][1]); return pacc; });
+  const num = (d) => (typeof d === 'function' ? 0 : d); // offsets given as functions vary per point; the strip's height is what counts for v
+  let pacc = 0; const up = prof.map((q, j) => { if (j) pacc += Math.hypot(num(q[0]) - num(prof[j - 1][0]), q[1] - prof[j - 1][1]); return pacc; });
   for (let i = 0; i <= M; i++) for (let j = 0; j < K; j++) {
     const p = per[i % M], [d, y] = prof[j], o = typeof d === 'function' ? d(p) : d;
     pos.push(p.x + p.gx * o, y, p.z + p.gz * o);
@@ -525,6 +530,12 @@ function buildArena() {
       for (let k = 0; k < 13; k++) { const t = 0.2 + k * 0.05, x = -spanX + 2 * spanX * t; lamps.push([x, foot + (top - foot) * Math.sin(Math.PI * t) - 2.0, z]); }
     }
     const m4 = new THREE.Matrix4(); lamps.forEach(([x, y, z], i) => { m4.makeTranslation(x, y, z); lampMesh.setMatrixAt(i, m4); }); lampMesh.count = lamps.length; scene.add(lampMesh);
+    // floodlight glare: a soft additive glow on every lamp (bloom picks these up too)
+    const glowTex = canvasTex(128, 128, (g, w, h) => { const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, 'rgba(255,250,235,1)'); gr.addColorStop(0.18, 'rgba(255,240,210,.55)'); gr.addColorStop(0.5, 'rgba(255,225,180,.12)'); gr.addColorStop(1, 'rgba(255,220,170,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, true);
+    const gp = new Float32Array(lamps.length * 3); lamps.forEach(([x, y, z], i) => gp.set([x, y - 0.3, z], i * 3));
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(gp, 3));
+    const glare = new THREE.Points(gg, new THREE.PointsMaterial({ map: glowTex, size: 7, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, color: 0xfff3dc, toneMapped: false }));
+    glare.frustumCulled = false; glare.renderOrder = 5; scene.add(glare);
   }
   bakeStadiumShadow({ per, oEdge: (p) => off(p) + (tierD[TIERS - 1] + tread) * 0.45, yEdge: tierY[TIERS - 1] + 6.2, arches: archShadow });
 }
@@ -654,6 +665,15 @@ function boostTrail(style, at, back, vel, teamCol, t) {
 await loadCars();
 // the ball model rides inside the physics ball's mesh; the plain sphere stays as its stand-in for picking and shadows
 { const bm = buildBall(R); bm.traverse((o) => { if (o.isMesh) stadiumShade(o.material); }); applyEnv(bm); ballMesh.add(bm); ballMesh.material.visible = false; }
+// Reflections from the real stadium: a cube photo of the finished arena (stands, floodlights, LED boards, sky) taken from
+// above the centre spot, blurred for rough surfaces. Car paint, glass, metal and the ball reflect this instead of a studio.
+if (envTex) {
+  const rt = new THREE.WebGLCubeRenderTarget(256), cc = new THREE.CubeCamera(0.5, 900, rt);
+  cc.position.set(0, 9, 0); ballMesh.visible = false; cc.update(renderer, scene); ballMesh.visible = true;
+  const pm = new THREE.PMREMGenerator(renderer), stad = pm.fromCubemap(rt.texture).texture; pm.dispose(); rt.dispose();
+  const old = envTex; envTex = stad;
+  scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) if (m.envMap === old) { m.envMap = stad; m.needsUpdate = true; } });
+}
 let carViews = [];
 function bodyBox(model) {
   const fl = model.userData.flame, parent = fl && fl.parent; if (parent) parent.remove(fl);
@@ -926,7 +946,7 @@ function showEnd() {
 /* ================= HUD ================= */
 const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 function text(g, s, x, y, size, color = '#fff', align = 'center', weight = 900) {
-  g.font = `${weight} ${size}px system-ui, Segoe UI, sans-serif`; g.textAlign = align; g.textBaseline = 'middle';
+  g.font = `${size >= 20 || weight >= 900 ? 'italic ' : ''}${weight} ${size}px Saira, system-ui, Segoe UI, sans-serif`; g.textAlign = align; g.textBaseline = 'middle';
   g.lineWidth = Math.max(3, size / 7); g.strokeStyle = 'rgba(0,0,0,.55)'; g.strokeText(s, x, y); g.fillStyle = color; g.fillText(s, x, y);
 }
 function drawHUD() {
@@ -939,7 +959,10 @@ function drawHUD() {
   views.forEach((v) => {
     if (!v.car) return;
     const [x0, y0, vw, vh] = v.rect, c = v.car, cx = x0 + vw - 74, cy = y0 + vh - 74, rr = 52;
+    g.fillStyle = 'rgba(6,10,24,.55)'; g.beginPath(); g.arc(cx, cy, rr - 8, 0, Math.PI * 2); g.fill();
     g.lineWidth = 12; g.strokeStyle = 'rgba(10,14,30,.6)'; g.beginPath(); g.arc(cx, cy, rr, Math.PI * 0.75, Math.PI * 2.25); g.stroke();
+    g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.35)'; for (let k = 0; k <= 10; k++) { const a = Math.PI * 0.75 + Math.PI * 1.5 * (k / 10), r0 = rr + 9, r1 = rr + (k % 5 ? 13 : 17); g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.stroke(); }
+    g.lineWidth = 12;
     const frac = game.unlimited ? 1 : c.boost / 100;
     g.strokeStyle = c.supersonic ? '#ffffff' : TEAM_CSS[c.team]; g.shadowColor = TEAM_CSS[c.team]; g.shadowBlur = c.boosting ? 18 : 6;
     g.beginPath(); g.arc(cx, cy, rr, Math.PI * 0.75, Math.PI * 0.75 + Math.PI * 1.5 * frac); g.stroke(); g.shadowBlur = 0;
@@ -953,14 +976,18 @@ function drawHUD() {
   if (humans.length === 2) { g.fillStyle = '#000'; g.fillRect(0, h / 2 - 2, w, 4); }
   // scoreboard
   if (!game.freeplay) {
-    const cx = w / 2, y = 30;
-    g.fillStyle = 'rgba(10,14,30,.7)'; g.beginPath(); g.roundRect(cx - 150, y - 22, 300, 44, 10); g.fill();
-    g.fillStyle = TEAM_CSS[0]; g.beginPath(); g.roundRect(cx - 150, y - 22, 78, 44, [10, 0, 0, 10]); g.fill();
-    g.fillStyle = TEAM_CSS[1]; g.beginPath(); g.roundRect(cx + 72, y - 22, 78, 44, [0, 10, 10, 0]); g.fill();
-    text(g, String(game.score[0]), cx - 111, y + 1, 28); text(g, String(game.score[1]), cx + 111, y + 1, 28);
-    text(g, game.overtime ? '+' + fmt(game.clock) : fmt(game.clock), cx, y + 1, 26, game.overtime ? '#ffd84f' : game.clock < 30 && game.clock > 0 ? '#ff7a7a' : '#fff');
-    if (game.overtime) text(g, 'OVERTIME', cx, y + 34, 11, '#ffd84f', 'center', 800);
-    else if (game.clock === 0 && game.state === 'play') text(g, 'BALL MUST HIT THE FLOOR', cx, y + 34, 11, '#ffd84f', 'center', 800);
+    // slanted score bug: blue block, clock, orange block
+    const cx = w / 2, y = 34, H2 = 24, sk = 12;
+    const para = (x0, x1, fill) => { g.fillStyle = fill; g.beginPath(); g.moveTo(x0 + sk, y - H2); g.lineTo(x1 + sk, y - H2); g.lineTo(x1 - sk, y + H2); g.lineTo(x0 - sk, y + H2); g.closePath(); g.fill(); };
+    const grad = (c0, c1) => { const gr = g.createLinearGradient(0, y - H2, 0, y + H2); gr.addColorStop(0, c0); gr.addColorStop(1, c1); return gr; };
+    g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 14; para(cx - 78, cx + 78, grad('rgba(22,30,58,.95)', 'rgba(6,10,24,.95)')); g.shadowBlur = 0;
+    para(cx - 168, cx - 82, grad('#4aa8ff', '#1257c8')); para(cx + 82, cx + 168, grad('#ffa94a', '#d75a00'));
+    g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(cx - 66, y - H2, 132, 2);
+    g.fillStyle = TEAM_CSS[0]; g.fillRect(cx - 168, y + H2 + 3, 86, 3); g.fillStyle = TEAM_CSS[1]; g.fillRect(cx + 82, y + H2 + 3, 86, 3);
+    text(g, String(game.score[0]), cx - 125, y + 1, 34); text(g, String(game.score[1]), cx + 125, y + 1, 34);
+    text(g, game.overtime ? '+' + fmt(game.clock) : fmt(game.clock), cx, y + 1, 28, game.overtime ? '#ffd84f' : game.clock < 30 && game.clock > 0 ? '#ff7a7a' : '#fff');
+    if (game.overtime) text(g, 'OVERTIME', cx, y + 40, 12, '#ffd84f', 'center', 900);
+    else if (game.clock === 0 && game.state === 'play') text(g, 'BALL MUST HIT THE FLOOR', cx, y + 40, 12, '#ffd84f', 'center', 900);
   } else text(g, 'FREE PLAY', w / 2, 26, 18, '#8fe3ff');
   // feed
   const now = performance.now();
@@ -1054,14 +1081,30 @@ function syncScene(dt) {
   }
   updateShockwaves(dt);
 }
+// bloom: bright lights, LED trims, boost and goal explosions glow. One full-screen view only (split screen and the
+// software renderer draw straight to the screen).
+let composer = null, renderPass = null, bloomPass = null;
+if (!renderer.software) {
+  composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 0 }));
+  renderPass = new RenderPass(scene, views[0].cam); composer.addPass(renderPass);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.34, 0.5, 1.0); composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+}
+const bloomOn = () => composer && (!window.ArcQuality || window.ArcQuality.q >= 1);
+function present(cam, w, h) {
+  if (bloomOn()) { renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h); renderer.setScissorTest(false); renderPass.camera = cam; composer.render(); renderer.setScissorTest(true); }
+  else { renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h); renderer.render(scene, cam); }
+}
 function resize() {
   const w = innerWidth, h = innerHeight, dpr = renderer.getPixelRatio();
   renderer.setSize(w, h, false); hud.width = w * dpr; hud.height = h * dpr;
+  if (composer) { composer.setPixelRatio(dpr); composer.setSize(w, h); }
 }
 addEventListener('resize', resize); resize();
 let last = performance.now(), acc = 0;
 const STEP = 1 / 120;
 function frame(now) {
+  { const pf = $('profile'), hid = $('menu').hidden; if (pf.hidden !== hid) pf.hidden = hid; }
   weather104(now,running&&!paused);
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -1089,7 +1132,7 @@ function frame(now) {
       const wide = w > 900, lx = wide ? -1.25 : 0; // the garage panel sits on the left on wide screens
       cam.position.set(lx, 1.7, -26 + 6.4); cam.lookAt(lx, 0.5, -26); cam.aspect = w / h; cam.fov = 40; cam.updateProjectionMatrix();
     } else { cam.position.set(Math.sin(a) * 60, 26, Math.cos(a) * 70); cam.lookAt(0, 2, 0); cam.aspect = w / h; cam.fov = 55; cam.updateProjectionMatrix(); }
-    renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h); renderer.render(scene, cam);
+    present(cam, w, h);
     hctx.clearRect(0, 0, hud.width, hud.height); return;
   }
   syncScene(dt);
@@ -1101,6 +1144,7 @@ function frame(now) {
     updateCamera(v, dt);
     if (replayActive(now)) applyReplay(now);
     const [x, y, vw, vh] = v.rect;
+    if (!split) { present(v.cam, w, h); return; }
     renderer.setViewport(x, h - y - vh, vw, vh); renderer.setScissor(x, h - y - vh, vw, vh);
     renderer.render(scene, v.cam);
   });
@@ -1201,7 +1245,12 @@ function hidePreview() { if (previewCar) { scene.remove(previewCar); previewCar 
 
 /* ---------- menu tabs: Play, Garage, Quests ---------- */
 let menuTab = 'play';
+function renderProfile() {
+  const lv = Quests.level(); $('pfLv').textContent = lv.level; $('pfName').textContent = (settings.netName || 'Player').slice(0, 14);
+  $('pfXp').textContent = `Level ${lv.level} · ${lv.into} / ${lv.per} XP`; $('pfBar').style.width = Math.round((lv.into / lv.per) * 100) + '%';
+}
 function setTab(t) {
+  renderProfile();
   menuTab = t;
   document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
   for (const id of ['play', 'garage', 'quests']) $('tab-' + id).hidden = id !== t;
@@ -1550,4 +1599,4 @@ function setupOnline() {
   };
 }
 
-const weather104=scenic({renderer,scene,sun,resize,game:'pitch',});
+const weather104=scenic({renderer,scene,sun,resize,game:'pitch',envMap:()=>envTex}); // resize() sizes the composer itself

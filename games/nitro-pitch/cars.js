@@ -91,7 +91,7 @@ function buildOctane(tint, g, look) {
     else if (p.role === 'paintDark') color = paint.clone().multiplyScalar(0.35);
     else if (p.role === 'white') color = new THREE.Color(1, 1, 1).lerp(paint, 0.8);
     else if (p.role === 'chrome') { color = p.color.clone().lerp(paint, 0.45); extra = { roughness: 0.32 }; } // paint-coloured trim keeps the car readable from the chase camera
-    else if (p.emissive) extra = { emissive: color, emissiveIntensity: 2.2 };
+    else if (p.emissive) extra = { emissive: color, emissiveIntensity: 0.9 };
     const mat = p.role === 'glass'
       ? new THREE.MeshPhysicalMaterial({ color, metalness: 0.1, roughness: 0.05, clearcoat: 1 })
       : new THREE.MeshPhysicalMaterial(Object.assign({ color, metalness: p.metal, roughness: p.rough, side: THREE.DoubleSide }, extra));

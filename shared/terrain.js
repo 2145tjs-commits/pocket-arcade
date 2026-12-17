@@ -66,7 +66,7 @@ export function landscape(m,type){
  };
  return m
 }
-export function scenic({renderer,scene,sun,resize,composer,aoPass,game,camera,update}){
+export function scenic({renderer,scene,sun,resize,composer,aoPass,game,camera,update,envMap}){
  const stadium=game==='pitch',city=game==='bay',cfg=ArcQuality;
  if(renderer.software){
   cfg.bind(null,()=>{renderer.setPixelRatio(Math.min(1,cfg.getScale()));resize();if(game==='island')update?.(cfg)});
@@ -115,7 +115,7 @@ export function scenic({renderer,scene,sun,resize,composer,aoPass,game,camera,up
   if(auto)return;
   update?.(cfg);detail.value=+cfg.textures;spec.value=+cfg.reflections;
   points.visible=cfg.particles;geo.setDrawRange(0,[85,175,320,680,1100][cfg.q]);shafts.visible=cfg.volumetrics;
-  fill.visible=cfg.lighting;scene.environment=cfg.reflections?env.texture:null;scene.environmentIntensity=stadium?.21:city?.39:.33;
+  fill.visible=cfg.lighting;scene.environment=cfg.reflections?((typeof envMap==='function'?envMap():envMap)||env.texture):null;scene.environmentIntensity=stadium?.21:city?.39:.33;
   if(aoPass)aoPass.enabled=cfg.lighting&&cfg.q>=2;
   sun.castShadow=renderer.shadowMap.enabled=cfg.shadows;
   const n=Math.min(renderer.capabilities.maxTextureSize,[512,1024,2048,3072,4096][cfg.q]);
