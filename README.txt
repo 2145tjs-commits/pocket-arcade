@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.50 - Nitro Pitch 2.15: Garage and Quests tabs, and goal replays fixed. GARAGE: pick your car (and Player 2's for split screen) and customise paint (13 colours or team colour), finish, wheels, boost colour and a topper, with your car spinning on the pitch as you change it; your look shows in matches and online. QUESTS: 3 daily and 4 weekly challenges that rotate, plus 13 season challenges that unlock garage items (finishes, wheels, boosts, toppers), with XP and levels; progress counts at the end of each match against bots or online. All quests and items are Nitro Pitch's own. Replays: the camera now stays inside the arena on the pitch side of the ball (it used to swing behind the goal and through the walls), shows who scored, and plays the right moment.
+
 v12.49 - Accurate hitboxes. Stormfall: every player and bot is hit-tested with capsules on its animated skeleton (head, neck, chest, shoulders, arms, legs, feet) instead of one big box, so shots only land on the body, headshots are real head hits (crouched players can be headshot now), and skydiving, gliding, mantling and crouching bodies are hit where they are. Whiteout: drones are hit on their real hull, lens and round rotor guards (the lens is the weak spot), and vault creatures are tested against their actual mesh triangles, posed as drawn (the skull is the weak spot). Neon Bay: people are a body-width target and cars are their real rotated rectangle.
 
 v12.48 - Backrooms: the fluorescent buzz is back, kept quiet and soft on top of the low hum.

@@ -14,6 +14,8 @@
     <div class="card">
       <h1>NITRO <em>PITCH</em></h1>
       <p class="tag">Rocket-fast car soccer. Drive the walls, fly with boost, flip into the ball.</p>
+      <div class="tabs main"><button data-tab="play">Play</button><button data-tab="garage">Garage</button><button data-tab="quests">Quests</button></div>
+      <div id="tab-play">
       <div class="modes">
         <button data-mode="1v1" class="mode"><b>1v1</b><span>vs a bot</span></button>
         <button data-mode="2v2" class="mode"><b>2v2</b><span>with a bot teammate</span></button>
@@ -24,8 +26,6 @@
       </div>
       <div class="row"><span>Bots</span><div class="seg"><button data-diff data-v="0">Easy</button><button data-diff data-v="1">Normal</button><button data-diff data-v="2">Hard</button><button data-diff data-v="3">Expert</button></div></div>
       <div class="row"><span>Match</span><div class="seg"><button data-min data-v="3">3 minutes</button><button data-min data-v="5">5 minutes</button></div></div>
-      <div class="row"><span class="blue">Your car</span><div class="seg"><button data-car0 data-v="0">Octane</button><button data-car0 data-v="1">Coupe</button><button data-car0 data-v="2">Pickup</button><button data-car0 data-v="3">Sedan</button><button data-car0 data-v="4">Fastback</button><button data-car0 data-v="5">Fennec</button><button data-car0 data-v="6">Dominus</button></div></div>
-      <div class="row"><span class="orange">Player 2</span><div class="seg"><button data-car1 data-v="0">Octane</button><button data-car1 data-v="1">Coupe</button><button data-car1 data-v="2">Pickup</button><button data-car1 data-v="3">Sedan</button><button data-car1 data-v="4">Fastback</button><button data-car1 data-v="5">Fennec</button><button data-car1 data-v="6">Dominus</button></div></div>
       <details>
         <summary>Camera</summary>
         <div class="row"><span>Field of view</span><input id="fov" type="range" min="80" max="115" step="1"><b id="fovV" class="val"></b></div>
@@ -46,7 +46,14 @@
         </table>
         <p class="note">Flip: jump, then jump again while holding a direction. Aerial: jump, tilt back with S, then boost. Drive straight up a wall from the floor curve.</p>
       </details>
-      <p class="note">Car models: "low-poly Cars" by MaX3Dd, CC BY 4.0 (modified).</p>
+      <p class="note">Car models: "low-poly Cars" by MaX3Dd, CC BY 4.0 (modified). Fennec, Dominus and ball models: see CREDITS.txt.</p>
+      </div>
+      <div id="tab-garage" hidden>
+        <div class="seg gslots"><button data-gslot="0">Your car</button><button data-gslot="1">Player 2 (split screen)</button></div>
+        <div id="garageBody"></div>
+        <p class="note">Your car spins on the pitch while you change it. Locked items unlock from season quests in the Quests tab.</p>
+      </div>
+      <div id="tab-quests" hidden><div id="questBody"></div></div>
     </div>
   </div>
 
@@ -91,6 +98,7 @@
       <h1 id="endTitle"></h1>
       <div id="endScore" class="endscore"></div>
       <table id="endTable" class="stats"></table>
+      <div id="endQuests" class="endquests"></div>
       <button id="again" class="big">Play again</button>
       <button id="toMenu">Main menu</button>
     </div>

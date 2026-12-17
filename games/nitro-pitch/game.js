@@ -5,6 +5,7 @@ import * as THREE from './vendor/three.module.js';
 import { F, CAR, CAR_LENGTHS, createGame, step, arenaSD, BOT_NAMES, botStyle } from './sim.js';
 import { Peer, Signal, makeCode, cleanCode, roomId } from './net.js';
 import { buildCar, buildBall, loadCars, CAR_STYLES } from './cars.js';
+import * as Quests from './quests.js';
 import { RoomEnvironment } from './vendor/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
@@ -13,8 +14,9 @@ const TINT = [0x6fb6ff, 0xffa64d], FLAME = [0x8fe3ff, 0xffd27a];
 try { if (chrome.extension.getViews({ type: 'popup' }).includes(window)) document.documentElement.classList.add('popup'); } catch { /* not an extension page */ }
 
 const SAVE_KEY = 'nitro-pitch-3';
-const settings = { carsV: 2, styles: [0, 0], fov: 105, dist: 1, ballCam: true, shake: true, replays: true, mode: '1v1', diff: 1, minutes: 5, netName: '', netSize: 2 };
+const settings = { carsV: 2, styles: [0, 0], fov: 105, dist: 1, ballCam: true, shake: true, replays: true, mode: '1v1', diff: 1, minutes: 5, netName: '', netSize: 2, garage: [{}, {}] };
 try { const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); if (saved.carsV !== 2) delete saved.styles; delete saved.carsV; Object.assign(settings, saved); } catch { /* fresh */ }
+if (!Array.isArray(settings.garage)) settings.garage = [{}, {}]; while (settings.garage.length < 2) settings.garage.push({});
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(settings)); } catch { /* blocked */ } };
 
 /* ================= renderer and scene ================= */
@@ -583,7 +585,9 @@ await loadCars();
 let carViews = [];
 function makeCarView(car) {
   const outer = new THREE.Group();
-  const model = buildCar(TINT[car.team], FLAME[car.team], car.style);
+  const look = car.look || null, boost = look && BOOSTS.find((b) => b.id === look.boost);
+  const model = buildCar(TINT[car.team], boost && boost.color != null ? boost.color : FLAME[car.team], car.style, look);
+  if (boost && boost.id === 'prism') model.userData.prism = true;
   const box = new THREE.Box3().setFromObject(model), len = box.max.z - box.min.z, k = (CAR_LENGTHS[car.style] || 2.18) / len;
   model.scale.setScalar(k); model.position.y = -car.hb.rest - box.min.y * k + 0.02; model.position.z = -((box.max.z + box.min.z) / 2) * k;
   outer.add(model);
@@ -769,11 +773,12 @@ let game = null, running = false, paused = false, humans = [], feed = [], banner
 function flash(t, dur = 1.6) { flashMsg = { t, until: performance.now() + dur * 1000 }; }
 function start(mode) {
   const freeplay = mode === 'free', split = mode === 'split';
-  settings.mode = mode; persist();
+  settings.mode = mode; persist(); hidePreview();
   game = createGame({ mode: split ? '1v1' : mode, difficulty: settings.diff, minutes: settings.minutes, humans: split ? 2 : 1, styles: settings.styles, freeplay }); if (!game.freeplay) game.replays = settings.replays !== false;
   humans = game.cars.filter((c) => c.human);
+  humans.forEach((c, i) => { c.look = settings.garage[i] || null; });
   views.forEach((v, i) => { v.car = humans[i] || null; v.ready = false; v.ballCam = i === 0 ? settings.ballCam : v.ballCam; });
-  rebuildCars(); buildPads();
+  rebuildCars(); buildPads(); resetQuestMatch();
   feed = []; banner = null; parts.length = 0;
   $('menu').hidden = true; $('end').hidden = true; $('pause').hidden = true;
   running = true; paused = false; ensureAudio();
@@ -784,6 +789,7 @@ function freeplayReset() { const c = game.cars[0]; c.pos.set(0, c.hb.rest, -30);
 function freeplayToss() { const c = game.cars[0], b = game.ball; b.pos.set(c.pos.x + (Math.random() - 0.5) * 10, 3, c.pos.z + 18); b.vel.set((c.pos.x - b.pos.x) * 0.3, 14, -6); }
 function handleEvents(evs) {
   for (const e of evs) {
+    questEvent(e);
     const near = (p) => { let m = 1e9; for (const v of views) if (v.car) m = Math.min(m, v.cam.position.distanceTo(p)); return Math.max(0.15, 1 - m / 90); };
     if (e.type === 'hit') { const v = near(e.pos); ballHit(e.power, v); burst(e.pos, 0xffffff, 6 + Math.round(e.power * 18), 6 + e.power * 10, 0.25, 0.4, 2); views.forEach((w) => { if (w.car === e.car) w.shake = Math.max(w.shake, e.power * 0.6); }); }
     else if (e.type === 'bounce') { const k = 0.05 + e.power * 0.12; noise(0.05, 700, k, 'lowpass', 1.2); tone(160, 0.1, 'sine', k * 1.2, 95); }
@@ -808,7 +814,7 @@ function handleEvents(evs) {
       if (audio) { window.SFXEngine.fx(audio, master, 'explosion', { v: 1.7 }); window.SFXEngine.fx(audio, master, 'chime', { notes: [523, 659, 784, 1047, 1319], gap: 0.09, v: 1.5, at: 0.3 }); for (const f of [131, 196, 262]) tone(f, 1.2, 'sawtooth', 0.05); goalHorn(); }
       cheer(0.45, 3.5);
       const kmh = Math.round(e.speed * 3.6);
-      if (game.replays !== false && !game.freeplay) startReplay(performance.now());
+      if (game.replays !== false && !game.freeplay) startReplay(performance.now(), e.scorer ? e.scorer.name : '');
       banner = { title: 'GOAL!', sub: e.scorer ? `${e.scorer.name}${e.assist ? ' · assist ' + e.assist.name : ''}` : 'Own goal', extra: `${kmh} km/h`, team: e.team, until: performance.now() + 2800 };
       views.forEach((w) => (w.shake = 0.9));
     }
@@ -826,6 +832,8 @@ function showEnd() {
   $('endScore').innerHTML = `<span style="color:${TEAM_CSS[0]}">${g.score[0]}</span> – <span style="color:${TEAM_CSS[1]}">${g.score[1]}</span>`;
   const rows = [0, 1].map((t) => g.cars.filter((c) => c.team === t).sort((a, b) => b.stats.score - a.stats.score).map((c) => `<tr class="t${t}"><td>${c === g.mvp ? '★ ' : ''}${c.name}</td><td>${c.stats.score}</td><td>${c.stats.goals}</td><td>${c.stats.assists}</td><td>${c.stats.saves}</td><td>${c.stats.shots}</td><td>${c.stats.demos}</td></tr>`).join('')).join('');
   $('endTable').innerHTML = `<tr><th>Player</th><th>Score</th><th>Goals</th><th>Assists</th><th>Saves</th><th>Shots</th><th>Demos</th></tr>${rows}`;
+  const qr = lastQuestResults; lastQuestResults = [];
+  $('endQuests').innerHTML = qr.length ? `<b>Quests complete</b>${qr.map((q) => `<div>✔ ${esc(q.name)} <span>+${q.xp} XP${q.unlock ? ' · new garage item unlocked' : ''}</span></div>`).join('')}` : '';
   $('end').hidden = false;
 }
 
@@ -896,12 +904,12 @@ function recordFrame(now) {
   const f = { t: now, b: [...ballMesh.position.toArray(), ...ballMesh.quaternion.toArray()], c: carViews.map((v) => [...v.car.pos.toArray(), ...v.car.q.toArray(), v.car.boosting ? 1 : 0, v.car.demoT <= 0 ? 1 : 0]) };
   REC.push(f); while (REC.length && now - REC[0].t > REC_KEEP) REC.shift();
 }
-function startReplay(goalT) { replay = { goalT, start: goalT + 2700, from: goalT - 4100, dur: 5200, skip: false }; }
+function startReplay(goalT, who) { replay = { goalT, start: goalT + 2700, from: goalT - 4100, dur: 5200, skip: false, who, cam: null }; }
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _pa = new THREE.Vector3(), _pb = new THREE.Vector3();
 function replayActive(now) { return replay && !replay.skip && now >= replay.start && now < replay.start + replay.dur && REC.length > 2; }
 function applyReplay(now) {
   const e = now - replay.start, rec = replay.from + (e < 3000 ? e : 3000 + (e - 3000) * 0.5); // normal speed, then slow motion into the goal
-  let k = REC.findIndex((f) => f.t >= rec); if (k <= 0) k = 1; if (k < 0) k = REC.length - 1;
+  let k = REC.findIndex((f) => f.t >= rec); if (k < 0) k = REC.length - 1; if (k < 1) k = 1;
   const A = REC[k - 1], B = REC[k], u = Math.max(0, Math.min(1, (rec - A.t) / Math.max(1, B.t - A.t)));
   ballMesh.visible = true;
   ballMesh.position.copy(_pa.fromArray(A.b, 0).lerp(_pb.fromArray(B.b, 0), u));
@@ -913,9 +921,13 @@ function applyReplay(now) {
     v.outer.quaternion.copy(_qa.fromArray(a, 3).slerp(_qb.fromArray(b, 3), u));
     if (v.flame) v.flame.visible = !!b[7];
   });
-  // a camera that sweeps slowly round the ball, low and close
-  const ang = e / 2600 + 0.6, bp = ballMesh.position;
-  for (const v of views) { if (!v.car) continue; const cam = v.cam; cam.up.set(0, 1, 0); cam.position.set(bp.x + Math.sin(ang) * 13, Math.max(2.2, bp.y + 4.5), bp.z + Math.cos(ang) * 13); cam.lookAt(bp); }
+  // the camera sits on the pitch side of the ball (never behind the goal or outside the glass) and swings slowly round it
+  const bp = ballMesh.position, base = Math.atan2(-bp.x, -bp.z * 1.15), ang = base + Math.sin(e / 2200) * 0.55;
+  const want = _pa.set(bp.x + Math.sin(ang) * 11, Math.max(2.4, bp.y + 3.4), bp.z + Math.cos(ang) * 11);
+  // keep it inside the arena: push it off the walls, floor curve and ceiling
+  for (let i = 0; i < 3; i++) { const d = arenaSD(want, _pb); if (d < 2.2) want.addScaledVector(_pb, 2.2 - d); }
+  if (!replay.cam) replay.cam = want.clone(); else replay.cam.lerp(want, 0.12);
+  for (const v of views) { if (!v.car) continue; const cam = v.cam; cam.up.set(0, 1, 0); cam.position.copy(replay.cam); cam.lookAt(bp); }
 }
 addEventListener('keydown', (e) => {
   if (!replay || !replayActive(performance.now())) return;
@@ -935,7 +947,7 @@ function syncScene(dt) {
     v.shadow.position.set(c.pos.x, 0.02, c.pos.z); const s2 = Math.max(0.3, 1 - c.pos.y / 12); v.shadow.material.opacity = 0.4 * s2;
     _m.set(0, 0, 1).applyQuaternion(c.q); v.shadow.rotation.z = Math.atan2(_m.x, _m.z);
     v.tag.position.set(c.pos.x, c.pos.y + 2.0, c.pos.z);
-    if (v.flame) { v.flame.visible = c.boosting; v.flame.scale.setScalar(0.8 + Math.random() * 0.4); }
+    if (v.flame) { v.flame.visible = c.boosting; v.flame.scale.setScalar(0.8 + Math.random() * 0.4); if (v.model.userData.prism) v.flame.material.color.setHSL((t * 0.6) % 1, 1, 0.6); }
     if (c.boosting) {
       _m.set(0, 0, -0.9).applyQuaternion(c.q).add(c.pos);
       const back = new THREE.Vector3(0, 0, -1).applyQuaternion(c.q);
@@ -979,9 +991,14 @@ function frame(now) {
   }
   updateParticles(dt);
   updateEngines();
-  if (!game) { // menu backdrop: slow orbit of the arena
+  if (!game) { // menu backdrop: slow orbit of the arena, or the garage car on a turntable
     const a = now / 9000; const cam = views[0].cam;
-    cam.position.set(Math.sin(a) * 60, 26, Math.cos(a) * 70); cam.lookAt(0, 2, 0); cam.aspect = w / h; cam.fov = 55; cam.updateProjectionMatrix();
+    if (previewCar && menuTab === 'garage' && !$('menu').hidden) {
+      previewCar.rotation.y = now / 2600;
+      const pm = previewCar.userData.model; if (pm.userData.flame) { pm.userData.flame.scale.setScalar(0.85 + Math.random() * 0.3); if (pm.userData.prism) pm.userData.flame.material.color.setHSL((now / 1600) % 1, 1, 0.6); }
+      const wide = w > 900, lx = wide ? -1.25 : 0; // the garage panel sits on the left on wide screens
+      cam.position.set(lx, 1.7, -26 + 6.4); cam.lookAt(lx, 0.5, -26); cam.aspect = w / h; cam.fov = 40; cam.updateProjectionMatrix();
+    } else { cam.position.set(Math.sin(a) * 60, 26, Math.cos(a) * 70); cam.lookAt(0, 2, 0); cam.aspect = w / h; cam.fov = 55; cam.updateProjectionMatrix(); }
     renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h); renderer.render(scene, cam);
     hctx.clearRect(0, 0, hud.width, hud.height); return;
   }
@@ -1000,19 +1017,149 @@ function frame(now) {
   drawHUD();
   if (replayActive(now)) { // replay badge
     const g = hctx, sc = hud.width / innerWidth; g.save(); g.scale(sc, sc);
-    g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(20, 20, 150, 40); g.fillStyle = '#ff3b3b'; g.beginPath(); g.arc(42, 40, 7, 0, 7); g.fill();
-    text(g, 'REPLAY', 104, 41, 18, '#fff', 'center', 900); text(g, 'Space to skip', innerWidth / 2, innerHeight - 30, 14, 'rgba(255,255,255,0.75)', 'center', 700);
+    g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(20, 20, replay.who ? 190 + replay.who.length * 9 + 60 : 150, 40); g.fillStyle = '#ff3b3b'; g.beginPath(); g.arc(42, 40, 7, 0, 7); g.fill();
+    text(g, 'REPLAY', 104, 41, 18, '#fff', 'center', 900); if (replay.who) text(g, 'Goal by ' + replay.who, 186, 41, 15, '#fff', 'left', 800); text(g, 'Space to skip', innerWidth / 2, innerHeight - 30, 14, 'rgba(255,255,255,0.75)', 'center', 700);
     g.restore();
   }
 }
 requestAnimationFrame(frame);
+
+/* ================= garage: what you drive and how it looks ================= */
+// all names here are Nitro Pitch's own; some items are unlocked by season quests
+const PAINTS = [
+  { id: null, name: 'Team colour' }, { id: '#c81d25', name: 'Crimson' }, { id: '#ff7a00', name: 'Sunburst' }, { id: '#f4d300', name: 'Lemon' },
+  { id: '#5bd12a', name: 'Lime' }, { id: '#00a86b', name: 'Jade' }, { id: '#36b3ff', name: 'Sky' }, { id: '#1d4ed8', name: 'Cobalt' },
+  { id: '#7b3fe4', name: 'Violet' }, { id: '#ff4fa3', name: 'Bubblegum' }, { id: '#f2f4f7', name: 'Snow' }, { id: '#5a616b', name: 'Slate' }, { id: '#141619', name: 'Onyx' },
+];
+const FINISHES = [{ id: 'gloss', name: 'Gloss' }, { id: 'matte', name: 'Matte' }, { id: 'metal', name: 'Metallic' }, { id: 'pearl', name: 'Pearl' }, { id: 'mirror', name: 'Mirror' }];
+const WHEELS = [
+  { id: null, name: 'Stock' }, { id: '#15171a', name: 'Blackout', sw: '#15171a' }, { id: '#c9ced6', name: 'Silver', sw: '#c9ced6' }, { id: '#f4f6f8', name: 'White', sw: '#f4f6f8' },
+  { id: 'paint', name: 'Body colour', sw: 'paint' }, { id: 'neon', name: 'Neon', sw: '#2bff88' }, { id: 'gilded', name: 'Gilded', sw: '#ffc94a' },
+];
+const BOOSTS = [
+  { id: null, name: 'Team', color: null }, { id: 'fire', name: 'Fire', color: 0xff5a1f }, { id: 'ice', name: 'Ice', color: 0x9fe8ff }, { id: 'toxic', name: 'Toxic', color: 0x7dff3a },
+  { id: 'gold', name: 'Gold', color: 0xffd34d }, { id: 'ghost', name: 'Ghost', color: 0xffffff }, { id: 'plasma', name: 'Plasma', color: 0xb44dff }, { id: 'prism', name: 'Prism', color: 0xff4fa3 },
+];
+const TOPPERS = [{ id: 'none', name: 'None' }, { id: 'party', name: 'Party Hat' }, { id: 'cap', name: 'Cap' }, { id: 'crown', name: 'Crown' }, { id: 'antenna', name: 'Antenna Flag' }, { id: 'halo', name: 'Halo' }, { id: 'fin', name: 'Shark Fin' }];
+const SLOT_LIST = { finish: FINISHES, wheels: WHEELS, boost: BOOSTS, topper: TOPPERS };
+const locked = (slot, id) => !!Quests.unlockFor(slot, id) && !Quests.isUnlocked(slot, id);
+// only known, unlocked values survive (a look can arrive from another player online)
+function cleanLook(l) {
+  if (!l || typeof l !== 'object') return null;
+  const out = {};
+  if (typeof l.paint === 'string' && PAINTS.some((p) => p.id === l.paint)) out.paint = l.paint;
+  for (const [slot, list] of Object.entries(SLOT_LIST)) if (l[slot] != null && list.some((x) => x.id === l[slot])) out[slot] = l[slot];
+  return out;
+}
+
+/* ---------- quests: count this match's stats for the local player, then record them at the end ---------- */
+let qm = null;
+function resetQuestMatch() { qm = { goals: 0, assists: 0, saves: 0, demos: 0, aerialGoals: 0, fastGoals: 0, touches: 0, bigPads: 0, flips: 0, airTouch: new Map(), done: false }; }
+function questEvent(e) {
+  if (!qm || !game || game.freeplay) return;
+  const you = humans[0]; if (!you) return;
+  if (e.type === 'hit') { qm.airTouch.set(e.car, !e.car.onGround && game.ball.pos.y > 2.4); if (e.car === you) qm.touches++; }
+  else if (e.type === 'dodge' && e.car === you) qm.flips++;
+  else if (e.type === 'pad' && e.big && e.car === you) qm.bigPads++;
+  else if (e.type === 'demo' && e.by === you) qm.demos++;
+  else if (e.type === 'save' && e.car === you) qm.saves++;
+  else if (e.type === 'goal') {
+    if (e.scorer === you && e.team === you.team) { qm.goals++; if (e.speed * 3.6 >= 100) qm.fastGoals++; if (qm.airTouch.get(you)) qm.aerialGoals++; }
+    if (e.assist === you) qm.assists++;
+  }
+  else if (e.type === 'end') finishQuestMatch();
+}
+let lastQuestResults = [];
+function finishQuestMatch() {
+  if (!qm || qm.done || !game || game.freeplay) return; qm.done = true;
+  const you = humans[0]; if (!you) return;
+  const won = game.winner === you.team && humans.length === 1;
+  const add = {
+    matches: 1, wins: won ? 1 : 0, goals: qm.goals, assists: qm.assists, saves: qm.saves, demos: qm.demos, aerialGoals: qm.aerialGoals, fastGoals: qm.fastGoals,
+    touches: qm.touches, bigPads: qm.bigPads, flips: qm.flips, hatTricks: qm.goals >= 3 ? 1 : 0, mvps: game.mvp === you ? 1 : 0,
+    cleanSheets: won && game.score[1 - you.team] === 0 ? 1 : 0, overtimeWins: won && game.overtime ? 1 : 0, teamWins: won && game.cars.length > 2 ? 1 : 0,
+  };
+  lastQuestResults = Quests.record(add);
+}
+
+/* ---------- garage preview: the car on a turntable in the middle of the pitch ---------- */
+let garageSlot = 0, previewCar = null, previewKey = '';
+function previewLook() { return { style: settings.styles[garageSlot], look: cleanLook(settings.garage[garageSlot]) || {} }; }
+function refreshPreview() {
+  const { style, look } = previewLook(), key = JSON.stringify([style, look, garageSlot]);
+  if (key === previewKey && previewCar) return; previewKey = key;
+  if (previewCar) scene.remove(previewCar);
+  const team = garageSlot, boost = BOOSTS.find((b) => b.id === look.boost);
+  const model = buildCar(TINT[team], boost && boost.color != null ? boost.color : FLAME[team], style, look);
+  const box = new THREE.Box3().setFromObject(model), len = box.max.z - box.min.z, k = (CAR_LENGTHS[style] || 2.18) / len;
+  model.scale.setScalar(k); model.position.set(0, -box.min.y * k + 0.06, -((box.max.z + box.min.z) / 2) * k);
+  previewCar = new THREE.Group(); previewCar.add(model); previewCar.userData.model = model; previewCar.position.set(0, 0, -26); // clear of the ball at centre spot
+  if (model.userData.flame) { model.userData.flame.visible = true; if (boost && boost.id === 'prism') model.userData.prism = true; }
+  applyEnv(model); shadeTree(model); model.traverse((o) => { if (o.isMesh && o !== model.userData.flame && !o.material.transparent) o.castShadow = true; });
+  scene.add(previewCar);
+}
+function hidePreview() { if (previewCar) { scene.remove(previewCar); previewCar = null; previewKey = ''; } }
+
+/* ---------- menu tabs: Play, Garage, Quests ---------- */
+let menuTab = 'play';
+function setTab(t) {
+  menuTab = t;
+  document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+  for (const id of ['play', 'garage', 'quests']) $('tab-' + id).hidden = id !== t;
+  $('menu').classList.toggle('garage-open', t === 'garage');
+  if (t === 'garage') { renderGarage(); refreshPreview(); } else hidePreview();
+  if (t === 'quests') renderQuests();
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function renderGarage() {
+  const L = settings.garage[garageSlot] || (settings.garage[garageSlot] = {});
+  const lockNote = (slot, id) => { const q = Quests.unlockFor(slot, id); return q ? `Locked: complete the season quest “${q.name}”` : ''; };
+  const chips = (slot, list, swatch) => list.map((x) => {
+    const lk = x.id != null && x.id !== 'none' && locked(slot, x.id), on = (L[slot] ?? null) === x.id || (slot === 'topper' && !L.topper && x.id === 'none') || (slot === 'finish' && !L.finish && x.id === 'gloss');
+    const sw = swatch ? `<i style="background:${x.sw === 'paint' ? 'linear-gradient(135deg,#888,#eee)' : x.sw || (x.color != null ? '#' + x.color.toString(16).padStart(6, '0') : x.id || TEAM_CSS[garageSlot])}"></i>` : '';
+    return `<button class="chip${on ? ' on' : ''}${lk ? ' locked' : ''}" data-slot="${slot}" data-id="${x.id ?? ''}" title="${esc(lk ? lockNote(slot, x.id) : x.name)}" ${lk ? 'disabled' : ''}>${sw}${esc(x.name)}${lk ? ' 🔒' : ''}</button>`;
+  }).join('');
+  $('garageBody').innerHTML = `
+    <div class="row"><span>Body</span><div class="seg">${CAR_STYLES.map((n, i) => `<button class="${settings.styles[garageSlot] === i ? 'on' : ''}" data-body="${i}">${n}</button>`).join('')}</div></div>
+    <div class="row"><span>Paint</span><div class="chips">${PAINTS.map((p) => `<button class="chip sw${(L.paint ?? null) === p.id ? ' on' : ''}" data-slot="paint" data-id="${p.id ?? ''}" title="${p.name}"><i style="background:${p.id || TEAM_CSS[garageSlot]}"></i>${p.name}</button>`).join('')}</div></div>
+    <div class="row"><span>Finish</span><div class="chips">${chips('finish', FINISHES)}</div></div>
+    <div class="row"><span>Wheels</span><div class="chips">${chips('wheels', WHEELS, true)}</div></div>
+    <div class="row"><span>Boost</span><div class="chips">${chips('boost', BOOSTS, true)}</div></div>
+    <div class="row"><span>Topper</span><div class="chips">${chips('topper', TOPPERS)}</div></div>`;
+  $('garageBody').querySelectorAll('[data-body]').forEach((b) => (b.onclick = () => { settings.styles[garageSlot] = +b.dataset.body; persist(); renderGarage(); refreshPreview(); }));
+  $('garageBody').querySelectorAll('[data-slot]').forEach((b) => (b.onclick = () => {
+    const slot = b.dataset.slot, id = b.dataset.id === '' ? null : b.dataset.id;
+    if (id == null || (slot === 'topper' && id === 'none') || (slot === 'finish' && id === 'gloss')) delete L[slot]; else L[slot] = id;
+    persist(); renderGarage(); refreshPreview();
+  }));
+  document.querySelectorAll('[data-gslot]').forEach((b) => b.classList.toggle('on', +b.dataset.gslot === garageSlot));
+}
+function renderQuests() {
+  const lv = Quests.level(), hrs = (ms) => { const h = Math.floor(ms / 3600000); return h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${h}h ${Math.floor(ms / 60000) % 60}m`; };
+  const card = (kind, q) => {
+    const p = Quests.progress(kind, q), pct = Math.round((p.n / q.n) * 100), what = Quests.STAT_LABEL[q.stat] || q.stat;
+    const reward = `${q.xp} XP${q.unlock ? ' · unlocks ' + esc(((SLOT_LIST[q.unlock[0]] || []).find((x) => x.id === q.unlock[1]) || {}).name || q.unlock[1]) + ' ' + q.unlock[0] : ''}`;
+    return `<div class="quest${p.done ? ' done' : ''}"><div class="qtop"><b>${esc(q.name)}</b><span>${p.done ? '✔ Complete' : `${p.n} / ${q.n}`}</span></div>
+      <div class="qdesc">${esc(what)}: ${q.n}</div><div class="bar"><i style="width:${pct}%"></i></div><div class="qrew">${reward}</div></div>`;
+  };
+  $('questBody').innerHTML = `
+    <div class="lvl"><b>Level ${lv.level}</b><div class="bar big"><i style="width:${Math.round((lv.into / lv.per) * 100)}%"></i></div><span>${lv.into} / ${lv.per} XP</span></div>
+    <h3>Daily <small>new in ${hrs(Quests.resetIn('daily'))}</small></h3><div class="qgrid">${Quests.dailyQuests().map((q) => card('daily', q)).join('')}</div>
+    <h3>Weekly <small>new in ${hrs(Quests.resetIn('weekly'))}</small></h3><div class="qgrid">${Quests.weeklyQuests().map((q) => card('weekly', q)).join('')}</div>
+    <h3>Season <small>unlock garage items</small></h3><div class="qgrid">${Quests.SEASON.map((q) => card('season', q)).join('')}</div>
+    <p class="note">Quests count matches against bots and online, not free play. Progress is saved when a match ends.</p>`;
+}
+function setupTabs() {
+  document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
+  document.querySelectorAll('[data-gslot]').forEach((b) => (b.onclick = () => { garageSlot = +b.dataset.gslot; renderGarage(); refreshPreview(); }));
+  setTab('play');
+}
 
 /* ================= menu ================= */
 function setupMenu() {
   const seg = (sel, get, set) => document.querySelectorAll(sel).forEach((b) => { b.classList.toggle('on', String(get()) === b.dataset.v); b.onclick = () => { set(b.dataset.v); persist(); document.querySelectorAll(sel).forEach((x) => x.classList.toggle('on', x === b)); }; });
   seg('[data-diff]', () => settings.diff, (v) => (settings.diff = +v));
   seg('[data-min]', () => settings.minutes, (v) => (settings.minutes = +v));
-  [0, 1].forEach((t) => seg(`[data-car${t}]`, () => settings.styles[t], (v) => (settings.styles[t] = +v)));
   document.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => start(b.dataset.mode)));
   const sl = (id, key, f) => { const el = $(id), out = $(id + 'V'); el.value = settings[key]; out.textContent = f(settings[key]); el.oninput = () => { settings[key] = +el.value; out.textContent = f(settings[key]); persist(); }; };
   sl('fov', 'fov', (v) => v + '°'); sl('dist', 'dist', (v) => v.toFixed(2) + '×');
@@ -1020,11 +1167,12 @@ function setupMenu() {
   $('ballcam').checked = settings.ballCam; $('ballcam').onchange = () => { settings.ballCam = $('ballcam').checked; persist(); };
   $('resume').onclick = togglePause;
   $('restart').onclick = () => { if (NET.role === 'off') start(settings.mode); };
-  $('quit').onclick = () => { if (NET.role !== 'off') { leaveOnline(); return; } running = false; game = null; humans = []; for (const v of carViews) scene.remove(v.outer, v.shadow, v.tag); carViews = []; $('pause').hidden = true; $('menu').hidden = false; };
+  $('quit').onclick = () => { if (NET.role !== 'off') { leaveOnline(); return; } running = false; game = null; humans = []; for (const v of carViews) scene.remove(v.outer, v.shadow, v.tag); carViews = []; $('pause').hidden = true; $('menu').hidden = false; setTab(menuTab); };
   $('again').onclick = () => { if (NET.role === 'host') hostStartMatch(); else if (NET.role === 'off') start(settings.mode); };
   $('toMenu').onclick = () => $('quit').onclick();
 }
 setupMenu();
+setupTabs();
 setupOnline();
 window.__np = { scene, sun, renderer, get game() { return game; }, get NET() { return NET; }, start, step: (n) => { for (let i = 0; i < n; i++) step(game, STEP, readInputs()); }, views };
 
@@ -1063,9 +1211,9 @@ function hostLobbyChanged() {
   const n = NET.peers.length;
   netMsg('roomStatus', n ? `${n} friend${n > 1 ? 's' : ''} joined. Start when everyone's in.` : 'Waiting for friends to join...');
 }
-function addNetPlayer(id, name, style) {
+function addNetPlayer(id, name, style, look) {
   const team = teamCount(0) <= teamCount(1) ? 0 : 1;
-  NET.players.push({ id, name: String(name || '').slice(0, 14) || 'Player', style: Math.max(0, Math.min(CAR_STYLES.length - 1, style | 0)), team });
+  NET.players.push({ id, name: String(name || '').slice(0, 14) || 'Player', style: Math.max(0, Math.min(CAR_STYLES.length - 1, style | 0)), team, look: cleanLook(look) });
 }
 function switchTeam(id) {
   const p = NET.players.find((q) => q.id === id); if (!p) return;
@@ -1087,7 +1235,7 @@ function hostPeer() {
     if (!running) hostLobbyChanged();
   };
   peer.onmsg = (m) => {
-    if (m.t === 'hello') { if (NET.players.length >= 6 || running) { peer.send({ t: 'full' }); return; } addNetPlayer(entry.id, m.name, m.style); hostLobbyChanged(); }
+    if (m.t === 'hello') { if (NET.players.length >= 6 || running) { peer.send({ t: 'full' }); return; } addNetPlayer(entry.id, m.name, m.style, m.look); hostLobbyChanged(); }
     else if (m.t === 'team') { if (!running) switchTeam(entry.id); }
     else if (m.t === 'i' && entry.carId != null && m.i) NET.inputs.set(entry.carId, cleanInput(m.i));
   };
@@ -1095,7 +1243,7 @@ function hostPeer() {
 }
 async function hostRoom() {
   NET.role = 'host'; NET.myId = 0;
-  if (!NET.players.length) addNetPlayer(0, netName(), settings.styles[0]);
+  if (!NET.players.length) addNetPlayer(0, netName(), settings.styles[0], settings.garage[0]);
   $('netStart').hidden = false; $('netWait').hidden = true;
   hostLobbyChanged();
   if (NET.sig) return;
@@ -1125,7 +1273,7 @@ function hostStartMatch() {
     const ps = NET.players.filter((p) => p.team === t);
     for (let k = 0; k < size; k++) {
       const p = ps[k];
-      roster.push(p ? { team: t, name: p.name, human: true, style: p.style, pid: p.id } : { team: t, name: names.pop(), human: false, style: botStyle(), pid: null });
+      roster.push(p ? { team: t, name: p.name, human: true, style: p.style, pid: p.id, look: p.look } : { team: t, name: names.pop(), human: false, style: botStyle(), pid: null });
     }
   }
   for (const e of NET.peers) e.carId = roster.findIndex((r) => r.pid === e.id);
@@ -1179,7 +1327,7 @@ async function joinRoom() {
   peer.onopen = () => {
     clearTimeout(to); clearTimeout(resend); sig.close(); NET.joining = false;
     netMsg('joinStatus', 'Connected!'); $('netWait').hidden = false; $('tabHost').disabled = true;
-    peer.send({ t: 'hello', name: netName(), style: settings.styles[0] });
+    peer.send({ t: 'hello', name: netName(), style: settings.styles[0], look: settings.garage[0] });
   };
   peer.onclose = () => { if (peer.opened) { alert('Lost the connection to the host.'); location.reload(); } else if (NET.joining) fail("Found the game but couldn't connect. Press Join to try again."); };
   peer.onmsg = guestMsg;
@@ -1242,13 +1390,15 @@ function guestTick(dt) {
 
 // ----- both: start a match from the roster -----
 function startOnline(roster, minutes, diff) {
+  hidePreview();
   const size = roster.length / 2;
   if (carViews.length) for (const v of carViews) scene.remove(v.outer, v.shadow, v.tag);
   game = createGame({ mode: `${size}v${size}`, difficulty: diff, minutes, roster }); game.replays = settings.replays !== false;
   if (NET.role === 'guest') for (const c of game.cars) c.human = c.pid === NET.myId; // the host's screen drives every other car
+  game.cars.forEach((c, i) => { c.look = cleanLook(roster[i] && roster[i].look); });
   humans = game.cars.filter((c) => c.pid === NET.myId);
   views.forEach((v, i) => { v.car = humans[i] || null; v.ready = false; v.ballCam = i === 0 ? settings.ballCam : v.ballCam; });
-  rebuildCars(); buildPads();
+  rebuildCars(); buildPads(); resetQuestMatch();
   feed = []; banner = null; parts.length = 0; acc = 0;
   $('menu').hidden = true; $('end').hidden = true; $('pause').hidden = true; $('online').hidden = true;
   $('again').textContent = NET.role === 'host' ? 'Rematch' : 'Waiting for the host...'; $('again').disabled = NET.role !== 'host';

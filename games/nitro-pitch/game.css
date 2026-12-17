@@ -54,3 +54,35 @@ button.go { padding: 14px 26px; font-size: 18px; font-weight: 900; background: l
 .lobbyteams > div { background: rgba(255, 255, 255, .04); border-radius: 10px; padding: 8px 12px; min-height: 70px; }
 .lobbyteams ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
 .lobbyteams li.bot { color: #6f84a6; font-style: italic; }
+
+/* menu tabs, garage, quests */
+.tabs.main { display: flex; gap: 6px; margin: 6px 0 14px; }
+.tabs.main button { flex: 1; padding: 10px 6px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; border-radius: 10px; background: #13254a; border: 1px solid rgba(120, 190, 255, .3); }
+.tabs.main button.on { background: linear-gradient(180deg, #2f8cff, #1d5fc0); border-color: #8fc8ff; }
+#menu.garage-open { justify-content: flex-start; background: linear-gradient(90deg, rgba(5, 8, 20, .7), rgba(5, 8, 20, 0) 60%); }
+#menu.garage-open .card { width: min(520px, 100%); margin: auto 0; max-height: calc(100vh - 40px); overflow-y: auto; }
+@media (max-width: 900px) { #menu.garage-open .card { margin-top: 52vh; } }
+.gslots { margin-bottom: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; flex: 1; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 8px; font-size: 12px; font-weight: 700; background: #13254a; border: 1px solid rgba(120, 190, 255, .25); }
+.chip i { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .5); display: inline-block; }
+.chip.on { background: #2a55a0; border-color: #8fc8ff; box-shadow: 0 0 0 1px #8fc8ff inset; }
+.chip.locked { opacity: .45; cursor: not-allowed; }
+#questBody h3 { margin: 16px 0 8px; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; }
+#questBody h3 small { font-weight: 600; color: #9fb7d8; text-transform: none; letter-spacing: 0; margin-left: 6px; }
+.lvl { display: flex; align-items: center; gap: 12px; }
+.lvl span { font-size: 12px; color: #9fb7d8; }
+.qgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.quest { padding: 10px 12px; border-radius: 10px; background: #111d3a; border: 1px solid rgba(120, 190, 255, .22); }
+.quest.done { border-color: rgba(120, 255, 170, .55); background: #11301f; }
+.qtop { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.qtop span { font-size: 12px; color: #cfe3ff; font-weight: 800; white-space: nowrap; }
+.qdesc { font-size: 12px; color: #9fb7d8; margin: 3px 0 6px; }
+.qrew { font-size: 11px; color: #ffd84f; margin-top: 5px; font-weight: 700; }
+.bar { height: 7px; border-radius: 4px; background: rgba(255, 255, 255, .1); overflow: hidden; flex: 1; }
+.bar.big { height: 10px; }
+.bar i { display: block; height: 100%; background: linear-gradient(90deg, #2f8cff, #6fe3ff); }
+.quest.done .bar i { background: linear-gradient(90deg, #2bbf6a, #8fffb7); }
+.endquests { margin: 10px 0; font-size: 14px; }
+.endquests div { margin-top: 4px; color: #8fffb7; font-weight: 800; }
+.endquests span { color: #ffd84f; font-weight: 700; margin-left: 6px; }
