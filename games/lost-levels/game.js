@@ -3777,17 +3777,37 @@ function submitDevCode() {
     setTimeout(() => { $('devDigits').classList.remove('shake'); DEV.code = ''; drawDevPad(); if (state === 'devpad') { $('devMsg').textContent = 'Type the 4-digit code  -  Esc to close'; $('devMsg').className = 'dim'; } }, 650);
   }
 }
+let DEATH = null, duckT = 0;
+function scareHit() { sfxJumpscare(); tone(36, 0.9, 'sine', 0.5, 22); camShake = Math.max(camShake, 1.3); }
+// the camera's last seconds: thrown back as it hits, knocked out of your hands, landing on its side on the floor
+function deathCamera(dt) {
+  const D = DEATH; if (!D || !D.drop) return;
+  const u = transT, eye = D.y, floorY = floorAt(D.x, D.z) + 0.16;
+  let y = eye, pitch = D.pitch, roll = D.roll, yaw = D.yaw, back = 0;
+  if (u < 0.5) { const k = smooth(u / 0.5); back = 0.35 * k; pitch = D.pitch + 0.32 * k; roll = D.roll + D.side * 0.22 * k; }
+  else { const k = clamp((u - 0.5) / 0.32, 0, 1), f = k * k; back = 0.35 + 0.25 * k; y = lerp(eye, floorY, f); pitch = lerp(D.pitch + 0.32, -0.05, f); roll = lerp(D.roll + D.side * 0.22, D.side * 1.42, f); yaw = D.yaw + D.side * 0.35 * f;
+    if (k >= 1 && !D.landed) { D.landed = true; camShake = Math.max(camShake, 0.5); rec('metal', { vol: 0.45, rate: 1.35, wet: false }); rec('click', { vol: 0.5, rate: 0.75, wet: false }); }
+    if (D.landed) { const b = Math.max(0, 1 - (u - 0.82) / 0.25); y += Math.abs(Math.sin((u - 0.82) * 22)) * 0.05 * b; }
+  }
+  if (u > 1.95 && !D.dead) { D.dead = true; rec('powerdown', { vol: 0.35, rate: 1.4, wet: false }); }
+  camera.position.set(D.x + Math.sin(D.yaw) * back, y, D.z + Math.cos(D.yaw) * back);
+  camera.rotation.set(pitch, yaw, roll, 'YXZ');
+}
 function die(reason) {
   if (online()) return; // the host decides who gets taken
   if (DEV.on) return; // dev mode: nothing can kill you
   if (state !== 'play') return;
   state = 'dying'; transT = 0; deathReason = reason;
+  // the scare is staged around whatever caught you; its model, pose and animation are left exactly as they are
+  DEATH = { drop: (reason === 'caught' || reason === 'smiler') && !save.calm, x: camera.position.x, y: camera.position.y, z: camera.position.z,
+    yaw: camera.rotation.y, pitch: camera.rotation.x, roll: camera.rotation.z, side: Math.random() < 0.5 ? -1 : 1, landed: false, dead: false };
+  duckT = 0.075; // 75 ms of nothing before it hits
   if (reason === 'deep') { sfxJumpscare(); tone(30, 2, 'sawtooth', 0.4, 20); burstNoise(2, 300, 0.6, 'lowpass', 1); }
   if (reason === 'caught' && creatureMesh && creatureMesh.userData.spider) { // the giant rears up right over you
-    sfxJumpscare(); sfxGiantStep(0, 0); camShake = 1.6; const m = creatureMesh, f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
+    setTimeout(scareHit, 75); sfxGiantStep(0, 0); camShake = 1.6; const m = creatureMesh, f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
     m.position.set(camera.position.x + f.x * 9, floorAt(camera.position.x, camera.position.z), camera.position.z + f.z * 9); m.rotation.y = Math.atan2(-f.x, -f.z);
     poseSpider(m, { phase: levelTime * 2, amp: 0.6, t: levelTime, lunge: 1 }); m.userData.scareY = m.position.y; m.visible = true; }
-  else if (reason === 'caught') { sfxJumpscare(); const m = creatureMesh; const f = new THREE.Vector3(); camera.getWorldDirection(f); m.position.set(camera.position.x + f.x * 0.7, camera.position.y - 2.3, camera.position.z + f.z * 0.7); m.rotation.y = Math.atan2(-f.x, -f.z);
+  else if (reason === 'caught') { setTimeout(scareHit, 75); const m = creatureMesh; const f = new THREE.Vector3(); camera.getWorldDirection(f); m.position.set(camera.position.x + f.x * 0.7, camera.position.y - 2.3, camera.position.z + f.z * 0.7); m.rotation.y = Math.atan2(-f.x, -f.z);
     poseMonster(m, { chase: 1, lunge: 1, t: levelTime, lookPitch: 0.1 }); m.updateMatrixWorld(true); const hp = new THREE.Vector3(); m.rig.head.getWorldPosition(hp); m.position.add(new THREE.Vector3(camera.position.x + f.x * 0.42, camera.position.y - 0.16, camera.position.z + f.z * 0.42).sub(hp)); m.userData.scareY = m.position.y;
     m.visible = true; }
   else { burstNoise(2, 2000, 0.4, 'bandpass', 0.5); }
@@ -3817,12 +3837,15 @@ let freeLook = false, freeMX = 0.5, freeMY = 0.5, freeLast = { x: 0, y: 0, ok: f
 document.addEventListener('pointerlockerror', () => { freeLook = true; });
 addEventListener('mousemove', (e) => { freeMX = e.clientX / innerWidth; freeMY = e.clientY / innerHeight; });
 addEventListener('mouseleave', () => { freeMX = 0.5; });
+function syncMenuFooter() { const t = document.querySelector('#menu footer .tape span'); if (t) t.textContent = ['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS'][camMode()]; const v = document.querySelector('#menu .version'); if (v) v.textContent = 'V' + GAME_VER; }
+const GAME_VER = '6.15';
 function pauseSolo() {
   if(state!=='play' || online())return;
   persist(true); keys.clear();mouseDX=mouseDY=0;
   state='paused';$('pause').hidden=false;unlock();syncSettings();
   $('pause').querySelector('details').open=false;
-  $('where').textContent=L.name+'  /  '+L.sub+'  ·  '+fmt(save.elapsed);
+  $('where').textContent=L.name+'  /  '+L.sub;
+  $('pauseStats').innerHTML=[['On this level',fmt(levelTime)],['Total',fmt(save.elapsed)],['Notes',save.notes.length+' / '+NOTES.length],['Almond water',save.water],['Spare cells',save.batteries],['Camera',['Clean','Cinematic','Bodycam','VHS'][camMode()]]].map(([a,b])=>`<div><span>${a}</span><b>${b}</b></div>`).join('');
   $('resume').focus();
 }
 function lock() { freeMX=.5;keys.clear();mouseDX=mouseDY=0;if(window.__touchLook)return; try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { freeLook = true; }); } catch { freeLook = true; } }
@@ -3963,30 +3986,47 @@ function drawHUD() {
       edge.addColorStop(0,'#08060000');edge.addColorStop(1,'#070400ad');g.fillStyle=edge;g.fillRect(0,H-115,W,115);
     }
     g.shadowColor='#000';g.shadowBlur=5;g.shadowOffsetY=1;
-    function vital(y,v,col,label,sub){
-      g.textAlign='left';g.font='bold '+(compact?10:12)+'px "Courier New",monospace';g.fillStyle='#fff7e6';
-      g.fillText(label,left,y-11);
-      g.textAlign='right';g.fillStyle=col;g.fillText(sub,left+vw,y-11);
-      g.fillStyle='#0007';g.fillRect(left,y,vw,4);
-      g.fillStyle=col;g.fillRect(left,y,vw*clamp(v/100,0,1),4);
+    const blink=Math.floor(now/420)%2===0, mono=(sz)=>'700 '+sz+'px "Courier New",monospace';
+    function vital(y,v,col,label,sub){ // a label, a reading, and a bar cut into ten cells
+      const low=col!=='#eee9d7'&&col!=='#ffda75'&&col!=='#ffe8bc';
+      g.textAlign='left';g.font=mono(compact?10:12);g.fillStyle='#fff7e6cc';g.fillText(label,left,y-11);
+      g.textAlign='right';g.fillStyle=low&&!blink?'#fff7e6':col;g.fillText(sub,left+vw,y-11);
+      const n=10,gap=2,cw=(vw-gap*(n-1))/n,f=clamp(v/100,0,1)*n;
+      for(let k=0;k<n;k++){g.fillStyle='#0008';g.fillRect(left+k*(cw+gap),y,cw,5);const a=clamp(f-k,0,1);if(a>0){g.fillStyle=col;g.globalAlpha=a<1?.55:1;g.fillRect(left+k*(cw+gap),y,cw*a,5);g.globalAlpha=1;}}
+    }
+    function torch(y){ // a battery with five cells and the torch's state beside it
+      const v=player.battery,low=v<15,col=low?'#ff7a5c':'#ffda75',bw=compact?26:32,bh=compact?12:14,x=left,yy=y-bh+2;
+      g.strokeStyle='#fff7e6cc';g.lineWidth=1.5;g.strokeRect(x+.5,yy+.5,bw,bh);g.fillStyle='#fff7e6cc';g.fillRect(x+bw+1,yy+bh*.3,3,bh*.4);
+      const cells=Math.ceil(v/20);for(let k=0;k<5;k++){g.fillStyle=k<cells&&(!low||blink)?col:'#0008';g.fillRect(x+3+k*(bw-4)/5,yy+3,(bw-4)/5-1.5,bh-5);}
+      g.textAlign='left';g.font=mono(compact?10:12);g.fillStyle='#fff7e6cc';g.fillText('TORCH',x+bw+10,y-1);
+      const st=player.light?'ON':'OFF',sx=x+bw+10+g.measureText('TORCH ').width;
+      g.fillStyle=player.light?col:'#fff7e680';g.fillText(st,sx,y-1);
+      g.textAlign='right';g.fillStyle=low&&!blink?'#fff7e6':col;g.fillText(Math.round(v)+'%',left+vw,y-1);
+      if(!touch){g.font=mono(compact?9:10);g.fillStyle='#fff7e680';g.textAlign='left';g.fillText('F',sx+g.measureText(st+'  ').width,y-1);}
     }
     if(!save.minimal||player.mind<30||player.battery<15){
-      vital(base,player.mind,player.mind<30?'#ff8778':'#eee9d7','MIND',Math.round(player.mind)+'%');
-      vital(base-29,player.battery,player.battery<15?'#ff9969':'#ffda75',(touch?'':'[F] ')+(player.light?'LIGHT ON':'LIGHT OFF'),Math.round(player.battery)+'%');
+      vital(base,player.mind,player.mind<30?'#ff8778':'#eee9d7','MIND',player.mind<30?'SLIPPING '+Math.round(player.mind)+'%':Math.round(player.mind)+'%');
+      torch(base-34);
+    }
+    if(!save.minimal&&!touch&&camMode()!==3&&camMode()!==2&&titleT<=0){
+      g.textAlign='left';g.font=mono(11);g.fillStyle='#fff7e699';g.fillText((L.name+'  ·  '+L.sub).toUpperCase(),left,30);
+      g.fillStyle='#fff7e655';g.fillText(['CLEAN','CINEMATIC','BODYCAM','VHS'][camMode()]+' CAMERA  ·  V',left,46);
     }
     if(LV===1){
       const nv=clamp((player.noiseShow||0)/28,0,1);
-      vital(touch?base+29:base-58,nv*100,nv>.5?'#ff8372':'#ffe8bc','NOISE',nv>.5?'LOUD':nv>.2?'WALKING':'QUIET');
+      vital(touch?base+29:base-62,nv*100,nv>.5?'#ff8372':'#ffe8bc','NOISE',nv>.5?'LOUD':nv>.2?'WALKING':'QUIET');
     }
     if(!save.minimal && (!save.camcorder||touch)){
       let x=W-(touch?70:compact?16:34), y=touch?24:H-48;
       const items=[[save.water,'Water','Q'],[save.batteries,'Cells','R'],[save.notes.length+'/'+NOTES.length,'Notes','TAB']];
-      for(const [n,name,key] of items.reverse()){
-        const width=compact?Math.min(50,(W-vw-(touch?92:40))/3):85;
-        g.textAlign='center';g.fillStyle='#fff9ea';g.font='600 '+(compact?14:20)+'px system-ui';
+      for(const [n,name,key] of items.reverse()){ // a small tile per supply: the count, what it is, and its key
+        const width=compact?Math.min(50,(W-vw-(touch?92:40))/3):88, tx=x-width+6, ty=y-24, tw=width-12, th=compact?40:50;
+        if(!compact){g.fillStyle='#0006';pill(tx,ty,tw,th,6);g.fill();g.strokeStyle=(n===0||n==='0')?'#ffffff14':'#ffda7540';g.lineWidth=1;g.stroke();}
+        g.textAlign='center';g.fillStyle=(n===0||n==='0')?'#fff9ea70':'#fff9ea';g.font='600 '+(compact?14:20)+'px system-ui';
         g.fillText(String(n),x-width/2,y);
-        g.font='bold '+(compact?10:12)+'px "Courier New",monospace';g.fillStyle='#ffdfa1';
-        g.fillText((compact?'':'['+key+'] ')+name,x-width/2,y+18);x-=width;
+        g.font=mono(compact?10:11);const lab=name.toUpperCase(),kk=compact||touch?'':'  '+key,lw=g.measureText(lab+kk).width,lx=x-width/2-lw/2;
+        g.textAlign='left';g.fillStyle='#ffdfa1cc';g.fillText(lab,lx,y+16);if(kk){g.fillStyle='#ffda75';g.fillText(kk,lx+g.measureText(lab).width,y+16);}
+        x-=width;
       }
     }
     g.restore();
@@ -4062,10 +4102,15 @@ function dirFigure() { // a plain dark shape of a person: no face, no detail, ne
   g.visible = false; scene.add(g); return (DIR.fig = g);
 }
 const DIR_EVENTS = {
-  steps: { w: () => 1.2, start(e) { e.n = 6 + Math.floor(Math.random() * 5); e.k = 0; e.dist = 7.5; e.wait = 0.4; } ,
+  steps: { w: () => 1.2, start(e) { e.n = 6 + Math.floor(Math.random() * 5); e.k = 0; e.dist = 7.5; e.wait = 0.4; e.dx = Math.sin(player.yaw); e.dz = Math.cos(player.yaw); } , // they come from where your back was
     tick(e, dt) { // footsteps keep pace behind you, coming closer, and stop the moment you turn round
-      const bx = player.x + Math.sin(player.yaw) * e.dist, bz = player.z + Math.cos(player.yaw) * e.dist;
-      if (facing(bx, bz) > -0.2) return true;
+      if (e.flash != null) { e.flash += dt; if (e.flash > 0.16) { DIR.fig.visible = false; return true; } return false; }
+      const bx = player.x + e.dx * e.dist, bz = player.z + e.dz * e.dist;
+      if (facing(bx, bz) > 0.35) { // you turned round
+        if (e.k >= 3 && Math.random() < 0.4 && openSpot(e.lx ?? bx, e.lz ?? bz)) { const f = dirFigure(), fx = e.lx ?? bx, fz = e.lz ?? bz; f.position.set(fx, floorAt(fx, fz), fz); f.rotation.y = Math.atan2(player.x - fx, player.z - fz); f.visible = true; e.flash = 0; rec('sting', { vol: 0.85, wet: false }); camShake = Math.max(camShake, 0.6); scareFlash(0.25); return false; }
+        return true;
+      }
+      e.lx = bx; e.lz = bz;
       if ((e.wait -= dt) > 0) return false;
       e.wait = 0.52 + Math.random() * 0.08; e.dist = Math.max(3.2, e.dist - 0.45);
       recAt(REC[L.surface] ? L.surface : 'concrete', bx, bz, { vol: 0.75, rate: 0.9 + Math.random() * 0.08 });
@@ -4080,7 +4125,10 @@ const DIR_EVENTS = {
     tick(e, dt) {
       e.t += dt; const step = 0.42, all = e.list.length * step;
       e.list.forEach((l, k) => { if (e.t > k * step && !l.dirOff) { l.dirOff = 1; recAt('click', l.x, l.z, { vol: 0.5, rate: 0.6 + Math.random() * 0.2 }); } });
-      if (e.t > all && !e.dimmed) { e.dimmed = true; sfxBlackout(); }
+      if (e.t > all && !e.dimmed) { e.dimmed = true; sfxBlackout();
+        const fx = player.x - Math.sin(player.yaw) * 2.6, fz = player.z - Math.cos(player.yaw) * 2.6;
+        if (Math.random() < 0.4 && losFast(player.x, player.z, fx, fz) && openSpot(fx, fz)) { const f = dirFigure(); f.position.set(fx, floorAt(fx, fz), fz); f.rotation.y = Math.atan2(player.x - fx, player.z - fz); f.visible = true; e.figT = 0.22; setTimeout(() => rec('sting', { vol: 0.6, wet: false }), 40); } }
+      if (e.figT > 0 && (e.figT -= dt) <= 0) DIR.fig.visible = false;
       DIR.mains = e.t < all ? 1 - 0.5 * (e.t / all) : e.t < all + e.hold ? 0.32 : e.t < all + e.hold + 1 ? (Math.sin(e.t * 47) > 0 ? 1 : 0.3) : 1;
       if (e.t > all + e.hold + 1 || e.done) { for (const l of e.list) l.dirOff = 0; DIR.mains = 1; return true; }
       return false;
@@ -4094,6 +4142,12 @@ const DIR_EVENTS = {
     tick(e, dt) { const f = DIR.fig; e.t += dt;
       const d = Math.hypot(f.position.x - player.x, f.position.z - player.z), look = facing(f.position.x, f.position.z);
       if (look > 0.985 && player.light) e.look += dt;
+      if (e.rush != null) { // it comes for you, fast, and is gone a pace away
+        e.rush += dt; const k = Math.min(1, e.rush / 0.32), sx = e.rx0 + (player.x - e.rx0) * k * 0.85, sz = e.rz0 + (player.z - e.rz0) * k * 0.85;
+        f.position.set(sx, floorAt(sx, sz), sz); f.rotation.y = Math.atan2(player.x - sx, player.z - sz);
+        if (k >= 1) { f.visible = false; scareFlash(0.35); return true; } return false;
+      }
+      if (!e.done && e.look > 0.3 && Math.random() < 0.45) { e.rush = 0; e.rx0 = f.position.x; e.rz0 = f.position.z; rec('sting', { vol: 0.75, wet: false }); burstNoise(0.35, 1800, 0.25, 'bandpass', 0.6); camShake = Math.max(camShake, 0.5); return false; }
       if (e.done || d < 9 || e.t > 4 || e.look > 0.3) { if (!e.done && look > 0.9 && Math.random() < 0.35) rec('whisper', { vol: 0.12, pan: (Math.random() - 0.5) * 1.6 }); f.visible = false; return true; }
       return false; }, stop() { if (DIR.fig) DIR.fig.visible = false; } },
   phone: { w: () => (L.office || LV === 0 ? 0.7 : 0.2), start(e) { const a = Math.random() * 6.28, d = 12 + Math.random() * 14; e.x = player.x + Math.sin(a) * d; e.z = player.z + Math.cos(a) * d; e.rings = 3 + Math.floor(Math.random() * 3); e.k = 0; e.wait = 0; },
@@ -4117,6 +4171,8 @@ const DIR_EVENTS = {
       if (e.t > 0.18 && e.to) { player.x = e.to[0]; player.z = e.to[1]; e.to = null; rec('click', { vol: 0.35, rate: 1.6, wet: false }); }
       return e.t > 0.5; } },
 };
+let flashT = 0;
+function scareFlash(k) { flashT = Math.max(flashT, k); }
 function phoneRing(len, vol, pan, freq) {
   if (!AC) return; const t = AC.currentTime, g = AC.createGain(), am = AC.createGain(), lfo = AC.createOscillator(), lp = AC.createBiquadFilter(), pn = AC.createStereoPanner();
   lp.type = 'lowpass'; lp.frequency.value = freq || 5000; pn.pan.value = pan;
@@ -4241,9 +4297,9 @@ function frame(now) {
     if (transT > 1.6 && transT - dt <= 1.6) { { const nx = nextOf(LID); if (nx == null) ending(); else setupLevel(nx, true); } }
     if (transT > 2.6 && state === 'transition') state = 'play';
   } else if (state === 'dying') {
-    transT += dt;
+    transT += dt; deathCamera(dt);
     if (deathReason === 'caught' && creatureMesh.userData.scareY !== undefined) creatureMesh.position.y = lerp(creatureMesh.position.y, creatureMesh.userData.scareY, 0.2);
-    if (transT > 1.8) { state = 'dead'; $('deathTitle').textContent = deathReason === 'smiler' ? 'IT SMILED BACK' : deathReason === 'caught' ? 'IT FOUND YOU' : deathReason === 'deep' ? 'IT PULLED YOU UNDER' : 'YOU FORGOT WHO YOU WERE'; $('deathSub').textContent = deathReason === 'smiler' ? 'Never put your light on a smile. Look away, keep it dark, and walk.' : deathReason === 'caught' ? 'Break its line of sight. Stay in the dark. Don\'t stare.' : deathReason === 'deep' ? 'Stay on the walkways. It cannot leave the deep water.' : 'Drink sealed water before your mind slips away. Stay near the lights.'; $('death').hidden = false; unlock(); }
+    if (transT > (DEATH && DEATH.drop ? 2.6 : 1.8)) { state = 'dead'; $('deathTitle').textContent = deathReason === 'smiler' ? 'IT SMILED BACK' : deathReason === 'caught' ? 'IT FOUND YOU' : deathReason === 'deep' ? 'IT PULLED YOU UNDER' : 'YOU FORGOT WHO YOU WERE'; $('deathSub').textContent = deathReason === 'smiler' ? 'Never put your light on a smile. Look away, keep it dark, and walk.' : deathReason === 'caught' ? 'Break its line of sight. Stay in the dark. Don\'t stare.' : deathReason === 'deep' ? 'Stay on the walkways. It cannot leave the deep water.' : 'Drink sealed water before your mind slips away. Stay near the lights.'; $('death').hidden = false; unlock(); }
   }
   if(state==='roundend' || state==='dead' || state==='ending'){updateAudio(dt);return;}
   if (MAT.water) TX.waterN.offset.set(t * 0.02, t * 0.013);
@@ -4281,10 +4337,16 @@ function frame(now) {
   }
   let fade = 0, stat = 0;
   if (state === 'transition') { stat = Math.min(1, transT / 1.2) * (transT < 1.8 ? 1 : Math.max(0, 1 - (transT - 1.8) / 0.8)); fade = transT < 1.6 ? transT / 1.6 : Math.max(0, 1 - (transT - 1.6) / 1); film.uniforms.fadeColor.value.set(LV === 3 ? 0xffffff : 0x000000); }
-  if (state === 'dying') { stat = clamp((transT - 0.5) / 1, 0, 1); fade = clamp((transT - 1.2) / 0.6, 0, 1); film.uniforms.fadeColor.value.set(0x000000); }
+  if (state === 'dying' && DEATH && DEATH.drop) { // a one-frame flash as it hits, the picture tearing, then the tape giving out
+    const u = transT; stat = clamp((u - 1.45) / 0.7, 0, 1) * 0.8 + (u > 0.08 && u < 0.2 ? 0.6 : 0) + (DEATH.landed && u < 0.95 ? 0.5 : 0);
+    fade = u > 0.075 && u < 0.11 ? 0.5 : clamp((u - 2.05) / 0.5, 0, 1); film.uniforms.fadeColor.value.set(u < 0.2 ? 0xffffff : 0x000000);
+    film.uniforms.ab.value += clamp(1 - Math.abs(u - 0.15) / 0.25, 0, 1) * 0.03; film.uniforms.warp.value += clamp(1 - Math.abs(u - 0.15) / 0.3, 0, 1) * 2;
+  }
+  else if (state === 'dying') { stat = clamp((transT - 0.5) / 1, 0, 1); fade = clamp((transT - 1.2) / 0.6, 0, 1); film.uniforms.fadeColor.value.set(0x000000); }
   if (state === 'dead' || state === 'ending') { fade = 1; film.uniforms.fadeColor.value.set(state === 'ending' ? 0xffffff : 0x000000); }
   if (state === 'play' && levelTime < 1) { fade = 1 - levelTime; film.uniforms.fadeColor.value.set(0x000000); }
   if (state === 'play' && creature.active && creature.seen && creature.mesh && creature.mesh.userData.kind === 'hood') { const near = clamp(1 - Math.hypot(creature.x - player.x, creature.z - player.z) / 10, 0, 1); stat = Math.max(stat, near * 0.3); film.uniforms.grain.value += near * 0.12; film.uniforms.ab.value += near * 0.01; }
+  if (flashT > 0) { flashT -= dt; stat = Math.max(stat, flashT * 1.6); film.uniforms.ab.value += flashT * 0.04; film.uniforms.warp.value += flashT * 3; }
   if (DIR.ev && DIR.ev.kind === 'skip' && !DIR.ev.done) stat = Math.max(stat, Math.sin(Math.min(1, DIR.ev.t / 0.5) * Math.PI) * 0.9);
   if (save.calm) { film.uniforms.warp.value=0;film.uniforms.grain.value=.012;film.uniforms.ab.value=.001;stat=0; }
   fade = Math.max(fade, pitFade);
@@ -4307,7 +4369,7 @@ function frame(now) {
 }
 
 /* ================= menus ================= */
-function syncSettings(){
+function syncSettings(){ syncMenuFooter();
   document.body.classList.toggle('calm',!!save.calm);
   canvas.style.filter=save.brightness===1?'none':'brightness('+save.brightness+')';
   $('audio').classList.toggle('silent',!save.volume);
@@ -4321,7 +4383,8 @@ function syncSettings(){
       if(el.type==='range')el.previousElementSibling.value=k==='sens'?v.toFixed(1)+'×':k==='fov'?v+'°':Math.round(v*100)+'%';
     }
   }
-  if(master)master.gain.value=save.volume;
+  if (duckT > 0) duckT -= dt;
+  if(master)master.gain.value=save.volume*(duckT > 0 ? 0.04 : 1);
 }
 function setupMenus(){
   function refreshTitle(){
@@ -4736,7 +4799,7 @@ function leaveOnline() {
   $$('reQuit').onclick = leaveOnline;
 }
 
-window.__bk = { DIR, directorFire, get itemList() { return itemList; }, get interactTarget() { return interactTarget; }, interact, creature, devSpawnMonster, pitCell, crawlHole, inHole, collide, edge, composer, OUT, setLevelTime: (t) => { levelTime = t; }, get exitCell() { return exitCell; }, get state() { return state; }, get tallMesh() { return tallMesh; }, get pitFade() { return pitFade; }, renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
+window.__bk = { die, get transT() { return transT; }, DIR, directorFire, get itemList() { return itemList; }, get interactTarget() { return interactTarget; }, interact, creature, devSpawnMonster, pitCell, crawlHole, inHole, collide, edge, composer, OUT, setLevelTime: (t) => { levelTime = t; }, get exitCell() { return exitCell; }, get state() { return state; }, get tallMesh() { return tallMesh; }, get pitFade() { return pitFade; }, renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
 
 // stir the Poolrooms water: a wake behind you as you wade, a big splash when you drop in, and drips from the ceiling far above
 function stirWater(dt) {

@@ -118,3 +118,12 @@ body.calm *{animation:none!important}
  .menu h1{font-size:17.5vh}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* pause: a small readout of the run, and the keys */
+.pstats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0 18px}
+.pstats div{background:#0000004d;border:1px solid #ffffff14;border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.pstats span{font:11px var(--mono);color:#fff7e699;text-transform:uppercase;letter-spacing:.04em}
+.pstats b{font:600 16px/1.2 var(--ui,system-ui);color:#fff7e6}
+.pkeys{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:16px;font:12px var(--mono);color:#fff7e6a0}
+.pkeys kbd{font:700 11px var(--mono);color:#17140a;background:var(--gold);border-radius:3px;padding:1px 5px;margin-right:4px}
+@media(max-width:520px){.pstats{grid-template-columns:repeat(2,minmax(0,1fr))}}
