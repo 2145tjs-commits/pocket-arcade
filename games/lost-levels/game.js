@@ -13,6 +13,7 @@ import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 import { SMAAPass } from './vendor/postprocessing/SMAAPass.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { createWater } from './water.js';
+import { createCRT } from './crt.js';
 import { GradeShader, createDust, setGrade, beamGeometry, beamMaterial, flashlightCookie, AOShader } from './fx.js';
 // Level 1's monster: a loaded model, all black
 import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
@@ -3904,6 +3905,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
     const c = creature; c.x = (i + 0.5) * L.cs; c.z = (j + 0.5) * L.cs; c.active = true; c.state = 'seated'; c.sit = 1; c.path = []; c.repath = 1;
     creatureMesh.rotation.y = Math.atan2(player.x - c.x, player.z - c.z); creatureMesh.visible = true;
   }
+  if (!networkSession && !online()) save.reached = Math.max(save.reached || 0, ORDER.indexOf(n));
   levelTime = cp?.retry ? 0 : cp?.levelTime || 0; graceT = cp?.respawn ? 4 : 0; fadeLen = cp?.respawn ? 0.2 : 1; camShake = 0; DEATH = null;
   if (GRASS.mesh) { GRASS.mesh.visible = !!L.outdoor; GRASS.cx = GRASS.cz = 1e9; }
   if (OUT.group) { OUT.group.visible = OUT.castle.visible = !!L.outdoor; OUT.told = false; OUT.tick = 0; if (L.outdoor) { OUT.castle.position.set((exitCell.i + 0.5) * L.cs, 0, (exitCell.j + 0.5) * L.cs); updateOutdoors(0); } }
@@ -4034,7 +4036,7 @@ document.addEventListener('pointerlockerror', () => { freeLook = true; });
 addEventListener('mousemove', (e) => { freeMX = e.clientX / innerWidth; freeMY = e.clientY / innerHeight; });
 addEventListener('mouseleave', () => { freeMX = 0.5; });
 function syncMenuFooter() { const t = document.querySelector('#menu footer .tape span'); if (t) t.textContent = ['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS'][camMode()]; const v = document.querySelector('#menu .version'); if (v) v.textContent = 'V' + GAME_VER; }
-const GAME_VER = '6.17';
+const GAME_VER = '6.18';
 function pauseSolo() {
   if(state!=='play' || online())return;
   persist(true); keys.clear();mouseDX=mouseDY=0;
@@ -4481,6 +4483,7 @@ function frame(now) {
   const t = now / 1000;
   document.body.classList.toggle('playing',state==='play');
   if(state==='menu'){
+    crt.update(dt, t); crt.render(); hctx.clearRect(0, 0, innerWidth, innerHeight);
     const frames=Math.floor(t*24);
     if (frames!==lastTapeFrame) {
       lastTapeFrame=frames;
@@ -4635,7 +4638,7 @@ function setupMenus(){
     $('menu').hidden=false; $('pause').hidden=true;
     document.body.classList.add('titleScreen');document.body.classList.remove('playing');
     hctx.clearRect(0,0,innerWidth,innerHeight);refreshTitle();syncSettings();
-    if(AC)AC.suspend();
+    crt.show();
   }
   $('replaceRun').onclick=()=>{$('replace').close();newGame();};
   $('continue').onclick=continueGame;
@@ -4698,6 +4701,58 @@ ArcQuality.bind(save.quality,auto=>{
 setupMenus();
 $('loading').hidden=true;
 document.querySelector('.menuList').hidden=false;
+/* ================= the title: a research terminal on a desk ================= */
+// What each level's file says in the archive (its class follows the wiki's survival difficulty where it gives one).
+const ARCHIVE = {
+  0: ['CLASS 1', ['MONO-YELLOW OFFICE ROOMS,', 'DAMP CARPET, 60HZ HUM.', 'FEW ENTITIES. STAY CALM.']],
+  5: ['CLASS 2', ['LEVEL 0 RECLAIMED BY MOSS', 'AND DAMP. LIGHTS FAIL', 'TOGETHER, OFTEN.']],
+  1: ['CLASS 1', ['CONCRETE PARKING LEVELS,', 'PUDDLES, STRIP LIGHTS.', 'SOMETHING SITS AND WAITS.']],
+  2: ['CLASS 2', ['NARROW MAINTENANCE TUNNELS', 'OF PIPE AND HEAT.', 'MIND THE STEAM.']],
+  3: ['CLASS 1', ['TILED POOL HALLS, WARM', 'WATER, NO SOUND.', 'DO NOT SWIM DEEP.']],
+  8: ['CLASS 1', ['AN ABANDONED OFFICE FLOOR.', 'CUBICLES, DEAD PHONES,', 'VENDING MACHINES.']],
+  9: ['CLASS 4', ['NO LIGHTS. NONE.', 'THE GRIN SEES LIGHT.', 'USE THE NIGHTSHOT.']],
+  6: ['CLASS 5', ['A PARTY THAT NEVER ENDS.', 'BALLOONS, CAKE, GUESTS.', 'DO NOT ACCEPT AN INVITE.']],
+  7: ['CLASS 5', ['A 10 KM HOSPITAL CORRIDOR.', 'RED LIGHT. AN ALARM.', 'RUN. DO NOT STOP.']],
+  4: ['CLASS 3', ['1930S TOWN, ENDLESS HILLS,', 'A CASTLE ON A GLASS HILL.', 'SAFE BY DAY. NOT AT NIGHT.']],
+};
+if (save.reached == null) save.reached = Math.max(0, ORDER.indexOf(save.level));
+let crtAC = null, crtHum = null;
+const crtSound = {
+  ctx() { try { ensureAudio(); } catch {} return AC; },
+  key() { const a = this.ctx(); if (!a || !save.volume) return; const t = a.currentTime, n = a.createBufferSource(), b = a.createBuffer(1, a.sampleRate * 0.05, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (a.sampleRate * 0.004)) + (i < 40 ? 0.8 : 0) * Math.sin(i * 0.9); n.buffer = b; const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2600 + Math.random() * 1400; f.Q.value = 1.2; const g = a.createGain(); g.gain.value = 0.35 * save.volume; n.connect(f).connect(g).connect(a.destination); n.start(t); },
+  deny() { const a = this.ctx(); if (!a || !save.volume) return; const o = a.createOscillator(), g = a.createGain(); o.type = 'square'; o.frequency.value = 220; g.gain.setValueAtTime(0.05 * save.volume, a.currentTime); g.gain.setValueAtTime(0, a.currentTime + 0.18); o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.2); },
+  on() { const a = this.ctx(); if (!a) return; if (a.state === 'suspended') a.resume?.(); this.hum(true); const t = a.currentTime, o = a.createOscillator(), g = a.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.5); g.gain.setValueAtTime(0.25 * save.volume, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.6); o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.65); },
+  off() { const a = this.ctx(); if (!a) return; const t = a.currentTime, o = a.createOscillator(), g = a.createGain(); o.frequency.setValueAtTime(900, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.4); g.gain.setValueAtTime(0.06 * save.volume, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.45); o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.5); this.hum(false); },
+  hum(on) { // the tube's mains hum, its faint line whine and the fan in the case
+    const a = this.ctx(); if (!a) return;
+    if (!crtHum && on) { const g = a.createGain(); g.gain.value = 0; g.connect(a.destination);
+      const h1 = a.createOscillator(); h1.frequency.value = 60; const h2 = a.createOscillator(); h2.frequency.value = 120; h2.type = 'triangle'; const wh = a.createOscillator(); wh.frequency.value = 15734; const wg = a.createGain(); wg.gain.value = 0.004;
+      const nb = a.createBuffer(1, a.sampleRate * 2, a.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const fan = a.createBufferSource(); fan.buffer = nb; fan.loop = true; const ff = a.createBiquadFilter(); ff.type = 'lowpass'; ff.frequency.value = 500; const fg = a.createGain(); fg.gain.value = 0.05;
+      const hg = a.createGain(); hg.gain.value = 0.05; h1.connect(hg); h2.connect(hg); hg.connect(g); wh.connect(wg).connect(g); fan.connect(ff).connect(fg).connect(g); h1.start(); h2.start(); wh.start(); fan.start(); crtHum = g; }
+    if (crtHum) crtHum.gain.setTargetAtTime(on ? 0.5 * save.volume : 0, a.currentTime, 0.25);
+  },
+};
+const crt = await createCRT({ renderer, TX, sound: crtSound, cheap: TIER.mobile, actions: {
+  hasContinue: () => Number.isInteger(save.level) && !!LEVELS[save.level],
+  continueLabel: () => LEVELS[save.level]?.name || '',
+  continueGame: () => { crtSound.hum(false); continueGame(); },
+  newGame: () => { crtSound.hum(false); newGame(); },
+  startLevel: (lid) => { crtSound.hum(false); player.mind = 100; player.battery = 100; save.water = Math.max(save.water, 1); beginLevel(lid, true); },
+  levels: () => ORDER.map((lid, k) => ({ lid, num: LEVELS[lid].name, name: LEVELS[lid].sub.toUpperCase(), unlocked: k <= (save.reached || 0) || !!save.best, cls: ARCHIVE[lid][0], env: ARCHIVE[lid][1] })),
+  settings: () => [...document.querySelectorAll('#options .optbox [data-k]')].map((el) => ({
+    label: (el.closest('label')?.firstChild?.textContent || el.dataset.k).trim(),
+    value: () => el.type === 'checkbox' ? (el.checked ? 'ON' : 'OFF') : el.tagName === 'SELECT' ? el.options[el.selectedIndex].text : (el.previousElementSibling?.value || el.value),
+    change: (d) => { if (el.type === 'checkbox') el.checked = !el.checked; else if (el.tagName === 'SELECT') el.selectedIndex = (el.selectedIndex + d + el.options.length) % el.options.length; else el.value = Math.min(+el.max, Math.max(+el.min, +el.value + d * (+el.step || 0.1) * ((+el.max - +el.min) / (+el.step || 0.1) > 30 ? 5 : 1))); el.dispatchEvent(new Event('input', { bubbles: true })); },
+  })),
+  controls: () => [...document.querySelectorAll('#help table tr')].map((tr) => [tr.cells[0].textContent, tr.cells[1].textContent]),
+  online: () => { $('onlineBtn').click(); },
+  arcade: () => { location.href = '../../index.html'; },
+  best: () => (save.best ? fmt(save.best) : ''),
+} });
+window.__crt = crt;
+crt.show();
+addEventListener('keydown', (e) => { if (state !== 'menu' || !$('online').hidden || document.querySelector('dialog[open]')) return; if (crt.onKey(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+for (const [ev, type] of [['pointermove', 'move'], ['pointerdown', 'down']]) canvas.addEventListener(ev, (e) => { if (state === 'menu' && $('online').hidden) { ensureAudio(); crt.onPointer(type, e.clientX, e.clientY); } });
 requestAnimationFrame(frame);
 /* ================= online: be the monster ================= */
 const $$ = (id) => document.getElementById(id);

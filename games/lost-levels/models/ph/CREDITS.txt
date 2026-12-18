@@ -1,0 +1,15 @@
+Title-screen office models, all from Poly Haven (https://polyhaven.com), released under CC0 1.0.
+Resized and recompressed (WebP textures) with glTF-Transform; some simplified.
+
+television_02            https://polyhaven.com/a/television_02
+metal_office_desk        https://polyhaven.com/a/metal_office_desk
+mounted_fluorescent_lights https://polyhaven.com/a/mounted_fluorescent_lights
+office_notepads          https://polyhaven.com/a/office_notepads
+desk_lamp_arm_01         https://polyhaven.com/a/desk_lamp_arm_01
+potted_plant_01          https://polyhaven.com/a/potted_plant_01
+SchoolChair_01           https://polyhaven.com/a/SchoolChair_01
+cardboard_box_01         https://polyhaven.com/a/cardboard_box_01
+steel_frame_shelves_01   https://polyhaven.com/a/steel_frame_shelves_01
+
+The keyboard, mouse, cables and terminal screen are built in code (crt.js).
+Terminal font: VT323 by Peter Hull, SIL Open Font License 1.1 (fonts/VT323-OFL.txt).
