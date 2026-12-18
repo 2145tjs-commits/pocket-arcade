@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.64 - Backrooms 6.14: giant rooms, giant pits, and holes that go somewhere. On Level 0 and Level 1 (and the yellow-room variants), some 6x6 blocks are now one huge open hall, walled round with a few ways in, with a pit gaping in the middle: two cells square, or a long trench, with a broken slab edge, the floor covering torn ragged at the lip, and a shaft dropping out of sight. Pitfalls now only appear in these halls, always with a walkway all round. The red arrows and anything following a route go round them. Crawl holes are much rarer, and every one now leads into a small sealed room with a light and a supply left inside. Nothing hunting you can follow you through. The holes are torn through the wall rather than cut: a ragged arch with the wall's core showing in the break, wallpaper torn back from the edge, and broken chunks on the floor.
+
 v12.63 - Nitro Pitch 2.22: quicker self-righting near the floor. Upside down or on your side on the floor, the car now flips back onto its wheels after about a third of a second (was 0.6 s), and holding W (or S) no longer stops it: on your roof the stick only turns the car a little, the righting turn can't be fought, and the car is held upright until it lands. A car tumbling just above the floor without boost also rights itself after a moment. Walls, the ceiling, boosting and normal jumps and flips are unchanged.
 
 v12.62 - Backrooms 6.13: on Low and Medium, where there is no bounce-light pass, the torch is a little stronger to make up for it. Tested all ten levels on all five graphics presets: every level loads and renders, with no script errors.

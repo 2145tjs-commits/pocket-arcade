@@ -630,7 +630,7 @@ const edgeCache = new Map();
 function edge(kind, i, j) {
   const key = ((i + 40000) * 80000 + (j + 40000)) * 2 + kind;
   let v = edgeCache.get(key);
-  if (v === undefined) { v = edgeRaw(kind, i, j) && (LV === 4 || L.run || !forcedOpen(kind, i, j)); /* Level 94: open fields; houses keep all their walls */ edgeCache.set(key, v); }
+  if (v === undefined) { v = closetEdge(kind, i, j) ? true : edgeRaw(kind, i, j) && (LV === 4 || L.run || !forcedOpen(kind, i, j)); /* Level 94: open fields; houses keep all their walls */ edgeCache.set(key, v); }
   return v;
 }
 // No sealed rooms: the map is cut into BLK x BLK blocks. Inside each block, walls are knocked out (fewest possible, picked by hash)
@@ -650,8 +650,8 @@ function blockOpens(bi, bj) {
   const find = (k) => { while (par[k] !== k) k = par[k] = par[par[k]]; return k; };
   const walls = [];
   for (let a = 0; a < BLK; a++) for (let b = 0; b < BLK; b++) {
-    if (a < BLK - 1) { if (edgeRaw(0, i0 + a, j0 + b)) walls.push([chash(71, i0 + a, j0 + b), 0, a, b]); else par[find(id(a, b))] = find(id(a + 1, b)); }
-    if (b < BLK - 1) { if (edgeRaw(1, i0 + a, j0 + b)) walls.push([chash(72, i0 + a, j0 + b), 1, a, b]); else par[find(id(a, b))] = find(id(a, b + 1)); }
+    if (a < BLK - 1) { if (closetEdge(0, i0 + a, j0 + b)) { /* sealed: the closet stays its own room */ } else if (edgeRaw(0, i0 + a, j0 + b)) walls.push([chash(71, i0 + a, j0 + b), 0, a, b]); else par[find(id(a, b))] = find(id(a + 1, b)); }
+    if (b < BLK - 1) { if (closetEdge(1, i0 + a, j0 + b)) { } else if (edgeRaw(1, i0 + a, j0 + b)) walls.push([chash(72, i0 + a, j0 + b), 1, a, b]); else par[find(id(a, b))] = find(id(a, b + 1)); }
   }
   walls.sort((x, y) => x[0] - y[0]);
   for (const [, kind, a, b] of walls) {
@@ -673,6 +673,9 @@ function edgeRaw(kind, i, j) {
   }
   if (nearStart(i, j) && nearStart(kind === 0 ? i + 1 : i, kind === 1 ? j + 1 : j)) return false;
   if (nearExit(i, j) || nearExit(kind === 0 ? i + 1 : i, kind === 1 ? j + 1 : j)) return false;
+  if (closetEdge(kind, i, j)) return true;
+  { const ni = kind === 0 ? i + 1 : i, nj = kind === 1 ? j + 1 : j, A = inBig(i, j), Bb = inBig(ni, nj);
+    if (A || Bb) { if (A && Bb && fdiv(i) === fdiv(ni) && fdiv(j) === fdiv(nj)) return false; return chash(90 + kind, i, j) < 0.7; } } // a hall: open inside, walled round with gaps
   if (LV === 0) {
     const d = 0.16 + 0.26 * smooth((cnoise(i * 0.09, j * 0.09, 1) - 0.3) * 2.5);
     return chash(kind + 1, kind === 0 ? i : Math.floor(i / 3), kind === 0 ? Math.floor(j / 3) : j) < d * 0.7 || chash(kind + 7, i, j) < d * 0.35;
@@ -712,8 +715,10 @@ function buildExitField() {
 function exitSteps(i, j) { const F = exitField; if (!F || i < F.i0 || i > F.i1 || j < F.j0 || j > F.j1) return -1; return F.d[(j - F.j0) * F.w + (i - F.i0)]; }
 // an arrow only goes where the way out really heads toward the exit: a straight-line direction within ~65 degrees of it
 const towardExit = (i, j, di, dj) => { const ex = exitCell.i - i, ez = exitCell.j - j, d = Math.hypot(ex, ez) || 1; return (ex * di + ez * dj) / d > 0.42; };
-const open = (i, j, di, dj) => (di === 1 ? !edge(0, i, j) : di === -1 ? !edge(0, i - 1, j) : dj === 1 ? !edge(1, i, j) : !edge(1, i, j - 1));
+const open = (i, j, di, dj) => !bigPit(i + di, j + dj) && (di === 1 ? !edge(0, i, j) : di === -1 ? !edge(0, i - 1, j) : dj === 1 ? !edge(1, i, j) : !edge(1, i, j - 1));
 function pillar(i, j) {
+  if (bigPit(i, j) || closet(i, j)) return 0;
+  if (LV === 0 && inBig(i, j)) { const a = blkA(i), b = blkA(j); return (a === 1 || a === 4) && (b === 1 || b === 4) && !bigPit(i, j) ? 0.42 : 0; }
   if (L.run) return j === 0 && i > 2 && i < exitCell.i - 1 && i % 9 !== 4 && chash(20, i, 0) < 0.42 ? 0.5 : 0; // junk to weave round
   if (nearStart(i, j) || nearExit(i, j)) return 0;
   if (LV === 0) return chash(20, i, j) < 0.035 ? 0.32 : 0;
@@ -723,20 +728,48 @@ function pillar(i, j) {
   return 0;
 }
 // pitfalls: a hole in one corner of some rooms on Levels 0 and 1, clear of the paths through the middle of the room
-function pitCell(i, j) {
-  if (LV > 1 || L.run || (Math.abs(i) <= 2 && Math.abs(j) <= 2) || nearExit(i, j) || pillar(i, j)) return null;
-  if (chash(140, i, j) >= (LV === 0 ? 0.03 : 0.04)) return null;
-  const cs = L.cs, m = 0.3, ps = Math.min(1.4, cs / 2 - 0.45 - m), q = (chash(141, i, j) * 4) | 0;
-  const x0 = i * cs + (q & 1 ? cs - m - ps : m), z0 = j * cs + (q & 2 ? cs - m - ps : m);
-  return { x0, z0, x1: x0 + ps, z1: z0 + ps };
+// Giant rooms: now and then a whole 6x6 block of cells is one open hall, walled round with a few ways in, and a
+// pitfall gaping in the middle of it, two cells across or more. Pitfalls are only ever here, with a walkway all round.
+function bigBlock(bi, bj) {
+  if (!(LV === 0 || LV === 1) || L.run || L.office) return false;
+  if (Math.abs(bi) <= 1 && Math.abs(bj) <= 1) return false; // never around where you wake up
+  if (bi === fdiv(exitCell.i) && bj === fdiv(exitCell.j)) return false;
+  return chash(96, bi, bj) < 0.24;
 }
+const inBig = (i, j) => bigBlock(fdiv(i), fdiv(j));
+const blkA = (i) => i - fdiv(i) * BLK;
+function bigPit(i, j) {
+  if (!inBig(i, j)) return false;
+  const a = blkA(i), b = blkA(j), shape = Math.floor(chash(97, fdiv(i), fdiv(j)) * 3);
+  return shape === 0 ? a >= 2 && a <= 3 && b >= 2 && b <= 3 // two by two
+    : shape === 1 ? a >= 1 && a <= 4 && b >= 2 && b <= 3      // a long trench
+    : a >= 2 && a <= 3 && b >= 1 && b <= 4;
+}
+function pitCell(i, j) {
+  if (!bigPit(i, j)) return null;
+  const cs = L.cs; return { x0: i * cs, z0: j * cs, x1: (i + 1) * cs, z1: (j + 1) * cs, giant: true };
+}
+// Little rooms: a sealed closet behind a wall, its only way in a hole torn at the foot of one wall. You have to crouch to
+// get through, so nothing that hunts you can follow. Rare, never next to each other, and always something left inside.
+function closet(i, j) {
+  if (!(LV === 0 || LV === 1 || LV === 2) || L.run || L.office) return false;
+  const a = blkA(i), b = blkA(j);
+  if (!(a === 1 || a === 3) || !(b === 1 || b === 3) || inBig(i, j) || nearStart(i, j) || nearExit(i, j) || Math.hypot(i, j) < 3) return false;
+  return chash(162, i, j) < (LV === 2 ? 0.07 : 0.09);
+}
+const closetDoor = (i, j) => Math.floor(chash(163, i, j) * 4); // 0 east, 1 west, 2 north, 3 south
+function closetEdge(kind, i, j) { const ni = kind === 0 ? i + 1 : i, nj = kind === 1 ? j + 1 : j; return closet(i, j) || closet(ni, nj); }
 function inPit(x, z, shrink = 0) { const p = pitCell(Math.floor(x / L.cs), Math.floor(z / L.cs)); return !!p && x > p.x0 + shrink && x < p.x1 - shrink && z > p.z0 + shrink && z < p.z1 - shrink; }
 // crawl holes: a low gap at the foot of some walls, only big enough to get through crouched (the creature can't follow)
 let HOLE_W = 0.95, HOLE_H = 1.0; // Level 94 widens these into doorways
 function crawlHole(kind, i, j) {
   if (LV === 4) return edge(kind, i, j) && doorEdge(kind, i, j);
-  if (LV === 3 || L.run || !edge(kind, i, j) || nearStart(i, j)) return false;
-  return chash(150 + kind, i, j) < (LV === 2 ? 0.05 : 0.07);
+  if (LV === 3 || L.run) return false;
+  // the only crawl holes are the ways into the little rooms
+  if (closet(i, j)) return kind === 0 ? closetDoor(i, j) === 0 : closetDoor(i, j) === 2;
+  if (kind === 0 && closet(i + 1, j)) return closetDoor(i + 1, j) === 1;
+  if (kind === 1 && closet(i, j + 1)) return closetDoor(i, j + 1) === 3;
+  return false;
 }
 function inHole(x, z) {
   if (LV === 4) return false; // Level 94's doorways are tall enough to walk through
@@ -765,7 +798,7 @@ function darkFog(hall) { if (L.outdoor) return _df.copy(OUT.fog).clone(); return
 function darkZone(i, j) { return Math.hypot(i, j) > 3 && cnoise(i * 0.065 + 40, j * 0.065 - 17, 77) > L.darkT; }
 // light switches and breakers override whether a fixture is lit; the chunk is rebuilt so its baked light follows
 const LSW = new Map();
-function lightIn(i, j) { const r = lightInRaw(i, j), k = i + ',' + j; return r && LSW.has(k) ? { ...r, off: LSW.get(k) } : r; }
+function lightIn(i, j) { if (closet(i, j)) return { off: false, flicker: chash(164, i, j) < 0.5 }; const r = lightInRaw(i, j), k = i + ',' + j; return r && LSW.has(k) ? { ...r, off: LSW.get(k) } : r; }
 function rebuildCells(cells) {
   const ks = new Set(cells.map(([i, j]) => `${Math.floor(i / N)},${Math.floor(j / N)}`));
   for (const k of ks) { const c = chunks.get(k); if (!c) continue; disposeChunk(c); const [x, z] = k.split(',').map(Number); chunks.set(k, buildChunk(x, z)); }
@@ -932,6 +965,62 @@ function wallBox(b, x0, z0, x1, z1, y0, y1, ts) {
   wallFace(b, x0, z1, x1, z1, 0, 1, y0, y1, ts);  // +z face
   wallFace(b, x0, z0, x0, z1, -1, 0, y0, y1, ts); // -x face
   wallFace(b, x1, z1, x1, z0, 1, 0, y0, y1, ts);  // +x face
+}
+function quadN(b, P, n, uv, c) {
+  const ux = P[1][0] - P[0][0], uy = P[1][1] - P[0][1], uz = P[1][2] - P[0][2], vx = P[2][0] - P[0][0], vy = P[2][1] - P[0][1], vz = P[2][2] - P[0][2];
+  const d = (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2];
+  if (d >= 0) b.quad(P[0], P[1], P[2], P[3], n, uv, c); else b.quad(P[3], P[2], P[1], P[0], n, [uv[3], uv[2], uv[1], uv[0]], [c[3], c[2], c[1], c[0]]);
+}
+// A crawl hole torn through a wall rather than cut: a ragged arch, the wall's core showing in the break, the paper or
+// skin torn back from the edge, and broken chunks on the floor both sides. kind 0: the wall is the plane x = X;
+// kind 1: the plane z = X. sA..sB is the length of wall, m the middle of the hole, t half the thickness.
+function ripHole(B, kind, X, sA, sB, m, t, wh, ts, i, j) {
+  const P = (s_, y, d) => (kind === 0 ? [X + d, y, s_] : [s_, y, X + d]), N = (ns, ny, nd) => (kind === 0 ? [nd, ny, ns] : [ns, ny, nd]);
+  const h = (k) => chash(k, i, j), W = HOLE_W / 2 + 0.16, Ht = HOLE_H + 0.2;
+  // solid wall either side of the torn patch, and above it
+  if (kind === 0) { wallBox(B.wall, X - t, sA, X + t, m - W, 0, wh, ts); wallBox(B.wall, X - t, m + W, X + t, sB, 0, wh, ts); flatFace(B.wall, X - t, m - W, X - t, m + W, -1, 0, Ht, wh, ts); flatFace(B.wall, X + t, m + W, X + t, m - W, 1, 0, Ht, wh, ts); }
+  else { wallBox(B.wall, sA, X - t, m - W, X + t, 0, wh, ts); wallBox(B.wall, m + W, X - t, sB, X + t, 0, wh, ts); flatFace(B.wall, m + W, X - t, m - W, X - t, 0, -1, Ht, wh, ts); flatFace(B.wall, m - W, X + t, m + W, X + t, 0, 1, Ht, wh, ts); }
+  if (LV <= 1) { // the skirting board stops at the break
+    if (kind === 0) for (const [a, b] of [[sA, m - W], [m + W, sB]]) { trimBox(B.trim, X - t - 0.02, a, X - t, b, 0.12); trimBox(B.trim, X + t, a, X + t + 0.02, b, 0.12); }
+    else for (const [a, b] of [[sA, m - W], [m + W, sB]]) { trimBox(B.trim, a, X - t - 0.02, b, X - t, 0.12); trimBox(B.trim, a, X + t, b, X + t + 0.02, 0.12); }
+  }
+  // the ragged opening: a squarish arch, every other point bitten in or out
+  // sample the arch by angle, with the two top corners of the patch as samples too, so no strip cuts across a corner
+  const thc = Math.atan2(Ht, W), ths = [];
+  for (let k = 0; k <= 17; k++) ths.push(Math.PI * (1 - k / 17));
+  ths.push(Math.PI - thc, thc); ths.sort((x, y) => y - x);
+  const n = ths.length - 1, inner = [], outer = [];
+  for (let k = 0; k <= n; k++) {
+    const th = ths[k], c = Math.cos(th), sn = Math.sin(th);
+    const jag = (k % 2 ? -1 : 1) * (0.025 + h(300 + k) * 0.05) + (h(330 + k) - 0.5) * 0.05;
+    const rx = HOLE_W / 2 + 0.03 + jag, ry = HOLE_H + 0.02 + jag * 0.8;
+    const ex = Math.sign(c) * Math.abs(c) ** 0.55, ey = Math.abs(sn) ** 0.55;
+    inner.push([m + ex * rx, k === 0 || k === n ? 0 : Math.max(0.04, ey * ry)]);
+    const tt = Math.min(Math.abs(c) > 1e-4 ? W / Math.abs(c) : 1e9, sn > 1e-4 ? Ht / sn : 1e9);
+    outer.push([m + c * tt, k === 0 || k === n ? 0 : Math.min(Ht, sn * tt)]);
+  }
+  outer[0] = [m - W, 0]; outer[n] = [m + W, 0];
+  const uv = (q) => [q[0] / ts, q[1] / ts], core = B.ceil, paperLvl = LV === 0;
+  for (let k = 0; k < n; k++) {
+    const o0 = outer[k], o1 = outer[k + 1], i0 = inner[k], i1 = inner[k + 1];
+    for (const sd of [-1, 1]) {
+      const d = sd * t, nn = N(0, 0, sd);
+      quadN(B.wall, [P(o0[0], o0[1], d), P(o1[0], o1[1], d), P(i1[0], i1[1], d), P(i0[0], i0[1], d)], nn, [uv(o0), uv(o1), uv(i1), uv(i0)], [0.85, 0.85, 0.7, 0.7]);
+    }
+    // the break itself: the wall's core, rough and pale (gypsum on the papered levels, raw concrete or metal elsewhere)
+    const mx = (i0[0] + i1[0]) / 2 - m, my = (i0[1] + i1[1]) / 2 - HOLE_H * 0.35, ml = Math.hypot(mx, my) || 1;
+    quadN(core, [P(i0[0], i0[1], -t), P(i1[0], i1[1], -t), P(i1[0], i1[1], t), P(i0[0], i0[1], t)], N(-mx / ml, -my / ml, 0), [[0, 0], [0.12, 0], [0.12, 0.08], [0, 0.08]], [0.55, 0.55, 0.55, 0.55]);
+  }
+  // torn paper hanging from the top edge, curling out on both faces
+  if (paperLvl) for (const sd of [-1, 1]) for (let f = 0; f < 3; f++) {
+    const k = 6 + f * 3 + (h(360 + f) * 2 | 0), a = inner[k], b = inner[k + 1], len = 0.08 + h(370 + f) * 0.14, out = sd * (t + 0.02 + h(380 + f) * 0.05);
+    quadN(B.wall, [P(a[0], a[1], sd * t), P(b[0], b[1], sd * t), P(b[0] + 0.01, b[1] - len, out), P(a[0] - 0.01, a[1] - len * 0.8, out)], N(0, -0.3, sd), [uv(a), uv(b), [b[0] / ts, (b[1] - len) / ts], [a[0] / ts, (a[1] - len) / ts]], [0.8, 0.8, 0.6, 0.6]);
+  }
+  // broken chunks of wall on the floor, more on the side it was broken from
+  for (let k = 0; k < 9; k++) {
+    const sd = h(400 + k) < 0.62 ? -1 : 1, ss = m + (h(410 + k) - 0.5) * (HOLE_W + 0.6), dd = sd * (t + 0.05 + h(420 + k) ** 2 * 0.55), r = 0.025 + h(430 + k) * 0.06, ht = r * (0.5 + h(440 + k));
+    const c = P(ss, 0, dd); box3(core, c[0] - r, 0, c[2] - r * 0.8, c[0] + r, ht, c[2] + r * 0.8, 0.5);
+  }
 }
 function flatFace(b, ax, az, bx, bz, nx, nz, y0, y1, ts, k = 0.85) {
   const ua = (nx !== 0 ? az : ax) / ts, ub = (nx !== 0 ? bz : bx) / ts;
@@ -1505,15 +1594,27 @@ function buildChunk(cx, cz) {
     }
     // walls on the east and north sides of this cell (each edge belongs to exactly one cell)
     if (pit) { // the shaft: dark sides dropping away, and nothing at the bottom you can see
-      const { x0: P0, z0: Q0, x1: P1, z1: Q1 } = pit, D = -6, sh = (y) => 0.35 * Math.max(0, 1 + y / 2.2);
-      const side = (ax, az, bx, bz, nx, nz) => { for (const [ya, yb] of [[D, -2.2], [-2.2, -0.7], [-0.7, 0]]) B.trim.quad([ax, ya, az], [bx, ya, bz], [bx, yb, bz], [ax, yb, az], [nx, 0, nz], [[0, 0], [1, 0], [1, 1], [0, 1]], [sh(ya), sh(ya), sh(yb), sh(yb)]); };
+      const { x0: P0, z0: Q0, x1: P1, z1: Q1 } = pit, D = pit.giant ? -26 : -6, sh = (y) => 0.35 * Math.max(0, 1 + y / 2.2);
+      const side = (ax, az, bx, bz, nx, nz) => {
+        if (pit.giant && pitCell(i - (nx > 0 ? 1 : 0) + (nx < 0 ? 1 : 0), j - (nz > 0 ? 1 : 0) + (nz < 0 ? 1 : 0))) return; /* open onto the next pit cell */
+        // the broken floor: the slab's cut face catches the light, then the shaft drops away into the dark
+        B.ceil.quad([ax, -0.26, az], [bx, -0.26, bz], [bx, 0, bz], [ax, 0, az], [nx, 0, nz], [[ax / 2 + az / 2, 0], [bx / 2 + bz / 2, 0], [bx / 2 + bz / 2, 0.13], [ax / 2 + az / 2, 0.13]], [0.5, 0.5, 0.75, 0.75]);
+        for (const [ya, yb] of [[D, -2.2], [-2.2, -0.7], [-0.7, -0.26]]) B.trim.quad([ax, ya, az], [bx, ya, bz], [bx, yb, bz], [ax, yb, az], [nx, 0, nz], [[0, 0], [1, 0], [1, 1], [0, 1]], [sh(ya), sh(ya), sh(yb), sh(yb)]);
+        if (pit.giant) { // the floor covering torn off ragged at the lip, a little of it hanging over
+          const len = Math.hypot(bx - ax, bz - az), segs = Math.max(2, Math.round(len / 0.45));
+          for (let k = 0; k < segs; k++) { const t0 = k / segs, t1 = (k + 1) / segs, o = 0.03 + chash(470 + k, i + (nx | 0) * 7, j + (nz | 0) * 7) * 0.09, dr = 0.02 + o * 0.4;
+            const p0 = [ax + (bx - ax) * t0, az + (bz - az) * t0], p1 = [ax + (bx - ax) * t1, az + (bz - az) * t1];
+            quadN(B.floor, [[p0[0], 0.003, p0[1]], [p1[0], 0.003, p1[1]], [p1[0] + nx * o, -dr, p1[1] + nz * o], [p0[0] + nx * o, -dr, p0[1] + nz * o]], [0, 1, 0], [[p0[0] / 1.6, p0[1] / 1.6], [p1[0] / 1.6, p1[1] / 1.6], [(p1[0] + nx * o) / 1.6, (p1[1] + nz * o) / 1.6], [(p0[0] + nx * o) / 1.6, (p0[1] + nz * o) / 1.6]], [0.8, 0.8, 0.45, 0.45]); }
+        }
+      };
       side(P0, Q0, P1, Q0, 0, 1); side(P1, Q1, P0, Q1, 0, -1); side(P0, Q1, P0, Q0, 1, 0); side(P1, Q0, P1, Q1, -1, 0);
       B.trim.quad([P0, D, Q1], [P1, D, Q1], [P1, D, Q0], [P0, D, Q0], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], [0, 0, 0, 0]);
     }
     // walls on the east and north sides; some have a crawl hole at the foot, with a lintel above it and rubble around it
     const hw = HOLE_W / 2;
     if (wE) {
-      if (crawlHole(0, i, j)) {
+      if (crawlHole(0, i, j) && LV !== 4) ripHole(B, 0, x1, z0 - t, z1 + t, z0 + cs / 2, t, wh, ts, i, j);
+      else if (crawlHole(0, i, j)) {
         const zm = z0 + cs / 2;
         wallBox(B.wall, x1 - t, z0 - t, x1 + t, zm - hw, 0, wh, ts); wallBox(B.wall, x1 - t, zm + hw, x1 + t, z1 + t, 0, wh, ts);
         flatFace(B.wall, x1 - t, zm - hw, x1 - t, zm + hw, -1, 0, HOLE_H, wh, ts); flatFace(B.wall, x1 + t, zm + hw, x1 + t, zm - hw, 1, 0, HOLE_H, wh, ts);
@@ -1523,7 +1624,8 @@ function buildChunk(cx, cz) {
       } else { wallBox(B.wall, x1 - t, z0 - t, x1 + t, z1 + t, 0, wh, ts); if (LV <= 1) { trimBox(B.trim, x1 - t - 0.02, z0 - t, x1 - t, z1 + t, 0.12); trimBox(B.trim, x1 + t, z0 - t, x1 + t + 0.02, z1 + t, 0.12); } }
     }
     if (wN) {
-      if (crawlHole(1, i, j)) {
+      if (crawlHole(1, i, j) && LV !== 4) ripHole(B, 1, z1, x0 - t, x1 + t, x0 + cs / 2, t, wh, ts, i, j);
+      else if (crawlHole(1, i, j)) {
         const xm = x0 + cs / 2;
         wallBox(B.wall, x0 - t, z1 - t, xm - hw, z1 + t, 0, wh, ts); wallBox(B.wall, xm + hw, z1 - t, x1 + t, z1 + t, 0, wh, ts);
         flatFace(B.wall, xm + hw, z1 - t, xm - hw, z1 - t, 0, -1, HOLE_H, wh, ts); flatFace(B.wall, xm - hw, z1 + t, xm + hw, z1 + t, 0, 1, HOLE_H, wh, ts);
@@ -1650,7 +1752,8 @@ function buildChunk(cx, cz) {
     if (L.office && officeBoxes(i, j).some(([a, b, c, d]) => hx > a - 0.3 && hx < c + 0.3 && hz > b - 0.3 && hz < d + 0.3)) { hx = x0 + cs / 2; hz = z0 + cs / 2; }
     const key = `${LID}:${i}:${j}`;
     if (L.run) { if (j === 0 && i > 0 && i % 9 === 4 && !picked.has(key)) items.push(makeItem('soda', x0 + cs / 2, 0, z0 + cs * (chash(63, i, j) < 0.5 ? 0.35 : 0.65), key)); }
-    else if (!pool && !nearStart(i, j) && !picked.has(key)) {
+    else if (closet(i, j) && !picked.has(key)) { const r = chash(165, i, j), x = x0 + cs * 0.5, z = z0 + cs * 0.5; items.push(makeItem(r < 0.45 ? 'water' : r < 0.8 ? 'battery' : 'ration', x, 0, z, key)); }
+    else if (!pool && !pit && !nearStart(i, j) && !picked.has(key)) {
       const r = chash(62, i, j), sw = L.soda ?? 0.006, rw = L.ration ?? 0.0012;
       if (r < L.water) items.push(makeItem('water', hx, floorAt(hx, hz), hz, key));
       else if (r < L.water + L.battery) items.push(makeItem('battery', hx, floorAt(hx, hz), hz, key));
@@ -3949,7 +4052,7 @@ function spatial(x, z) {
 }
 function recAt(g, x, z, o = {}) { const S = spatial(x, z); return rec(g, { ...o, vol: (o.vol ?? 0.5) * S.vol, pan: S.pan, freq: S.freq || o.freq || 0, type: 'lowpass' }); }
 const facing = (x, z) => { const dx = x - player.x, dz = z - player.z, d = Math.hypot(dx, dz) || 1; return (-Math.sin(player.yaw) * dx - Math.cos(player.yaw) * dz) / d; };
-function openSpot(x, z) { const q = collide(x, z, 0.35); return Math.hypot(q[0] - x, q[1] - z) < 0.01; }
+function openSpot(x, z) { const q = collide(x, z, 0.35); return Math.hypot(q[0] - x, q[1] - z) < 0.01 && !pitCell(...cellOf(x, z)) && !closet(...cellOf(x, z)); }
 function dirFigure() { // a plain dark shape of a person: no face, no detail, never one of the level's monsters
   if (DIR.fig) return DIR.fig;
   const m = new THREE.MeshBasicMaterial({ color: 0x040404 }), g = new THREE.Group();
@@ -4004,7 +4107,7 @@ const DIR_EVENTS = {
   skip: { w: () => (DIR.skipped || L.run || L.outdoor || LV === 3 || online() ? 0 : 0.35), start(e) { // the tape skips, and you are somewhere you were not
       e.t = 0; e.done = true; const [ci, cj] = cellOf(player.x, player.z), here = exitSteps(ci, cj); if (here < 6) return;
       const cand = [];
-      for (let di = -3; di <= 3; di++) for (let dj = -3; dj <= 3; dj++) { if (Math.abs(di) + Math.abs(dj) < 2) continue; const s = exitSteps(ci + di, cj + dj); if (s >= here - 1 && s <= here + 2 && !pillar(ci + di, cj + dj)) cand.push([ci + di, cj + dj]); }
+      for (let di = -3; di <= 3; di++) for (let dj = -3; dj <= 3; dj++) { if (Math.abs(di) + Math.abs(dj) < 2) continue; const s = exitSteps(ci + di, cj + dj); if (s >= here - 1 && s <= here + 2 && !pillar(ci + di, cj + dj) && !pitCell(ci + di, cj + dj)) cand.push([ci + di, cj + dj]); }
       if (!cand.length) return;
       const [ti, tj] = cand[Math.floor(Math.random() * cand.length)], x = (ti + 0.5) * L.cs, z = (tj + 0.5) * L.cs;
       if (!openSpot(x, z)) return;
@@ -4655,4 +4758,4 @@ function stirWater(dt) {
   water.update(dt, player.x, player.z, on);
 }
 // for automated checks: jump levels and poke the creature
-window.__debug = { beginLevel, chash, ceilHole, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; } };
+window.__debug = { beginLevel, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; } };
