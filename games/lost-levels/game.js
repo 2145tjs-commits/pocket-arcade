@@ -1594,12 +1594,12 @@ function buildChunk(cx, cz) {
     }
     // walls on the east and north sides of this cell (each edge belongs to exactly one cell)
     if (pit) { // the shaft: dark sides dropping away, and nothing at the bottom you can see
-      const { x0: P0, z0: Q0, x1: P1, z1: Q1 } = pit, D = pit.giant ? -26 : -6, sh = (y) => 0.35 * Math.max(0, 1 + y / 2.2);
+      const { x0: P0, z0: Q0, x1: P1, z1: Q1 } = pit, D = pit.giant ? -26 : -6, sh = pit.giant ? (y) => 0.42 * Math.max(0, 1 + y / 7) ** 1.6 : (y) => 0.35 * Math.max(0, 1 + y / 2.2); // a giant shaft's walls stay visible a long way down before the dark takes them
       const side = (ax, az, bx, bz, nx, nz) => {
         if (pit.giant && pitCell(i - (nx > 0 ? 1 : 0) + (nx < 0 ? 1 : 0), j - (nz > 0 ? 1 : 0) + (nz < 0 ? 1 : 0))) return; /* open onto the next pit cell */
         // the broken floor: the slab's cut face catches the light, then the shaft drops away into the dark
         B.ceil.quad([ax, -0.26, az], [bx, -0.26, bz], [bx, 0, bz], [ax, 0, az], [nx, 0, nz], [[ax / 2 + az / 2, 0], [bx / 2 + bz / 2, 0], [bx / 2 + bz / 2, 0.13], [ax / 2 + az / 2, 0.13]], [0.5, 0.5, 0.75, 0.75]);
-        for (const [ya, yb] of [[D, -2.2], [-2.2, -0.7], [-0.7, -0.26]]) B.trim.quad([ax, ya, az], [bx, ya, bz], [bx, yb, bz], [ax, yb, az], [nx, 0, nz], [[0, 0], [1, 0], [1, 1], [0, 1]], [sh(ya), sh(ya), sh(yb), sh(yb)]);
+        for (const [ya, yb] of (pit.giant ? [[D, -7], [-7, -4.5], [-4.5, -2.6], [-2.6, -1.2], [-1.2, -0.26]] : [[D, -2.2], [-2.2, -0.7], [-0.7, -0.26]])) B.trim.quad([ax, ya, az], [bx, ya, bz], [bx, yb, bz], [ax, yb, az], [nx, 0, nz], [[0, 0], [1, 0], [1, 1], [0, 1]], [sh(ya), sh(ya), sh(yb), sh(yb)]);
         if (pit.giant) { // the floor covering torn off ragged at the lip, a little of it hanging over
           const len = Math.hypot(bx - ax, bz - az), segs = Math.max(2, Math.round(len / 0.45));
           for (let k = 0; k < segs; k++) { const t0 = k / segs, t1 = (k + 1) / segs, o = 0.03 + chash(470 + k, i + (nx | 0) * 7, j + (nz | 0) * 7) * 0.09, dr = 0.02 + o * 0.4;
@@ -3049,7 +3049,11 @@ function updatePlayer(dt) {
   if (nightshot && !DEV.on) { p.battery = Math.max(0, p.battery - 0.45 * dt); if (p.battery === 0) { nightshot = false; sfxClick(); toast('NightShot: battery dead'); } }
   irLight.intensity = nightshot ? 9 : 0;
   // without the bounce-light pass (Low and Medium), the torch carries the light it would have bounced, so dark levels never go black
-  flashlight.intensity = p.light ? 55 * (aoPass.enabled ? 1 : L.dark ? 1.35 : 1.15) * (p.battery < 15 && !save.calm ? (Math.random() < 0.08 ? 0.2 : 0.8) : 1) : 0;
+  { // how far the torch is thrown before it hits a wall: up close it would blow the picture out, so it eases off (a camera would stop down)
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw); let d = 4;
+    for (let k = 1; k <= 16; k++) { const r = k * 0.25, x = p.x + fx * r, z = p.z + fz * r, q = collide(x, z, 0.05); if (Math.abs(q[0] - x) + Math.abs(q[1] - z) > 1e-3) { d = r; break; } }
+    p.torchD = lerp(p.torchD ?? d, d, 1 - Math.exp(-10 * dt)); }
+  flashlight.intensity = p.light ? 55 * clamp((p.torchD / 2.4) ** 1.3, 0.28, 1) * (aoPass.enabled ? 1 : L.dark ? 1.35 : 1.15) * (p.battery < 15 && !save.calm ? (Math.random() < 0.08 ? 0.2 : 0.8) : 1) : 0;
   // the mind slowly wears down; darkness and the creature make it worse
   const dark = !p.light && nearestLight(p.x, p.z) > (LV === 1 ? 12 : LV === 2 ? 8 : 7.5);
   let drain = mon || DEV.on ? 0 : LV === 3 ? (giant.seen ? 2.6 : giant.near < 30 ? 1 : abyss(...cellOf(p.x, p.z)) ? 0.2 : -0.5) : 0.12 + (dark ? (L.darkDrain ?? 0.55) : 0) + (creature.seen ? 3.5 : 0) + (creature.active && Math.hypot(creature.x - p.x, creature.z - p.z) < 12 ? 1.2 : 0);
@@ -3838,7 +3842,7 @@ document.addEventListener('pointerlockerror', () => { freeLook = true; });
 addEventListener('mousemove', (e) => { freeMX = e.clientX / innerWidth; freeMY = e.clientY / innerHeight; });
 addEventListener('mouseleave', () => { freeMX = 0.5; });
 function syncMenuFooter() { const t = document.querySelector('#menu footer .tape span'); if (t) t.textContent = ['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS'][camMode()]; const v = document.querySelector('#menu .version'); if (v) v.textContent = 'V' + GAME_VER; }
-const GAME_VER = '6.15';
+const GAME_VER = '6.16';
 function pauseSolo() {
   if(state!=='play' || online())return;
   persist(true); keys.clear();mouseDX=mouseDY=0;
