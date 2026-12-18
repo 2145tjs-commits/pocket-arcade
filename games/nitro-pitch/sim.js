@@ -298,6 +298,8 @@ function updateCar(g, c, inp, dt) {
       let pitch = inp.pitch, yaw = inp.yaw, roll = inp.roll;
       if (inp.slide) { roll = Math.max(-1, Math.min(1, roll + yaw)); yaw = 0; }
       const wp = c.ang.dot(_r), wy = c.ang.dot(_u), wr = c.ang.dot(_f);
+      if (c.lying) { pitch *= 0.25; yaw *= 0.25; roll *= 0.25; }
+      if (c.rightT > 0) pitch = yaw = roll = 0; // the self-righting turn isn't fought by the stick // on your roof or side next to the floor: the stick barely turns the car, so you can't spin it like a wheel
       c.ang.addScaledVector(_r, (-TORQUE.pitch * pitch - 2.75 * (1 - Math.abs(pitch)) * wp) * dt);
       c.ang.addScaledVector(_u, (-TORQUE.yaw * yaw - 1.9 * (1 - Math.abs(yaw)) * wy) * dt);
       c.ang.addScaledVector(_f, (TORQUE.roll * roll - 2.8 * wr) * dt);
@@ -335,7 +337,7 @@ function updateCar(g, c, inp, dt) {
     const vn = c.vel.dot(_n); if (vn < 0) c.vel.addScaledVector(_n, -vn);
     // the ceiling only holds you while you drive
     if (_n.y < -0.7 && Math.abs(inp.throttle) < 0.1 && !boosting) { c.onGround = false; c.noGroundT = 0.2; }
-    c.upsideT = 0;
+    c.upsideT = 0; c.lowAirT = 0; c.lying = false; c.rightT = 0;
   } else {
     if (c.onGround) { c.onGround = false; if (!c.jumped) { c.canFlip = true; c.flipWindow = FLIP_WINDOW; } }
     const lie = c.hb.hy + 0.08;
@@ -346,11 +348,16 @@ function updateCar(g, c, inp, dt) {
     }
     // lying on the side or roof: scrape to a stop, then jump (or wait a moment) to flip back onto the wheels
     const resting = c.bodyHit && c.vel.length() < 3 && !c.onGround && (c.wheelsTouching || 0) < 3; // propped on the nose, tail or a corner
-    if (((!wheelsDown && _n.y > -0.3 && d < c.hb.hx + 0.15) || resting) && c.rightT <= 0) {
+    // close to the floor or a wall and not landed (tumbling, or spinning on the roof): count how long, however the car turns
+    const nearG = d < c.hb.hx + 1.2 && c.vel.dot(_n) < 3 && c.flipT <= 0 && _n.y > 0.7 && !boosting && c.vel.length() < 14; // the floor only, not boosting: wall plays and low aerials are left alone
+    c.lowAirT = nearG ? (c.lowAirT || 0) + dt : 0;
+    c.lying = d < c.hb.hx + 0.35 && !wheelsDown && _n.y > -0.3;
+    const tumbling = c.lowAirT > 0.4 && _u.dot(_n) < 0.5;
+    if (((!wheelsDown && _n.y > -0.3 && d < c.hb.hx + 0.15) || resting || tumbling) && c.rightT <= 0) {
       const vn = c.vel.dot(_n); _t.copy(c.vel).addScaledVector(_n, -vn); c.vel.addScaledVector(_t, -Math.min(1, 2.5 * dt));
       c.upsideT += dt;
-      if (jumpEdge || c.upsideT > (c.human ? 0.6 : 0.5)) {
-        c.vel.addScaledVector(_n, 3.6); c.rightT = 0.7; c.rightN.copy(_n); c.noGroundT = 0.08; c.upsideT = 0; c.canFlip = false; c.ang.set(0, 0, 0);
+      if (jumpEdge || tumbling || c.upsideT > (c.human ? 0.35 : 0.3)) {
+        c.vel.addScaledVector(_n, 3.0); c.rightT = 1.0; c.rightAge = 0; c.lowAirT = 0; // held upright until the wheels are down c.rightN.copy(_n); c.noGroundT = 0.08; c.upsideT = 0; c.canFlip = false; c.ang.set(0, 0, 0);
         g.events.push({ type: 'jump', car: c });
       }
     } else if ((wheelsDown && !c.bodyHit) || d > c.hb.hx + 0.4) c.upsideT = 0;
@@ -358,8 +365,9 @@ function updateCar(g, c, inp, dt) {
   bodyVsArena(c, dt);
   // self-righting spin after the pop
   if (c.rightT > 0) {
-    c.rightT -= dt; axes(c);
-    _q2.setFromUnitVectors(_u, c.rightN); _q.identity().slerp(_q2, 1 - Math.exp(-10 * dt)); c.q.premultiply(_q).normalize(); c.ang.multiplyScalar(0.7);
+    c.rightT -= dt; c.rightAge = (c.rightAge || 0) + dt; axes(c);
+    if (c.rightT <= 0 && !c.onGround && c.rightAge < 2.5) c.rightT = 0.02; // keep holding it upright until it lands (with a time limit)
+    _q2.setFromUnitVectors(_u, c.rightN); _q.identity().slerp(_q2, 1 - Math.exp(-16 * dt)); c.q.premultiply(_q).normalize(); c.ang.multiplyScalar(0.7);
   }
 }
 

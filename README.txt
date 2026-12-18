@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.63 - Nitro Pitch 2.22: quicker self-righting near the floor. Upside down or on your side on the floor, the car now flips back onto its wheels after about a third of a second (was 0.6 s), and holding W (or S) no longer stops it: on your roof the stick only turns the car a little, the righting turn can't be fought, and the car is held upright until it lands. A car tumbling just above the floor without boost also rights itself after a moment. Walls, the ceiling, boosting and normal jumps and flips are unchanged.
+
 v12.62 - Backrooms 6.13: on Low and Medium, where there is no bounce-light pass, the torch is a little stronger to make up for it. Tested all ten levels on all five graphics presets: every level loads and renders, with no script errors.
 
 v12.61 - Backrooms 6.12: working light switches and more scanned surfaces. Rocker switches on the walls of the yellow-room levels turn that room's lights (its own cell and the ones around it) off and back on, and the room's light really changes, not only the tubes. Throwing a breaker now brings dead tubes back properly lit. Pipeworks walls use a scanned rusted steel plate, and the Poolrooms use scanned white tile with real grout depth (ambientCG, CC0). Peeling strips now appear only on wallpaper.
