@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.71 - Backrooms 6.20: Level 94 Motion rebuilt. Rolling hills, a 1930s town you can walk into, a day/night cycle where the music stops and stop-motion Animations hunt you after dark (hide indoors or in wardrobes), and a glass mountain up to a castle with a funhouse, ball pit, playground, animation studio, robot guards and a King.
+
 v12.70 - Backrooms: the title room is now rendered in Blender (Cycles) and mixed live under the CRT, with something standing in the doorway. New VHS bodycam camera (V or Settings): a chest-mounted wide lens on tape, swinging hard left and right with every stride. Level ! rebuilt: 10 km of hospital corridor with a horde behind you, wreckage to jump, slide and weave through, and fire-door checkpoints.
 
 v12.69 - Backrooms: the title is now a 1994 research terminal on a desk in a dim office: a curved CRT with scanlines, phosphor mask, barrel distortion, sync tears and hum; keyboard and mouse navigation, a level archive with surveillance stills, settings and controls on the screen, and a lean into the glass to start.

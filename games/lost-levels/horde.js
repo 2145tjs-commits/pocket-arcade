@@ -147,6 +147,20 @@ function humanoid(o) {
     tube(G, 1, [0, shY + 0.015 * k, -0.005], [0, waistY - 0.02 * k, 0.01 * k], 0.162 * k * g * (o.chestW || 1), 0.13 * k * g, cl, { seg: seg + 4, rings: rg, noise: 0.14, seed: 60, open: true, dark: 0.15 });
     if (o.gown) tube(G, 0, [0, waistY + 0.01 * k, 0.005], [0, hipY - 0.24 * k, -0.01 * k], 0.15 * k * g, 0.2 * k * g, cl, { seg: seg + 4, rings: 3, noise: 0.2, seed: 61, open: true, hem: 0.45, dark: 0.1 });
   }
+  if (o.toon) { // a cartoon face: two tall white eyes with black pupils too far apart, and a grin stitched shut
+    for (const sx of [1, -1]) {
+      blob(G, 2, [sx * 0.042 * k * hd[0], eyeY + 0.01 * k, front - 0.004 * k], 0.03 * k, 0.046 * k, 0.016 * k, [0.96, 0.95, 0.9], { lat: 8, lon: 10, seed: 80 + sx, noise: 0.02 });
+      blob(G, 2, [sx * 0.04 * k * hd[0], eyeY + 0.002 * k, front + 0.011 * k], 0.012 * k, 0.019 * k, 0.006 * k, [0.02, 0.02, 0.02], { lat: 6, lon: 8, seed: 82 + sx, noise: 0 });
+    }
+    for (let q = 0; q < 9; q++) { const u = (q / 8) * 2 - 1, x = u * 0.055 * k * hd[0], y = headY - 0.045 * k + u * u * 0.018 * k, z = front - 0.012 * k - u * u * 0.025 * k;
+      tube(G, 2, [x, y - 0.008 * k, z], [x, y + 0.008 * k, z + 0.002], 0.003 * k, 0.003 * k, [0.92, 0.9, 0.84], { seg: 4, rings: 1, noise: 0 }); }
+    tube(G, 2, [-0.058 * k * hd[0], headY - 0.03 * k, front - 0.03 * k], [0.058 * k * hd[0], headY - 0.03 * k, front - 0.03 * k], 0.004 * k, 0.004 * k, [0.1, 0.02, 0.02], { seg: 4, rings: 6, noise: 0, bulge: -2.5 });
+  }
+  if (o.gloves) for (const side of [1, -1]) { const fb = side > 0 ? 5 : 7, wx = (shX + 0.03 * k) * side, wy = shY - ua - fa;
+    blob(G, fb, [wx, wy - 0.03 * k, 0.02 * k], 0.05 * k, 0.065 * k, 0.04 * k, o.gloves, { lat: 7, lon: 9, seed: 90 + side, noise: 0.04 });
+    tube(G, fb, [wx, wy + 0.02 * k, 0.02 * k], [wx, wy - 0.01 * k, 0.02 * k], 0.045 * k, 0.05 * k, o.gloves, { seg: 8, rings: 1, noise: 0.05 }); }
+  if (o.crown) { const cy = headY + hr[1] * 0.78; tube(G, 2, [0, cy, hz], [0, cy + 0.05 * k, hz], hr[0] * 0.75, hr[0] * 0.8, o.crown, { seg: 14, rings: 1, noise: 0, open: true });
+    for (let q = 0; q < 7; q++) { const a = (q / 7) * Math.PI * 2; tube(G, 2, [Math.sin(a) * hr[0] * 0.78, cy + 0.05 * k, hz + Math.cos(a) * hr[0] * 0.78], [Math.sin(a) * hr[0] * 0.82, cy + 0.13 * k, hz + Math.cos(a) * hr[0] * 0.82], 0.016 * k, 0.003 * k, o.crown, { seg: 4, rings: 1, noise: 0 }); } }
   if (o.wounds) for (let w = 0; w < o.wounds; w++) { const yy = lerp(waistY, shY, hash3(w, 3, 4)), side = hash3(w, 5, 6) < 0.5 ? -1 : 1; blob(G, 1, [side * 0.07 * k * g, yy, 0.09 * k * g], 0.03 * k, 0.04 * k, 0.012 * k, wound, { lat: 4, lon: 6, seed: 70 + w }); }
 
   return { G, piv };
@@ -166,6 +180,12 @@ export const DESIGNS = {
   // still in scrubs, the head lolled over onto one shoulder
   twitcher: { H: 1.76, girth: 1.0, skin: [0.72, 0.62, 0.55], top: [0.22, 0.46, 0.46], pants: [0.2, 0.42, 0.42], fingers: 1.1, hair: [0.12, 0.08, 0.05], wounds: 1,
     style: [0.9, 1.05, 0.9, 0.12], style2: [1, 0.08, 0, 0] },
+  // Level 94: an Animation. Grey rubber-hose limbs in faded overalls, cream gloves, a big round head with a fixed grin
+  animation: { H: 1.9, girth: 0.82, head: [1.75, 1.6, 1.6], neck: 0.7, arm: 1.2, fingers: 0.6, foot: 1.7, skin: [0.17, 0.17, 0.19], top: [0.33, 0.47, 0.5], pants: [0.3, 0.44, 0.48], gloves: [0.94, 0.9, 0.78], toon: true, fangs: 0.01,
+    style: [1.0, 1.25, 1.1, 0.05], style2: [1, 0.12, -0.1, 0] },
+  // its King: twice the size, a gold crown, a red robe
+  king: { H: 2.0, girth: 1.0, head: [1.7, 1.55, 1.55], neck: 0.7, arm: 1.15, fingers: 0.7, foot: 1.5, skin: [0.15, 0.14, 0.16], gown: [0.55, 0.08, 0.1], gloves: [0.95, 0.88, 0.7], toon: true, crown: [1.0, 0.78, 0.2], fangs: 0.01,
+    style: [0.7, 0.9, 0.5, 0.1], style2: [1, 0.15, -0.15, 0] },
   // child-sized, the knees bent the wrong way, the head too big; the fastest of them
   skitter: { H: 1.22, girth: 0.72, head: [1.3, 1.25, 1.25], arm: 1.3, fingers: 1.7, claw: 1, ribs: 0.8, skin: [0.36, 0.34, 0.33], foot: 1.2,
     style: [1.05, 1.2, 0.6, 0.55], style2: [-1, 0.3, 0, 0] },

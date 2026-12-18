@@ -15,6 +15,7 @@ import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { createWater } from './water.js';
 import { createCRT } from './crt.js';
 import { createRunLevel } from './runlevel.js';
+import { createMotion } from './motion.js';
 import { GradeShader, createDust, setGrade, beamGeometry, beamMaterial, flashlightCookie, AOShader } from './fx.js';
 // Level 1's monster: a loaded model, all black
 import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
@@ -633,7 +634,7 @@ const LEVELS = [
   // Level 94: outdoors. Grass hills and a little clay town under a blue sky, a castle floating over the way out.
   // Everything looks hand-made and moves on twos, like stop motion. Safe by day; after sunset an Animation comes out.
   { name: 'LEVEL 94', sub: 'Motion', cs: 6, wh: 3.0, fog: 0xcfe6ff, fogD: 0.0062, hemi: [0xdff0ff, 0x6f9a52, 18], amb: 0.5, light: 0xfff4d6, lightI: 0, lightD: 10,
-    bake: { amb: 0.42, I: 0, r0: 1, R: 1, col: [1, 0.97, 0.92] }, darkT: 9, wall: 'clay', floor: 'grass', ceil: 'clay', trim: 0x8a5a36, exitDist: 15, spawn: 105, speed: 4.6, notes: [], surface: 'grass', hum: 0, water: 0.012, battery: 0.008, dark: false, outdoor: true },
+    bake: { amb: 0.42, I: 0, r0: 1, R: 1, col: [1, 0.97, 0.92] }, darkT: 9, wall: 'clay', floor: 'grass', ceil: 'clay', trim: 0x8a5a36, exitDist: 15, spawn: 1e9, hint: 'Climb the glass mountain to the castle. After dark, hide indoors.', speed: 4.6, notes: [], surface: 'grass', hum: 0, water: 0.012, battery: 0.008, dark: false, outdoor: true },
   // Level 0.1: the yellow rooms gone to seed. Moss underfoot, grass and ivy up the walls, warm bulbs instead of tubes, and now and then every light dies at once
   { name: 'LEVEL 0.1', sub: 'Overgrowth', base: 0, cs: 3.6, wh: 2.85, fog: 0xa9b06a, fogD: 0.028, hemi: [0xfff0c8, 0x6a7a3a, 1.05], amb: 0.34, light: 0xffc98a, lightI: 3.8, lightD: 11,
     bake: { amb: 0.07, I: 3.3, r0: 1.4, R: 8.8, col: [1, 0.84, 0.58] }, darkT: 0.62, wall: 'wallpaper', floor: 'moss', ceil: 'ceiling', trim: 0x5a4a28, exitDist: 20, spawn: 60, speed: 3.7, notes: [8], surface: 'grass', hum: 0.55, water: 0.016, battery: 0.014, soda: 0.008, ration: 0.002, dark: false, words: 5, grade: 5, hint: 'The lights go out. Keep moving.' },
@@ -642,7 +643,7 @@ const LEVELS = [
     bake: { amb: 0.06, I: 3.1, r0: 1.6, R: 8.8, col: [1, 0.93, 0.96] }, darkT: 0.66, wall: 'partyWall', floor: 'partyCarpet', ceil: 'ceiling', trim: 0x7a3a5a, exitDist: 20, spawn: 22, speed: 3.95, notes: [9], surface: 'carpet', hum: 0.7, water: 0.012, battery: 0.012, soda: 0.016, ration: 0.002, dark: false, words: 6, grade: 6, hint: "Don't join the party." },
   // Level ! (Run For Your Life!): one endless hospital hallway under red lights, and something right behind you. Sodas keep you running
   { name: 'LEVEL !', sub: 'Run For Your Life', base: 0, cs: 3.4, wh: 3.0, fog: 0x4a0a08, fogD: 0.03, hemi: [0xff8a7a, 0x3a0a08, 0.9], amb: 0.3, light: 0xff3a24, lightI: 4.2, lightD: 11,
-    bake: { amb: 0.05, I: 3.2, r0: 1.5, R: 8.5, col: [1, 0.22, 0.16] }, darkT: 9, wall: 'hospital', floor: 'hospitalFloor', ceil: 'ceiling', trim: 0x8a8f8a, exitDist: 56, spawn: 3.5, speed: 4.25, notes: [10], surface: 'concrete', hum: 0.4, water: 0, battery: 0, soda: 0, ration: 0, dark: false, words: 7, grade: 7, run: true, hint: "RUN. Don't stop. Grab the sodas." },
+    bake: { amb: 0.05, I: 3.2, r0: 1.5, R: 8.5, col: [1, 0.22, 0.16] }, darkT: 9, wall: 'hospital', floor: 'hospitalFloor', ceil: 'ceiling', trim: 0x8a8f8a, exitDist: 56, spawn: 3.5, speed: 4.25, notes: [10], surface: 'concrete', hum: 0.4, water: 0, battery: 0, soda: 0, ration: 0, dark: false, words: 7, grade: 7, run: true, hint: "RUN. Jump, slide (crouch at a sprint), weave. Grab what you can." },
   // Level 4: the Abandoned Office. Cubicles under dead fluorescent panels, monitors still on, water coolers that pour almond water
   { name: 'LEVEL 4', sub: 'Abandoned Office', base: 0, office: true, cs: 3.8, wh: 2.9, fog: 0xb7bdb0, fogD: 0.025, hemi: [0xf2f6ff, 0x6c7064, 1.05], amb: 0.34, light: 0xf2f6ff, lightI: 3.4, lightD: 10,
     bake: { amb: 0.05, I: 2.95, r0: 1.6, R: 8.6, col: [0.94, 0.97, 1] }, darkT: 0.6, wall: 'officeWall', floor: 'officeCarpet', ceil: 'ceiling', trim: 0x4a4c50, exitDist: 20, spawn: 48, speed: 3.8, notes: [11], surface: 'carpet', hum: 0.85, water: 0.008, battery: 0.008, soda: 0.01, ration: 0.002, dark: false, words: 8, grade: 8, smilers: 0.35, hint: 'Clock out. The coolers still work.' },
@@ -759,7 +760,7 @@ function pillar(i, j) {
   if (L.run) return 0; // Level !'s obstacles are its own (runlevel.js)
   if (nearStart(i, j) || nearExit(i, j)) return 0;
   if (LV === 0) return chash(20, i, j) < 0.035 ? 0.32 : 0;
-  if (LV === 4) return !house(i, j) && chash(155, i, j) < 0.1 ? 0.24 : 0; // a lollipop tree
+  if (LV === 4) return MOTION.tree(i, j); // a lollipop tree in a garden
   if (LV === 1) return ((i & 1) === 0 && (j & 1) === 0) ? 0.5 : 0;
   if (LV === 3) { if (abyss(i, j)) return mod(i, 4) === 2 && mod(j, 4) === 2 ? 1.6 : 0; return chash(20, i, j) < 0.05 ? 0.4 : 0; }
   return 0;
@@ -826,17 +827,18 @@ function inHole(x, z) {
 }
 // Level 94: little clay houses, denser in the town patches, each with one doorway (a gap you walk through) and a roof
 function house(i, j) {
+  if (LV === 4) return MOTION.isHouse(i, j);
   if (LV !== 4 || (Math.abs(i) <= 1 && Math.abs(j) <= 1) || nearExit(i, j)) return false;
   const town = smooth((cnoise(i * 0.11, j * 0.11, 5) - 0.42) * 4);
   return chash(150, i, j) < 0.04 + town * 0.3;
 }
-const houseDoor = (i, j) => Math.floor(chash(151, i, j) * 4); // 0 east, 1 west, 2 north, 3 south
+const houseDoor = (i, j) => (LV === 4 ? MOTION.houseDoor(i, j) : Math.floor(chash(151, i, j) * 4)); // 0 east, 1 west, 2 north, 3 south
 function doorEdge(kind, i, j) {
   if (kind === 0) return (house(i, j) && houseDoor(i, j) === 0) || (house(i + 1, j) && houseDoor(i + 1, j) === 1);
   return (house(i, j) && houseDoor(i, j) === 2) || (house(i, j + 1) && houseDoor(i, j + 1) === 3);
 }
 function poolCell(i, j) { return LV === 3 && !nearStart(i, j) && !nearExit(i, j) && !abyss(i, j) && cnoise(i * 0.16, j * 0.16, 9) > 0.6; }
-function floorAt(x, z) { const i = Math.floor(x / L.cs), j = Math.floor(z / L.cs); if (abyss(i, j)) return onBridge(x, z) ? 0 : -0.78; return poolCell(i, j) ? -0.9 : 0; }
+function floorAt(x, z) { if (LV === 4) return MOTION.floor(x, z); const i = Math.floor(x / L.cs), j = Math.floor(z / L.cs); if (abyss(i, j)) return onBridge(x, z) ? 0 : -0.78; return poolCell(i, j) ? -0.9 : 0; }
 const _uw = new THREE.Color(), _df = new THREE.Color();
 function darkFog(hall) { if (L.outdoor) return _df.copy(OUT.fog).clone(); return _df.set(L.fog).multiplyScalar(hall ? 0.16 : LV === 3 ? 0.16 : 0.07).clone(); }
 function darkZone(i, j) { return Math.hypot(i, j) > 3 && cnoise(i * 0.065 + 40, j * 0.065 - 17, 77) > L.darkT; }
@@ -959,7 +961,25 @@ function buildMaterials() {
   MAT.deep = new THREE.MeshStandardMaterial({ color: 0x3aa6b8, transparent: true, opacity: 0.2, roughness: 0.04, metalness: 0.35, normalMap: TX.waterN, normalScale: new THREE.Vector2(0.5, 0.5), depthWrite: false });
   MAT.water = new THREE.MeshStandardMaterial({ color: 0x7fd6e6, transparent: true, opacity: 0.55, roughness: 0.05, metalness: 0.4, normalMap: TX.waterN, normalScale: new THREE.Vector2(0.4, 0.4), depthWrite: false });
   water.patch(MAT.deep, 1); water.patch(MAT.water, 0.8);
-  runMaterials(baked);
+  runMaterials(baked); motionMaterials(baked);
+}
+// Level 94's town: painted wood, enamel, chrome, old cars' paint, cobbles, almond water
+function motionMaterials(baked) {
+  const cv = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
+  const S = (o) => baked(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, ...o }));
+  TX.road = cv(256, 256, (g, w, h) => { g.fillStyle = '#9a8566'; g.fillRect(0, 0, w, h); for (let k = 0; k < 160; k++) { const x = Math.random() * w, y = Math.random() * h, r = 8 + Math.random() * 14, v = 105 + Math.random() * 45 | 0; g.fillStyle = `rgba(${v + 8},${v},${v - 14},0.6)`; g.beginPath(); g.ellipse(x, y, r, r * 0.8, Math.random() * 3, 0, 6.3); g.fill(); g.strokeStyle = 'rgba(40,30,20,0.35)'; g.stroke(); } });
+  TX.milk = cv(512, 192, (g, w, h) => { g.fillStyle = '#f4f1e8'; g.fillRect(0, 0, w, h); g.fillStyle = '#2d5a8a'; g.fillRect(0, 128, w, 18); g.font = 'bold 64px Georgia'; g.textAlign = 'center'; g.fillText('ALMOND MILK', w / 2, 92); g.font = 'italic 24px Georgia'; g.fillText('fresh every morning', w / 2, 180); });
+  TX.rug = cv(256, 256, (g, w, h) => { g.fillStyle = '#7a2a2a'; g.fillRect(0, 0, w, h); g.strokeStyle = '#d8b46a'; g.lineWidth = 10; g.strokeRect(18, 18, w - 36, h - 36); g.lineWidth = 4; g.strokeRect(44, 44, w - 88, h - 88); g.fillStyle = '#2a3a5a'; g.beginPath(); g.ellipse(w / 2, h / 2, 50, 70, 0, 0, 6.3); g.fill(); });
+  TX.books = cv(256, 128, (g, w, h) => { for (let x = 0; x < w;) { const bw = 10 + Math.random() * 16; g.fillStyle = ['#6a2a2a', '#2a4a6a', '#3a5a2a', '#7a6a3a', '#4a2a5a'][Math.floor(Math.random() * 5)]; g.fillRect(x, 10 + Math.random() * 20, bw - 2, h); x += bw; } });
+  MAT.road = S({ map: TX.road, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2 });
+  MAT.white = S({ color: 0xf2f0ea, roughness: 0.7 }); MAT.iron = S({ color: 0x2b2b2e, roughness: 0.55, metalness: 0.5 }); MAT.chrome = S({ color: 0xd8dde2, roughness: 0.18, metalness: 1 });
+  MAT.paint = [0x6e1f24, 0x1a1a1c, 0xe8dcb8, 0x2f4f36].map((c) => S({ color: c, roughness: 0.32, metalness: 0.25 }));
+  MAT.carGlass = S({ color: 0x1b2228, roughness: 0.08, metalness: 0.3 }); MAT.tyre = S({ color: 0x161616, roughness: 0.9 }); MAT.milk = S({ map: TX.milk, roughness: 0.5 }); MAT.crate = S({ map: TX.veneer, color: 0xb08850 });
+  MAT.pole = S({ color: 0x3a2a1e, roughness: 0.9 }); MAT.horn = S({ color: 0x8a8f94, roughness: 0.35, metalness: 0.7, side: THREE.DoubleSide }); MAT.stone = S({ map: TX.clay, color: 0xd0cabc, roughness: 0.9 });
+  MAT.almond = S({ color: 0xf3e9d2, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.9 }); MAT.rug = S({ map: TX.rug, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
+  MAT.enamel = S({ color: 0xeae4d0, roughness: 0.3 }); MAT.wood = S({ map: TX.veneer, color: 0xc89a6a, roughness: 0.65 }); MAT.sheetW = S({ color: 0xf0eee8, roughness: 0.95 }); MAT.quilt = S({ map: TX.cloth, color: 0xd88a9a, roughness: 0.95 });
+  MAT.mirror = S({ color: 0xaab4bc, roughness: 0.05, metalness: 1 }); MAT.speakerCloth = S({ color: 0x6a5a40, roughness: 1 }); MAT.shade = S({ color: 0xf0dcb0, roughness: 0.8 }); MAT.books = S({ map: TX.books, roughness: 0.9 });
+  MAT.plank = S({ map: TX.veneer, color: 0xb08860, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 });
 }
 // Level !: a lit EXIT sign, red emergency lenses, vinyl and rubber, curtains, door veneer, wet floors, blood
 function runMaterials(baked) {
@@ -1728,7 +1748,7 @@ let lightList = [], itemList = [], picked = new Set(), exitObj = null;
 function buildChunk(cx, cz) { const g = buildChunkGen(cx, cz); let r; do r = g.next(); while (!r.done); return r.value; }
 function* buildChunkGen(cx, cz) {
   const cs = L.cs, wh = L.wh, t = LV === 2 ? 0.16 : 0.11, ts = LV === 1 ? 4 : LV === 2 ? 2 : LV === 3 ? 1.6 : LV === 4 ? 1.4 : L.wall === 'wallpaper' ? 1.15 : 2.45; // wallpaper at its real print size: stripes about 17 cm wide
-  const B = { sign: new Builder(), red: new Builder(), rubber: new Builder(), cloth: new Builder(), veneer: new Builder(), spill: new Builder(), blood: new Builder(), paintR: new Builder(), green: new Builder(), yellow: new Builder(), plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), off0: new Builder(), off1: new Builder(), off2: new Builder(), off3: new Builder(), off4: new Builder(), off5: new Builder(), screen: new Builder(), outlet:new Builder(), louver:new Builder(), tbar:new Builder(), hazard:new Builder(), stencil:new Builder(), lane:new Builder(), dust:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
+  const B = { road: new Builder(), white: new Builder(), iron: new Builder(), chrome: new Builder(), paint0: new Builder(), paint1: new Builder(), paint2: new Builder(), paint3: new Builder(), glass: new Builder(), tyre: new Builder(), milk: new Builder(), crate: new Builder(), pole: new Builder(), horn: new Builder(), stone: new Builder(), almond: new Builder(), rug: new Builder(), enamel: new Builder(), wood: new Builder(), sheetW: new Builder(), quilt: new Builder(), mirror: new Builder(), shade: new Builder(), books: new Builder(), plank: new Builder(), sign: new Builder(), red: new Builder(), rubber: new Builder(), cloth: new Builder(), veneer: new Builder(), spill: new Builder(), blood: new Builder(), paintR: new Builder(), green: new Builder(), yellow: new Builder(), plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), off0: new Builder(), off1: new Builder(), off2: new Builder(), off3: new Builder(), off4: new Builder(), off5: new Builder(), screen: new Builder(), outlet:new Builder(), louver:new Builder(), tbar:new Builder(), hazard:new Builder(), stencil:new Builder(), lane:new Builder(), dust:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
   const words = [];
   const grp = new THREE.Group(), lights = [], items = [];
   const i0 = cx * N, j0 = cz * N;
@@ -1830,7 +1850,7 @@ function* buildChunkGen(cx, cz) {
       }
     }
     const pr = pillar(i, j);
-    if (LV === 4) town94(B, i, j, x0, z0, x1, z1, t, wh, pr);
+    if (LV === 4) { town94(B, i, j, x0, z0, x1, z1, t, wh, pr); MOTION.decor(B, i, j); }
     else if (pr && L.run) junkPile(B, i, x0 + cs / 2, z0 + cs / 2, pr);
     else if (pr) { const mx = x0 + cs / 2, mz = z0 + cs / 2; wallBox(B.wall, mx - pr, mz - pr, mx + pr, mz + pr, fy, wh, ts);
       if (LV === 0)trimBox(B.trim,mx-pr-.019,mz-pr-.019,mx+pr+.019,mz+pr+.019,.12);
@@ -1938,6 +1958,7 @@ function* buildChunkGen(cx, cz) {
   });
   const baker = makeBaker(i0, j0);
   if (L.run) for (const k of ['rubber', 'cloth', 'veneer', 'spill', 'blood', 'paintR', 'green', 'yellow']) if (B[k].v) yield* B[k].bakeGen(baker);
+  if (LV === 4) for (const k of ['road', 'white', 'iron', 'chrome', 'paint0', 'paint1', 'paint2', 'paint3', 'glass', 'tyre', 'milk', 'crate', 'pole', 'horn', 'stone', 'almond', 'rug', 'enamel', 'wood', 'sheetW', 'quilt', 'mirror', 'shade', 'books', 'plank', 'cloth']) if (B[k].v) yield* B[k].bakeGen(baker);
   for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak','tbar','hazard','stencil','lane','dust','plant','bush','steel','sheet','door','party0','party1','party2','party3','party4','off0','off1','off2','off3','off4','off5']) if (B[k].v) yield* B[k].bakeGen(baker);
   const add = (b, m, cast) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = !!cast; mesh.userData.floorLike = !cast; mesh.userData.staticRoom = true; grp.add(mesh); return mesh; } return null; };
   add(B.wall, MAT[L.wall], true); add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]);
@@ -1948,6 +1969,8 @@ function* buildChunkGen(cx, cz) {
   for (let k = 0; k < 5; k++) add(B['party' + k], MAT.party[k], true);
   for (let k = 0; k < 6; k++) add(B['off' + k], MAT.office[k], k !== 5); add(B.screen, MAT.screen);
   add(B.pipe, MAT.pipe, true); add(B.arrow, MAT.arrow); add(B.water, MAT.water); add(B.deep, MAT.deep);
+  if (LV === 4) { add(B.road, MAT.road); add(B.white, MAT.white, true); add(B.iron, MAT.iron, true); add(B.chrome, MAT.chrome, true); for (let k = 0; k < 4; k++) add(B['paint' + k], MAT.paint[k], true); add(B.glass, MAT.carGlass); add(B.tyre, MAT.tyre, true); add(B.milk, MAT.milk, true); add(B.crate, MAT.crate, true);
+    add(B.pole, MAT.pole, true); add(B.horn, MAT.horn, true); add(B.stone, MAT.stone, true); add(B.almond, MAT.almond); add(B.rug, MAT.rug); add(B.enamel, MAT.enamel, true); add(B.wood, MAT.wood, true); add(B.sheetW, MAT.sheetW, true); add(B.quilt, MAT.quilt, true); add(B.mirror, MAT.mirror); add(B.shade, MAT.shade); add(B.books, MAT.books); add(B.plank, MAT.plank); add(B.cloth, MAT.cloth || MAT.quilt, true); }
   if (L.run) { add(B.sign, MAT.exitSign); add(B.red, MAT.redLamp); add(B.rubber, MAT.rubber, true); add(B.cloth, MAT.cloth, true); add(B.veneer, MAT.veneer, true); add(B.spill, MAT.spill); add(B.blood, MAT.blood); add(B.paintR, MAT.paintR, true); add(B.green, MAT.green, true); add(B.yellow, MAT.yellow, true); }
   const lightMesh = add(B.light, MAT.light);
   for (const w of words) grp.add(w);
@@ -2059,6 +2082,10 @@ function makeItem(type, x, y, z, key, note) {
 }
 function buildExit() {
   if (L.run) { const g = RUNL.buildExit(); exitObj = g; return g; } // Level !: double doors open on daylight at the end of the last stretch
+  if (LV === 4) { // Level 94: behind the King's throne, a door standing open on white light
+    const e = MOTION.exitPos(), g = new THREE.Group(); g.position.set(e.x, e.y, e.z);
+    const gl = new THREE.Mesh(new THREE.SphereGeometry(0.4, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.9, 2.6), toneMapped: false })); gl.position.y = 1.4; g.add(gl);
+    const pl = new THREE.PointLight(0xfff2dc, 8, 9, 1.6); pl.position.y = 1.6; g.add(pl); exitObj = g; return g; }
   const cs = L.cs, x = (exitCell.i + 0.5) * cs, z = (exitCell.j + 0.5) * cs, g = new THREE.Group(); g.position.set(x, 0, z);
   if (LV === 0) {
     // a piece of wall that won't stay solid
@@ -3019,6 +3046,10 @@ function updateCreature(dt) {
 const lerpAngle = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
 
 /* ================= player ================= */
+// Level 94: hills, town, fields, castle and the Animations (motion.js)
+const MOTION = createMotion({ THREE, get scene() { return scene; }, get TX() { return TX; }, chash, box3, cylinder, quadN: (b, P, n, uv, c) => quadN(b, P, n, uv || FULL_UV, c || [1, 1, 1, 1]), nearExit: (i, j) => nearExit(i, j),
+  seed: () => seed, get player() { return player; }, mobile: TIER.mobile, time: () => levelTime, toast: (t, d) => toast(t, d), die: (r) => die(r), rec: (g, o) => rec(g, o), los: (a, b, c, d) => losFast(a, b, c, d), bfs: (a, b, c, d, R) => bfs(a, b, c, d, R),
+  audio: () => (AC && master && acoustics && noiseBuf ? { AC, master, send: acoustics.send, noiseBuf } : null) });
 // Level !: the route, its obstacles and the horde (runlevel.js, horde.js)
 const RUNL = createRunLevel({ THREE, scene, MAT, L: () => L, chash, box3, cylinder, quadN, ceilHole, toast: (t, d) => toast(t, d), die: (r) => die(r), rec: (g, o) => rec(g, o), play: (n, o) => play(n, o),
   shake: (v) => { camShake = Math.max(camShake, v); }, time: () => levelTime, graceOver: () => levelTime >= graceT, get player() { return player; }, mobile: TIER.mobile,
@@ -3193,6 +3224,7 @@ function updatePlayer(dt) {
   const wantSprint = keys.has('ShiftLeft') && f > 0 && !p.crouch && p.stamina > 0;
   const mon = iAmMonster();
   let speed = mon ? (wantSprint ? 6.2 : 3.9) : p.crouch ? 1.2 : wantSprint ? (L.run ? 5.2 : 4.8) : 2.5; if (inWater) speed *= 0.6;
+  if (LV === 4 && MOTION.inPit(p.x, p.z, p.y)) speed *= 0.55; // wading through the balls
   if (L.run && !DEV.on) { if (p.slideT > 0) speed = 1.2 + (p.slideV - 1.2) * clamp(p.slideT / 0.8, 0, 1) ** 0.7; if (p.tripT > 0) speed *= 0.35; if (p.softT > 0) speed *= 0.78; }
   const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
   let mx = fx * f + rx * s, mz = fz * f + rz * s; const ml = Math.hypot(mx, mz); if (ml > 0) { mx /= ml; mz /= ml; }
@@ -3205,6 +3237,7 @@ function updatePlayer(dt) {
     p.x += p.vx * dt; p.z += p.vz * dt; p.y = clamp(p.y + ((sp * f + up) * fsp) * dt, -60, 60); p.crouch = false;
   } else {
     [p.x, p.z] = collide(p.x + p.vx * dt, p.z + p.vz * dt, 0.2, !mon && p.crouch && p.h < 1.05);
+    if (LV === 4) [p.x, p.z] = MOTION.collide(p.x, p.z, 0.22, p.y);
     if (L.run) { // the hall's wreckage: go round, over or under it
       [p.x, p.z] = RUNL.collide(p.x, p.z, 0.22, p.jy || 0, p.h + 0.12);
       const h = RUNL.hit;
@@ -3242,7 +3275,7 @@ function updatePlayer(dt) {
   const sway=bobOn?Math.sin(phase)*gait*.022:0;
   p.roll=lerp(p.roll||0,bobOn?clamp(-(p.vx*rx+p.vz*rz)*.006,-.018,.018)+sway*.3:0,1-Math.exp(-6*dt));
   const nod=bobOn?Math.cos(phase*2)*gait*.0028+breath*.55-p.heel*.19:0;
-  const eyeY=Math.min(mon?L.wh-.12:L.wh-(L.overhead||0)-.08,p.y+(p.jy||0)+p.h+bob);
+  const eyeY=Math.min(LV===4?1e9:mon?L.wh-.12:L.wh-(L.overhead||0)-.08,p.y+(p.jy||0)+p.h+bob); // Level 94 has hills and a castle 27 m up: no ceiling cap there
   camera.position.set(p.x+rx*sway,DEV.on?p.y+p.h:eyeY,p.z+rz*sway);
   camera.rotation.set(p.pitch+nod,p.yaw,p.roll,'YXZ');
   { // handheld: the camera is carried by someone, not mounted. A slow drift, a roll when you turn quickly, more when you run
@@ -3284,7 +3317,7 @@ function updatePlayer(dt) {
     const hx = p.x + rxs * 0.34, hz = p.z + rzs * 0.34, hy = p.y + (p.jy || 0) + p.h + 0.08;
     let dist = LV===2?1.45:2.23;
     for (let k = 0; k < 12 && dist > 0.2; k++) { const tx = hx - fx * cp * (dist + 0.15), tz = hz - fz * cp * (dist + 0.15); if (losFast(p.x, p.z, tx, tz)) break; dist *= 0.82; }
-    camera.position.set(hx - fx * cp * dist, Math.min(L.wh - 0.12, hy - Math.sin(p.pitch) * dist), hz - fz * cp * dist);
+    camera.position.set(hx - fx * cp * dist, Math.min(LV === 4 ? 1e9 : L.wh - 0.12, hy - Math.sin(p.pitch) * dist), hz - fz * cp * dist);
   }
   // your own suit: drawn in third person; in first person it is invisible but still casts your shadow
   if (myBody) {
@@ -3334,7 +3367,7 @@ function updatePlayer(dt) {
     if (to.dot(fwd) > (LV===2 ? .82:.71) && losFast(p.x,p.z,it.x,it.z)) { best = d; interactTarget = it; }
   }
   // reached the way out?
-  if (exitObj && Math.hypot(exitObj.position.x - p.x, exitObj.position.z - p.z) < (LV === 1 ? 1.1 : 0.9) && state === 'play') nextLevel();
+  if (exitObj && Math.hypot(exitObj.position.x - p.x, exitObj.position.z - p.z) < (LV === 1 ? 1.1 : LV === 4 ? 1.3 : 0.9) && (LV !== 4 || Math.abs(p.y - exitObj.position.y) < 2.5) && state === 'play') nextLevel();
 }
 let interactTarget = null;
 // Throwing a breaker resets the circuit: dead and flickering tubes nearby come back for a while, and the lights that died
@@ -3795,7 +3828,7 @@ function buildOutdoors() {
 }
 // the day runs out: after about a minute and a half the sky goes to dusk, then night, and the windows light up
 function updateOutdoors(dt) {
-  const n = OUT.night = smooth(clamp((levelTime - 80) / 28, 0, 1));
+  const n = OUT.night = smooth(clamp((levelTime - 150) / 30, 0, 1));
   OUT.group.position.set(player.x, 0, player.z);
   OUT.skyMat.uniforms.top.value.copy(OUT.dayTop).lerp(OUT.nightTop, n); OUT.skyMat.uniforms.bot.value.copy(OUT.dayBot).lerp(OUT.nightBot, n);
   OUT.fog.copy(OUT.dayBot).lerp(OUT.nightBot, n);
@@ -3807,6 +3840,8 @@ function updateOutdoors(dt) {
   for (const cl of OUT.clouds) cl.material.opacity = lerp(0.95, 0.18, n);
   OUT.sunSprite.material.opacity = 1 - n;
   if (n > 0.04 && !OUT.told) { OUT.told = true; toast('The sun is going down. Something comes out at night.', 4); }
+  if (OUT.castle) OUT.castle.visible = false; // the castle you can walk into replaces the old one
+  if (LV === 4) MOTION.update(dt, n, state);
   // stop motion: the clay "boils" and things move 12 times a second
   OUT.tick += dt; motionTick = false;
   if (OUT.tick >= 1 / 12) { OUT.tick %= 1 / 12; motionTick = true; for (const m of [MAT.grass, MAT.clay, MAT.roof]) m.map.offset.set((Math.random() - 0.5) * 0.006, (Math.random() - 0.5) * 0.006); }
@@ -3836,11 +3871,13 @@ function buildGrass() {
   const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, GRASS.U);
-    sh.vertexShader = 'uniform float gTime, gNight; uniform vec3 gPlayer, gCam; varying float vT; varying vec3 vGC;\n' + sh.vertexShader
+    sh.vertexShader = 'uniform float gTime, gNight; uniform vec3 gPlayer, gCam; varying float vT; varying vec3 vGC;\n' + MOTION.GLSL + '\n' + sh.vertexShader
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
       .replace('#include <project_vertex>', `
         vec4 wb = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         vec4 wp = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+        float hh = hillH(wb.xz); wb.y += hh; wp.y += hh;                        // up and over the hills
+        wp.y = wb.y + (wp.y - wb.y) * townBlade(wb.xz);                          // none on the streets
         float H = length(instanceMatrix[1].xyz), t = position.y, k = t * t;
         float h1 = fract(sin(dot(wb.xz, vec2(12.9898, 78.233))) * 43758.5453);
         // wind: a slow swell rolling across the field, a quicker flutter, and gusts
@@ -3933,6 +3970,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   else if (L.run) exitCell = { i: L.exitDist, j: 0 };
   else { const a = Math.random() * Math.PI * 2, d = L.exitDist + Math.floor(Math.random() * 5); exitCell = { i: Math.round(Math.cos(a) * d), j: Math.round(Math.sin(a) * d) }; }
   if (L.run) { RUNL.setup(seed, !!cp?.respawn); exitCell = RUNL.exitCell(); } else RUNL.stop();
+  if (LV === 4) { const keepCp = !!cp?.respawn && MOTION.M.cp; MOTION.setup(exitCell); MOTION.M.cp = keepCp; } else { MOTION.hide(false); MOTION.stop(); }
   if (LV === 3 && !netExit) exitCell = { i: Math.round(exitCell.i / 4) * 4 + 1, j: Math.round(exitCell.j / 4) * 4 + 1 }; // Level 3: in open water, one cell off two walkways
   MAPMEMO.big.clear(); MAPMEMO.closet.clear(); // halls and closets depend on where the exit is
   if (LV !== 3 && !L.run) buildExitField(); else exitField = null;
@@ -3965,7 +4003,8 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
     choices.sort((a,b)=>view(b)-view(a));
     if(choices.length)player.yaw=Math.atan2(-choices[0][0],-choices[0][1])+.136;
   }
-  if (L.run) { const sp = RUNL.spawn(); player.x = sp.x; player.z = sp.z; player.yaw = sp.yaw; player.pitch = 0; } // down the hall, away from what's coming (or just past the last fire door)
+  if (L.run) { const sp = RUNL.spawn(); player.x = sp.x; player.z = sp.z; player.yaw = sp.yaw; player.pitch = 0; }
+  if (LV === 4 && MOTION.M.cp) { const sp = MOTION.gateSpawn(); player.x = sp.x; player.z = sp.z; player.y = sp.y; player.yaw = sp.yaw; player.pitch = 0; } // caught in the castle: back at its gate // down the hall, away from what's coming (or just past the last fire door)
   FV.lastYaw=player.yaw;FV.lastPitch=player.pitch;FV.lag.set(0,0);player.roll=player.heel=0;
   if (hallMesh) hallMesh.visible=false;
   clearSmilers(); nightshot = false; irLight.intensity = 0;
@@ -4118,7 +4157,7 @@ document.addEventListener('pointerlockerror', () => { freeLook = true; });
 addEventListener('mousemove', (e) => { freeMX = e.clientX / innerWidth; freeMY = e.clientY / innerHeight; });
 addEventListener('mouseleave', () => { freeMX = 0.5; });
 function syncMenuFooter() { const t = document.querySelector('#menu footer .tape span'); if (t) t.textContent = ['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS', 'VHS BODYCAM'][camMode()]; const v = document.querySelector('#menu .version'); if (v) v.textContent = 'V' + GAME_VER; }
-const GAME_VER = '6.19';
+const GAME_VER = '6.20';
 function pauseSolo() {
   if(state!=='play' || online())return;
   persist(true); keys.clear();mouseDX=mouseDY=0;
@@ -4722,7 +4761,7 @@ function setupMenus(){
   refreshTitle();
   goToTitleRef=goToTitle;
   function goToTitle(){
-    RUNL.stop();
+    RUNL.stop(); MOTION.stop();
     if (devBeacon)devBeacon.visible=false;
     if (hallMesh) hallMesh.visible=false;
     state='menu'; unlock();DEV.on=false;
@@ -5192,4 +5231,4 @@ function stirWater(dt) {
   water.update(dt, player.x, player.z, on);
 }
 // for automated checks: jump levels and poke the creature
-window.__debug = { RUNL, beginLevel, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; } };
+window.__debug = { RUNL, MOTION, setTime: (v) => { levelTime = v; }, get levelTime() { return levelTime; }, beginLevel, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; } };

@@ -577,7 +577,7 @@ export function createRunLevel(G) {
   const _m = new THREE.Matrix4(), _X = new THREE.Vector3(), _Y = new THREE.Vector3(), _Z = new THREE.Vector3(), _P = new THREE.Vector3(), _a4 = [0, 0, 0, 0], _v4 = [0, 0, 0, 0];
   function ensureHorde() {
     if (HD.mesh) return;
-    HD.mesh = createHorde(THREE, { max: G.mobile ? 26 : 60, mobile: G.mobile }); G.scene.add(HD.mesh.group);
+    HD.mesh = createHorde(THREE, { max: G.mobile ? 26 : 60, mobile: G.mobile, designs: ['sprinter', 'crawler', 'brute', 'twitcher', 'skitter'] }); G.scene.add(HD.mesh.group);
   }
   function spawnHorde(sDoor) {
     ensureHorde(); HD.members = []; const N = G.mobile ? 30 : 64, rnd = mulberry(Math.floor(sDoor * 13) + 5);
