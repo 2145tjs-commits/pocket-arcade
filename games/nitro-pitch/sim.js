@@ -356,7 +356,7 @@ function updateCar(g, c, inp, dt) {
     if (((!wheelsDown && _n.y > -0.3 && d < c.hb.hx + 0.15) || resting || tumbling) && c.rightT <= 0) {
       const vn = c.vel.dot(_n); _t.copy(c.vel).addScaledVector(_n, -vn); c.vel.addScaledVector(_t, -Math.min(1, 2.5 * dt));
       c.upsideT += dt;
-      if (jumpEdge || tumbling || c.upsideT > (c.human ? 0.35 : 0.3)) {
+      if (jumpEdge || tumbling || c.upsideT > (c.human ? 0.2 : 0.25)) {
         c.vel.addScaledVector(_n, 3.0); c.rightT = 1.0; c.rightAge = 0; c.lowAirT = 0; // held upright until the wheels are down c.rightN.copy(_n); c.noGroundT = 0.08; c.upsideT = 0; c.canFlip = false; c.ang.set(0, 0, 0);
         g.events.push({ type: 'jump', car: c });
       }

@@ -52,6 +52,11 @@ const LuminosityHighPassShader = {
 		void main() {
 
 			vec4 texel = texture2D( tDiffuse, vUv );
+			// Nitro Pitch: a single overflowing pixel (a glint off glossy paint can exceed the half-float range) must not
+			// blow the whole screen out to white through the blur, so cap bright pixels and drop NaN / Inf
+			texel.r = texel.r < 24.0 ? max( texel.r, 0.0 ) : ( texel.r >= 24.0 ? 24.0 : 0.0 );
+			texel.g = texel.g < 24.0 ? max( texel.g, 0.0 ) : ( texel.g >= 24.0 ? 24.0 : 0.0 );
+			texel.b = texel.b < 24.0 ? max( texel.b, 0.0 ) : ( texel.b >= 24.0 ? 24.0 : 0.0 );
 
 			float v = luminance( texel.xyz );
 
