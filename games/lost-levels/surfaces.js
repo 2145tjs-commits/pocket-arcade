@@ -6,7 +6,7 @@ const loadImg=async url=>{const a=new Image();a.src=url;try{await a.decode();ret
 export const plates=Promise.all([...['materials.png','hardware.png'].map(loadImg),(async()=>{
  const out={};await Promise.all(Object.entries(PBR_SETS).flatMap(([k,ms])=>ms.map(async m=>{const im=await loadImg('pbr/'+k+'_'+m+'.webp');if(im)(out[k]=out[k]||{})[m]=im})));return out;
 })()]);
-export function surfaceMaps(TX,[atlas,hardware,pbr={}],{cnv,tex,normalMap,ihash,software}){
+export function surfaceMaps(TX,[atlas,hardware,pbr={}],{cnv,tex,normalMap,ihash,software,size=1024}){ // size: 512 on phones and tablets, a quarter of the memory
  const draw=(img,n)=>{const c=cnv(n,n);c.getContext('2d').drawImage(img,0,0,n,n);return c};
  const gray=(img,n)=>{if(!img)return null;const d=draw(img,n).getContext('2d').getImageData(0,0,n,n).data,o=new Uint8Array(n*n);for(let i=0;i<o.length;i++)o[i]=d[i*4];return o};
  function part(image,i,n=608){
@@ -14,7 +14,7 @@ export function surfaceMaps(TX,[atlas,hardware,pbr={}],{cnv,tex,normalMap,ihash,
  }
  function finish(name,c){
   const Q=pbr[name];
-  if(Q?.c)c=draw(Q.c,1024); // a fully scanned surface
+  if(Q?.c)c=draw(Q.c,size); // a fully scanned surface
   const s=c.width,g=c.getContext('2d'),id=g.getImageData(0,0,s,s),p=id.data,h=g.createImageData(s,s),m=new Uint8Array(p.length);
   const H=gray(Q?.h,s),RO=gray(Q?.r,s),AO=gray(Q?.ao,s);
   // the photo's brightness, with its large shapes (stains, print) taken out: only fine detail may become relief
@@ -65,9 +65,9 @@ export function surfaceMaps(TX,[atlas,hardware,pbr={}],{cnv,tex,normalMap,ihash,
    if(key==='metal')finish(key,c);
   }
  }
- if(pbr.tile?.c&&TX.tile)finish('tile',draw(pbr.tile.c,1024)); // the Poolrooms: scanned white tile with real grout depth
+ if(pbr.tile?.c&&TX.tile)finish('tile',draw(pbr.tile.c,size)); // the Poolrooms: scanned white tile with real grout depth
  if(pbr.floorConcrete?.c&&!software){
-  const Q=pbr.floorConcrete,n=1024,col=draw(Q.c,n);TX.floorConcrete=tex(col);if(Q.n)TX.floorConcreteN=tex(draw(Q.n,n),false);
+  const Q=pbr.floorConcrete,n=size,col=draw(Q.c,n);TX.floorConcrete=tex(col);if(Q.n)TX.floorConcreteN=tex(draw(Q.n,n),false);
   if(Q.r&&TX.floorConcreteR?.image){const r=draw(Q.r,n),g=r.getContext('2d');g.globalCompositeOperation='multiply';g.drawImage(TX.floorConcreteR.image,0,0,n,n);TX.floorConcreteR=tex(r,false)}
   if(Q.ao)TX.floorConcreteAO=tex(draw(Q.ao,n),false);
  }

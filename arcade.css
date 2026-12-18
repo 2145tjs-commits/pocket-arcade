@@ -195,3 +195,23 @@ html.hackmode, html.hackmode body { background: #000 !important; }
 @keyframes glitch { 0% { transform: translate(3px, -2px); clip-path: inset(10% 0 60% 0); filter: hue-rotate(60deg); } 33% { transform: translate(-4px, 2px); clip-path: inset(50% 0 10% 0); } 66% { transform: translate(2px, 1px); clip-path: inset(0 0 0 0); filter: hue-rotate(-40deg); } 100% { transform: none; clip-path: none; filter: none; } }
 @keyframes lockShake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
 @media (max-width: 560px) { #puzzle .term { margin-top: 12px; } #puzzle .codeForm input { letter-spacing: .35em; font-size: 20px; } #puzzle .pzDigit { width: 26px; font-size: 24px; } }
+
+/* lock screen question: the same terminal, with tidy spacing, one radius and touch-sized controls (44px+);
+   inputs at 16px so iPad Safari doesn't zoom the page when one is focused */
+#puzzle .term { border-radius: 8px; overflow: hidden; }
+#puzzle .bar { padding: 10px 16px; }
+#puzzle .body { padding: 20px 20px 16px; }
+#puzzle .pzList { gap: 12px; }
+#puzzle .pzCard { border-radius: 8px; padding: 16px; gap: 14px; }
+#puzzle.hack .pzQ { font-size: 15px; line-height: 1.6; margin: 0 0 12px; }
+#puzzle .pzRow { gap: 8px; }
+#puzzle .pzRow input { min-height: 44px; padding: 10px 12px; border-radius: 8px; font-size: 16px; }
+#puzzle .pzRow button { min-height: 44px; min-width: 76px; padding: 0 16px; border-radius: 8px; font-size: 13px; }
+#puzzle .codeForm { border-radius: 8px; min-height: 60px; }
+#puzzle .codeForm input { font-size: 24px; min-height: 44px; }
+#puzzle .hk { min-height: 44px; padding: 10px 8px; border-radius: 8px; display: inline-flex; align-items: center; }
+#puzzle .hk:hover, #puzzle .hk:focus-visible { background: rgba(31,221,92,.12); }
+#puzzle .mEnter { border-radius: 8px; }
+#puzzle .foot { display: flex; justify-content: flex-end; gap: 4px; flex-wrap: wrap; }
+#puzzle .term { margin-top: max(6vh, env(safe-area-inset-top)); }
+@media (max-width: 560px) { #puzzle .pzCard { flex-wrap: wrap; } #puzzle .pzRow input { min-width: 0; } }

@@ -156,14 +156,18 @@ export const AOShader = {
     #define GI_N 12
     #endif
     float hash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+    // NaN fails every comparison, so it becomes 0; Inf and runaway highlights are capped. One bad pixel must never
+    // reach the history buffer, or it is fed back in frame after frame and the bloom turns it into a white flash.
+    vec3 fin(vec3 c){ return vec3(c.r < 64.0 ? max(c.r, 0.0) : (c.r >= 64.0 ? 64.0 : 0.0), c.g < 64.0 ? max(c.g, 0.0) : (c.g >= 64.0 ? 64.0 : 0.0), c.b < 64.0 ? max(c.b, 0.0) : (c.b >= 64.0 ? 64.0 : 0.0)); }
     void main(){
-      vec4 col = texture2D(tDiffuse, vUv);
+      vec4 col = texture2D(tDiffuse, vUv); col.rgb = fin(col.rgb);
       float d = texture2D(tDepth, vUv).x;
       if (d >= 0.9999) { gl_FragColor = col; return; }
       vec3 P = viewPos(vUv);
       float dist = -P.z;
       if (dist > maxDist) { gl_FragColor = col; return; }
-      vec3 N = normalize(cross(dFdx(P), dFdy(P)));
+      vec3 Nc = cross(dFdx(P), dFdy(P)); float Nl = dot(Nc, Nc);
+      vec3 N = Nl > 1e-14 ? Nc * inversesqrt(Nl) : vec3(0.0, 0.0, 1.0); // a flat or broken derivative would normalize to NaN
       vec3 up = abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
       vec3 T = normalize(cross(up, N)), Bt = cross(N, T);
       float rot = hash(gl_FragCoord.xy) * 6.2832, occ = 0.0;
@@ -257,6 +261,6 @@ export const AOShader = {
           lit=mix(lit,texture2D(tDiffuse,vUv+trail).rgb,.08*smoothstep(2.,9.,velocity));
         }
       }
-      gl_FragColor=vec4(lit,col.a);
+      gl_FragColor=vec4(fin(lit),1.0);
     }`,
 };

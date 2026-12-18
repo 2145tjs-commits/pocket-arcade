@@ -91,6 +91,14 @@ function persist(capture = state === 'play') {
 const canvas = $('view'), hud = $('hud'), hctx = hud.getContext('2d');
 const context = canvas.getContext('webgl2',{alpha:false,antialias:false,powerPreference:'high-performance'});
 const software = !context;
+// Device tier, decided once. Phones and tablets (the iPad included, which says it is a Mac) get the cheaper path:
+// textures at 512, at most six real lights and no lamp shadow maps (the baked room light carries Level 0 without them),
+// no mirror pass, and a resolution that follows the frame time. Desktops keep everything and run at the display's rate.
+const TIER = (() => {
+  const ua = navigator.userAgent, iPadOS = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1, ios = /iPhone|iPad|iPod/.test(ua) || iPadOS;
+  const mem = navigator.deviceMemory || (ios ? 3 : 8), mobile = ios || /Android/.test(ua) || mem <= 4 || matchMedia('(pointer: coarse)').matches;
+  return { mobile, ios, name: mobile ? (ios ? 'iPad/iOS' : 'mobile') : 'desktop', texSize: mobile ? 512 : 1024, lights: mobile ? 6 : 10, lampShadows: mobile ? 0 : 4, mirror: !mobile, minScale: mobile ? 0.6 : 0.72 };
+})();
 if(!software && !matchMedia('(pointer: coarse)').matches){
   try{if(JSON.parse(localStorage.getItem(SAVE_KEY)||'{}')?.quality==null)save.quality=2;}catch{}
 }
@@ -223,6 +231,7 @@ const FilmShader = {
       col += (rnd(uv * 1000.0) - 0.5) * grain * mix(0.12 + 0.85 * lm, 1.1 - 0.9 * lm, sensor); // film grain lives in the lights, a digital sensor's noise in the shadows
       col = mix(col, vec3(rnd(uv * 400.0 + time)), stat);
       col = mix(col, fadeColor, fade);
+      col = vec3(col.r < 32.0 ? max(col.r, 0.0) : (col.r >= 32.0 ? 32.0 : 0.0), col.g < 32.0 ? max(col.g, 0.0) : (col.g >= 32.0 ? 32.0 : 0.0), col.b < 32.0 ? max(col.b, 0.0) : (col.b >= 32.0 ? 32.0 : 0.0)); // never pass NaN on
       gl_FragColor = vec4(col, 1.0);
     }`,
 };
@@ -246,18 +255,36 @@ function shadowSweep() { // monsters and props join the shadow pass as they appe
     o.receiveShadow = true; if (!o.userData.floorLike) o.castShadow = true;
   });
 }
+const DYN = { s: 1, t: 0, ok: 0, base: 1 };
+function dynResolution(now) {
+  if (state !== 'play' || ArcQuality.dynamic === false || software) return;
+  if (now - DYN.t < 1500) return; DYN.t = now;
+  let sum = 0, n = 0, low = []; const R = PERF.ring;
+  for (let k = 0; k < 90; k++) { const v = R[(PERF.n - 1 - k + 2400) % 240]; if (v > 0 && v < 250) { sum += v; n++; } }
+  if (n < 60) return;
+  const avg = sum / n; PERF.avgMs = avg;
+  // the display's frame time: the quickest frames we see, settled over time (16.7 ms at 60 Hz, 6.1 ms at 165 Hz)
+  let best = 1e9; for (let k = 0; k < 90; k++) { const v = R[(PERF.n - 1 - k + 2400) % 240]; if (v > 2 && v < best) best = v; }
+  PERF.refresh = PERF.refresh ? Math.min(PERF.refresh * 1.002, Math.max(best, 5.9)) : Math.max(best, 5.9);
+  const target = PERF.refresh * 1.12; let s = DYN.s;
+  if (avg > target) { s = Math.max(TIER.minScale, s - (avg > target * 1.5 ? 0.12 : 0.06)); DYN.ok = 0; }
+  else if (avg < PERF.refresh * 1.04 && ++DYN.ok >= 2 && s < 1) { s = Math.min(1, s + 0.05); DYN.ok = 0; }
+  if (Math.abs(s - DYN.s) > 0.01) { DYN.s = s; setRes(); }
+}
+function setRes() { renderer.setPixelRatio(DYN.base * DYN.s); composer.setPixelRatio(renderer.getPixelRatio()); resize(); }
 function applyQuality() {
   const q = save.quality;canReuse=false;
   reliefDepth.value=ArcQuality.textures&&q>=3?(q===4?.006:.0035):0;
   for(const m of Object.values(MAT))if(m?.normalScale&&m!==MAT.water&&m!==MAT.deep){
     m.userData.scale??=m.normalScale.clone();m.normalScale.copy(m.userData.scale).multiplyScalar(ArcQuality.textures?1:0);
   }
-  renderer.setPixelRatio(Math.min(2.35,ArcQuality.getScale()*[.7,1,Math.max(1.06,Math.min(devicePixelRatio,1.5)),Math.max(1.25,Math.min(devicePixelRatio,1.8)),Math.max(1.5,Math.min(devicePixelRatio,2))][q]));
+  DYN.base = Math.min(2.35,(ArcQuality.scale||100)*.01*[.7,1,Math.max(1.06,Math.min(devicePixelRatio,1.5)),Math.max(1.25,Math.min(devicePixelRatio,1.8)),Math.max(1.5,Math.min(devicePixelRatio,2))][q]);
+  renderer.setPixelRatio(DYN.base * DYN.s);
   composer.setPixelRatio(renderer.getPixelRatio());
   bloom.enabled = ArcQuality.lighting;
   grade.uniforms.aa.value = q > 0 && q < 3 ? 1 : 0; grade.uniforms.sharp.value = q === 0 ? 0.35 : q === 1 ? 0.22 : q === 2 ? 0.15 : 0.1;
   smaa.enabled = q===3||q===4&&(save.calm||!ArcQuality.lighting);
-  flashlight.shadow.mapSize.set(q >= 3 ? 2048 : 1024, q >= 3 ? 2048 : 1024); if (flashlight.shadow.map) { flashlight.shadow.map.dispose(); flashlight.shadow.map = null; }
+  { const fs = TIER.mobile ? 512 : q >= 3 ? 2048 : 1024; flashlight.shadow.mapSize.set(fs, fs); } if (flashlight.shadow.map) { flashlight.shadow.map.dispose(); flashlight.shadow.map = null; }
   for (const pl of lightPool) { const sz = q >= 3 ? 1024 : 512; if (pl.shadow.mapSize.x !== sz) { pl.shadow.mapSize.set(sz, sz); if (pl.shadow.map) { pl.shadow.map.dispose(); pl.shadow.map = null; } } }
   aoPass.uniforms.bounce.value = q >= 3 ? 1.3 : 1.1;
   setShadows(!software && ArcQuality.shadows); lampShadows = !software && ArcQuality.shadows;
@@ -436,6 +463,14 @@ function buildTextures(images) {
       im.data[k] = col[0]; im.data[k + 1] = col[1]; im.data[k + 2] = col[2]; im.data[k + 3] = 255 * a;
     }
     g.putImageData(im, 0, 0); TX.lane = tex(c); }
+  { // dust fanned out from a broken wall: dense at the break (v = 0), thinning and breaking up away from it
+    const c = cnv(256, 256), g = c.getContext('2d'), im = g.createImageData(256, 256);
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+      const u = x / 255, v = y / 255, k = (y * 256 + x) * 4, edge = Math.min(u, 1 - u) * 2, n1 = fbm(x / 22, y / 22, 851, 12, 4), grit = ihash(x, y, 852);
+      const a = Math.max(0, (1 - v) ** 1.6 * Math.min(1, edge * 2.2) * (0.35 + 0.9 * n1) + (grit > 0.985 ? 0.5 : 0) * (1 - v));
+      im.data[k] = 226; im.data[k + 1] = 220; im.data[k + 2] = 206; im.data[k + 3] = 255 * Math.min(0.85, a);
+    }
+    g.putImageData(im, 0, 0); TX.dust = tex(c); }
   // light panel: a prismatic acrylic lens with three fluorescent tubes behind it. The tubes show as soft bright bands, the lens's
   // pyramids as a fine sparkle, and the end caps and the reflector between the tubes are dimmer. One tube end has gone grey.
   { const W = 256, H = 128, c = cnv(W, H), g = c.getContext('2d'), im = g.createImageData(W, H);
@@ -715,7 +750,10 @@ function buildExitField() {
 function exitSteps(i, j) { const F = exitField; if (!F || i < F.i0 || i > F.i1 || j < F.j0 || j > F.j1) return -1; return F.d[(j - F.j0) * F.w + (i - F.i0)]; }
 // an arrow only goes where the way out really heads toward the exit: a straight-line direction within ~65 degrees of it
 const towardExit = (i, j, di, dj) => { const ex = exitCell.i - i, ez = exitCell.j - j, d = Math.hypot(ex, ez) || 1; return (ex * di + ez * dj) / d > 0.42; };
-const open = (i, j, di, dj) => !bigPit(i + di, j + dj) && (di === 1 ? !edge(0, i, j) : di === -1 ? !edge(0, i - 1, j) : dj === 1 ? !edge(1, i, j) : !edge(1, i, j - 1));
+// walls only: what sight and light pass through (a pit doesn't block either)
+const openW = (i, j, di, dj) => (di === 1 ? !edge(0, i, j) : di === -1 ? !edge(0, i - 1, j) : dj === 1 ? !edge(1, i, j) : !edge(1, i, j - 1));
+// walking: routes never step into a pit
+const open = (i, j, di, dj) => !bigPit(i + di, j + dj) && openW(i, j, di, dj);
 function pillar(i, j) {
   if (bigPit(i, j) || closet(i, j)) return 0;
   if (LV === 0 && inBig(i, j)) { const a = blkA(i), b = blkA(j); return (a === 1 || a === 4) && (b === 1 || b === 4) && !bigPit(i, j) ? 0.42 : 0; }
@@ -730,7 +768,11 @@ function pillar(i, j) {
 // pitfalls: a hole in one corner of some rooms on Levels 0 and 1, clear of the paths through the middle of the room
 // Giant rooms: now and then a whole 6x6 block of cells is one open hall, walled round with a few ways in, and a
 // pitfall gaping in the middle of it, two cells across or more. Pitfalls are only ever here, with a walkway all round.
+const MAPMEMO = { big: new Map(), closet: new Map() };
 function bigBlock(bi, bj) {
+  const mk = bi * 65536 + bj; let mv = MAPMEMO.big.get(mk); if (mv !== undefined) return mv; mv = bigBlockRaw(bi, bj); MAPMEMO.big.set(mk, mv); return mv;
+}
+function bigBlockRaw(bi, bj) {
   if (!(LV === 0 || LV === 1) || L.run || L.office) return false;
   if (Math.abs(bi) <= 1 && Math.abs(bj) <= 1) return false; // never around where you wake up
   if (bi === fdiv(exitCell.i) && bj === fdiv(exitCell.j)) return false;
@@ -752,6 +794,9 @@ function pitCell(i, j) {
 // Little rooms: a sealed closet behind a wall, its only way in a hole torn at the foot of one wall. You have to crouch to
 // get through, so nothing that hunts you can follow. Rare, never next to each other, and always something left inside.
 function closet(i, j) {
+  const mk = i * 65536 + j; let mv = MAPMEMO.closet.get(mk); if (mv !== undefined) return mv; mv = closetRaw(i, j); MAPMEMO.closet.set(mk, mv); return mv;
+}
+function closetRaw(i, j) {
   if (!(LV === 0 || LV === 1 || LV === 2) || L.run || L.office) return false;
   const a = blkA(i), b = blkA(j);
   if (!(a === 1 || a === 3) || !(b === 1 || b === 3) || inBig(i, j) || nearStart(i, j) || nearExit(i, j) || Math.hypot(i, j) < 3) return false;
@@ -904,6 +949,7 @@ function buildMaterials() {
   MAT.leak=std(TX.leak,null,{transparent:true,depthWrite:false,roughness:.65,polygonOffset:true,polygonOffsetFactor:-1});
   MAT.pipe = baked(new THREE.MeshStandardMaterial({ color: 0x8a7a6a, roughness: 0.55, metalness: 0.3, vertexColors: true }));
   MAT.hazard = baked(new THREE.MeshStandardMaterial({ map: TX.hazard, roughness: 0.62, vertexColors: true }));
+  MAT.dust = baked(new THREE.MeshStandardMaterial({ map: TX.dust, roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, vertexColors: true }));
   MAT.stencil = baked(new THREE.MeshStandardMaterial({ map: TX.stencil, roughness: 0.8, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, vertexColors: true }));
   MAT.lane = baked(new THREE.MeshStandardMaterial({ map: TX.lane, roughness: 0.55, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, vertexColors: true }));
   MAT.tbar = baked(new THREE.MeshStandardMaterial({ color: 0xe2dccb, roughness: 0.42, metalness: 0.25, vertexColors: true })); // painted steel ceiling grid and light frames
@@ -918,28 +964,45 @@ function buildMaterials() {
 
 /* ================= geometry builder ================= */
 class Builder {
-  constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.h = []; }
+  // Indexed quads (4 vertices, 6 indices) pushed without building any temporary arrays: a chunk is tens of thousands
+  // of quads, so this is where most of the build time and garbage used to go.
+  constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.h = []; this.i = []; this.v = 0; }
   quad(a, b, c, d, n, uv, col, hint) { // a b c d counter-clockwise seen from the front; hint = the room centre this surface belongs to
-    for (const [v, t, k] of [[a, uv[0], col[0]], [b, uv[1], col[1]], [c, uv[2], col[2]], [a, uv[0], col[0]], [c, uv[2], col[2]], [d, uv[3], col[3]]]) { this.p.push(v[0], v[1], v[2]); this.n.push(n[0], n[1], n[2]); this.u.push(t[0], t[1]); this.c.push(k, k, k); this.h.push(hint ? hint[0] : NaN, hint ? hint[1] : NaN); }
+    const nx = n[0], ny = n[1], nz = n[2], hx = hint ? hint[0] : NaN, hz = hint ? hint[1] : NaN, v = this.v;
+    this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    this.n.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    this.u.push(uv[0][0], uv[0][1], uv[1][0], uv[1][1], uv[2][0], uv[2][1], uv[3][0], uv[3][1]);
+    const c0 = col[0], c1 = col[1], c2 = col[2], c3 = col[3];
+    this.c.push(c0, c0, c0, c1, c1, c1, c2, c2, c2, c3, c3, c3);
+    this.h.push(hx, hz, hx, hz, hx, hz, hx, hz);
+    this.i.push(v, v + 1, v + 2, v, v + 2, v + 3); this.v = v + 4;
   }
-  // multiply each vertex by the light that actually reaches it (walls cast shadows)
-  bake(fn) {
-    const memo = new Map();
-    for (let v = 0; v < this.p.length / 3; v++) {
-      let x = this.p[v * 3], y = this.p[v * 3 + 1], z = this.p[v * 3 + 2];
-      const nx = this.n[v * 3], ny = this.n[v * 3 + 1], nz = this.n[v * 3 + 2], hx = this.h[v * 2], hz = this.h[v * 2 + 1];
-      if (!Number.isNaN(hx)) { const dx = hx - x, dz = hz - z, l = Math.hypot(dx, dz) || 1; x += (dx / l) * 0.06; z += (dz / l) * 0.06; }
+  // multiply each vertex by the light that actually reaches it (walls cast shadows). Vertices that sit at the same
+  // spot facing the same way share one answer; the key is packed into a number so the lookup allocates nothing.
+  bake(fn) { const g = this.bakeGen(fn); while (!g.next().done); }
+  *bakeGen(fn) {
+    const memo = new Map(), P = this.p, Nn = this.n, H = this.h, C = this.c;
+    for (let v = 0, nv = this.v; v < nv; v++) {
+      if ((v & 2047) === 2047) yield 0;
+      let x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
+      const nx = Nn[v * 3], ny = Nn[v * 3 + 1], nz = Nn[v * 3 + 2], hx = H[v * 2], hz = H[v * 2 + 1];
+      if (hx === hx) { const dx = hx - x, dz = hz - z, l = Math.hypot(dx, dz) || 1; x += (dx / l) * 0.06; z += (dz / l) * 0.06; }
       else { x += nx * 0.06; z += nz * 0.06; }
-      const key = `${Math.round(x * 50)},${Math.round(y * 50)},${Math.round(z * 50)},${nx},${ny},${nz}`;
-      let c = memo.get(key); if (!c) { c = fn(x, y, z, nx, ny, nz); memo.set(key, c); }
-      this.c[v * 3] *= c[0]; this.c[v * 3 + 1] *= c[1]; this.c[v * 3 + 2] *= c[2];
+      const key = ((Math.round(x * 50) + 524288) * 1048576 + (Math.round(z * 50) + 524288)) * 4096 + (Math.round(y * 50) + 2048);
+      const nk = (Math.round((nx + 1) * 40) * 81 + Math.round((ny + 1) * 40)) * 81 + Math.round((nz + 1) * 40);
+      let bucket = memo.get(key), c = null;
+      if (bucket) for (let k = 0; k < bucket.length; k += 2) if (bucket[k] === nk) { c = bucket[k + 1]; break; }
+      if (!c) { c = fn(x, y, z, nx, ny, nz); if (bucket) bucket.push(nk, c); else memo.set(key, [nk, c]); }
+      C[v * 3] *= c[0]; C[v * 3 + 1] *= c[1]; C[v * 3 + 2] *= c[2];
     }
   }
   geo() {
-    if (!this.p.length) return null;
+    if (!this.v) return null;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.p), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.n), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(this.u), 2)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.c), 3));
+    g.setIndex(new THREE.BufferAttribute(this.v > 65535 ? new Uint32Array(this.i) : new Uint16Array(this.i), 1));
+    this.p = this.n = this.u = this.c = this.h = this.i = null; // the arrays are copied into the geometry; let them go
     return g;
   }
 }
@@ -971,55 +1034,138 @@ function quadN(b, P, n, uv, c) {
   const d = (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2];
   if (d >= 0) b.quad(P[0], P[1], P[2], P[3], n, uv, c); else b.quad(P[3], P[2], P[1], P[0], n, [uv[3], uv[2], uv[1], uv[0]], [c[3], c[2], c[1], c[0]]);
 }
-// A crawl hole torn through a wall rather than cut: a ragged arch, the wall's core showing in the break, the paper or
-// skin torn back from the edge, and broken chunks on the floor both sides. kind 0: the wall is the plane x = X;
-// kind 1: the plane z = X. sA..sB is the length of wall, m the middle of the hole, t half the thickness.
+// A crawl hole torn through a wall, not cut. Built as rings out from the break:
+//   the wall face (paper on Level 0) -> the paper's lifted, torn edge with a dark gap under it -> a band of bare core
+//   where the paper has come away -> the broken core itself, rough through the wall's thickness.
+// The outline is smooth noise (unrelated frequencies plus a few narrow tears), sampled finely, so it never repeats and
+// has no straight runs. On Level 0, flaps of paper curl off the edge on both faces and frayed strips hang from the top.
+// Broken chunks and dust lie on the floor, most of them on the side the wall was broken from.
+// kind 0: the wall is the plane x = X; kind 1: the plane z = X. sA..sB is the wall's length, m the hole's middle.
 function ripHole(B, kind, X, sA, sB, m, t, wh, ts, i, j) {
   const P = (s_, y, d) => (kind === 0 ? [X + d, y, s_] : [s_, y, X + d]), N = (ns, ny, nd) => (kind === 0 ? [nd, ny, ns] : [ns, ny, nd]);
-  const h = (k) => chash(k, i, j), W = HOLE_W / 2 + 0.16, Ht = HOLE_H + 0.2;
+  const h = (k) => chash(k, i, j), paper = LV === 0 && L.wall === 'wallpaper', core = B.ceil, W = HOLE_W / 2 + 0.27, Ht = HOLE_H + 0.27;
+  const side = h(499) < 0.5 ? -1 : 1; // the side it was broken from: the debris lies mostly there
   // solid wall either side of the torn patch, and above it
   if (kind === 0) { wallBox(B.wall, X - t, sA, X + t, m - W, 0, wh, ts); wallBox(B.wall, X - t, m + W, X + t, sB, 0, wh, ts); flatFace(B.wall, X - t, m - W, X - t, m + W, -1, 0, Ht, wh, ts); flatFace(B.wall, X + t, m + W, X + t, m - W, 1, 0, Ht, wh, ts); }
   else { wallBox(B.wall, sA, X - t, m - W, X + t, 0, wh, ts); wallBox(B.wall, m + W, X - t, sB, X + t, 0, wh, ts); flatFace(B.wall, m + W, X - t, m - W, X - t, 0, -1, Ht, wh, ts); flatFace(B.wall, m - W, X + t, m + W, X + t, 0, 1, Ht, wh, ts); }
-  if (LV <= 1) { // the skirting board stops at the break
+  if (LV <= 1) { // the skirting board stops at the patch
     if (kind === 0) for (const [a, b] of [[sA, m - W], [m + W, sB]]) { trimBox(B.trim, X - t - 0.02, a, X - t, b, 0.12); trimBox(B.trim, X + t, a, X + t + 0.02, b, 0.12); }
     else for (const [a, b] of [[sA, m - W], [m + W, sB]]) { trimBox(B.trim, a, X - t - 0.02, b, X - t, 0.12); trimBox(B.trim, a, X + t, b, X + t + 0.02, 0.12); }
   }
-  // the ragged opening: a squarish arch, every other point bitten in or out
-  // sample the arch by angle, with the two top corners of the patch as samples too, so no strip cuts across a corner
+  // a smooth, non-repeating wobble: unrelated frequencies with random phases, plus a few narrow tears
+  const wob = (seed, th, amp) => {
+    let v = 0; const F = [2.3, 4.1, 6.7, 10.9, 17.3, 27.1], A = [0.5, 0.33, 0.22, 0.14, 0.08, 0.05];
+    for (let k = 0; k < 6; k++) v += A[k] * Math.sin(F[k] * (1 + h(seed + k) * 0.4) * th + h(seed + 10 + k) * 6.283);
+    for (let k = 0; k < 4; k++) { const c = 0.25 + h(seed + 20 + k) * 2.64, w = 0.025 + h(seed + 30 + k) * 0.06, a = (h(seed + 40 + k) - 0.35) * 2.4; v += a * Math.exp(-((th - c) ** 2) / (w * w)); }
+    return v * amp;
+  };
+  // sample the arch by angle, finely, with the patch's two top corners as samples too
   const thc = Math.atan2(Ht, W), ths = [];
-  for (let k = 0; k <= 17; k++) ths.push(Math.PI * (1 - k / 17));
+  for (let k = 0; k <= 60; k++) ths.push(Math.PI * (1 - k / 60));
   ths.push(Math.PI - thc, thc); ths.sort((x, y) => y - x);
-  const n = ths.length - 1, inner = [], outer = [];
+  const n = ths.length - 1, rect = [], coreL = [], paperL = { '-1': [], '1': [] }, ray = [];
   for (let k = 0; k <= n; k++) {
-    const th = ths[k], c = Math.cos(th), sn = Math.sin(th);
-    const jag = (k % 2 ? -1 : 1) * (0.025 + h(300 + k) * 0.05) + (h(330 + k) - 0.5) * 0.05;
-    const rx = HOLE_W / 2 + 0.03 + jag, ry = HOLE_H + 0.02 + jag * 0.8;
-    const ex = Math.sign(c) * Math.abs(c) ** 0.55, ey = Math.abs(sn) ** 0.55;
-    inner.push([m + ex * rx, k === 0 || k === n ? 0 : Math.max(0.04, ey * ry)]);
+    const th = ths[k], c = Math.cos(th), sn = Math.max(0, Math.sin(th)), dir = [c, sn];
     const tt = Math.min(Math.abs(c) > 1e-4 ? W / Math.abs(c) : 1e9, sn > 1e-4 ? Ht / sn : 1e9);
-    outer.push([m + c * tt, k === 0 || k === n ? 0 : Math.min(Ht, sn * tt)]);
-  }
-  outer[0] = [m - W, 0]; outer[n] = [m + W, 0];
-  const uv = (q) => [q[0] / ts, q[1] / ts], core = B.ceil, paperLvl = LV === 0;
-  for (let k = 0; k < n; k++) {
-    const o0 = outer[k], o1 = outer[k + 1], i0 = inner[k], i1 = inner[k + 1];
-    for (const sd of [-1, 1]) {
-      const d = sd * t, nn = N(0, 0, sd);
-      quadN(B.wall, [P(o0[0], o0[1], d), P(o1[0], o1[1], d), P(i1[0], i1[1], d), P(i0[0], i0[1], d)], nn, [uv(o0), uv(o1), uv(i1), uv(i0)], [0.85, 0.85, 0.7, 0.7]);
+    rect.push(k === 0 ? [m - W, 0] : k === n ? [m + W, 0] : [m + c * tt, Math.min(Ht, sn * tt)]);
+    const ex = Math.sign(c) * Math.abs(c) ** 0.6, ey = sn ** 0.6, floorEase = Math.min(1, sn * 4 + 0.15);
+    const rx = HOLE_W / 2 + 0.05 + wob(510, th, 0.075) * floorEase, ry = HOLE_H + 0.035 + wob(560, th, 0.05);
+    let cp = [m + ex * rx, k === 0 || k === n ? 0 : Math.max(0.02, ey * ry)];
+    { // keep the break inside its patch, and never narrower than the crawl opening it has to let you through
+      const r0 = Math.hypot(cp[0] - m, cp[1]) || 1, ux0 = (cp[0] - m) / r0, uy0 = cp[1] / r0;
+      const rr = Math.hypot(rect.at(-1)[0] - m, rect.at(-1)[1]), base = Math.hypot(ex * (HOLE_W / 2), ey * HOLE_H);
+      const r1 = Math.min(rr - 0.06, Math.max(base * 0.97, r0)); cp = [m + ux0 * r1, k === 0 || k === n ? 0 : uy0 * r1]; }
+    coreL.push(cp);
+    const rl = Math.hypot(cp[0] - m, cp[1]) || 1, ux = (cp[0] - m) / rl, uy = cp[1] / rl; ray.push([ux, uy]);
+    for (const sd of [-1, 1]) { // the paper comes away further back than the core broke: 1.5 to 7 cm, differently on each face
+      const back = paper ? 0.015 + Math.max(0, 0.03 + wob(sd > 0 ? 610 : 660, th, 0.045)) : 0.004;
+      const lim = Math.hypot(rect[k][0] - m, rect[k][1]) - rl - 0.02;
+      const b = Math.max(0.003, Math.min(back, lim));
+      paperL[sd].push([cp[0] + ux * b, k === 0 || k === n ? 0 : cp[1] + uy * b]);
     }
-    // the break itself: the wall's core, rough and pale (gypsum on the papered levels, raw concrete or metal elsewhere)
-    const mx = (i0[0] + i1[0]) / 2 - m, my = (i0[1] + i1[1]) / 2 - HOLE_H * 0.35, ml = Math.hypot(mx, my) || 1;
-    quadN(core, [P(i0[0], i0[1], -t), P(i1[0], i1[1], -t), P(i1[0], i1[1], t), P(i0[0], i0[1], t)], N(-mx / ml, -my / ml, 0), [[0, 0], [0.12, 0], [0.12, 0.08], [0, 0.08]], [0.55, 0.55, 0.55, 0.55]);
   }
-  // torn paper hanging from the top edge, curling out on both faces
-  if (paperLvl) for (const sd of [-1, 1]) for (let f = 0; f < 3; f++) {
-    const k = 6 + f * 3 + (h(360 + f) * 2 | 0), a = inner[k], b = inner[k + 1], len = 0.08 + h(370 + f) * 0.14, out = sd * (t + 0.02 + h(380 + f) * 0.05);
-    quadN(B.wall, [P(a[0], a[1], sd * t), P(b[0], b[1], sd * t), P(b[0] + 0.01, b[1] - len, out), P(a[0] - 0.01, a[1] - len * 0.8, out)], N(0, -0.3, sd), [uv(a), uv(b), [b[0] / ts, (b[1] - len) / ts], [a[0] / ts, (a[1] - len) / ts]], [0.8, 0.8, 0.6, 0.6]);
+  const wuv = (q) => [q[0] / ts, q[1] / ts], cuv = (q, d) => [(q[0] - m) * 0.08 + 0.12 + d * 0.2, q[1] * 0.08 + 0.04]; // a small patch of the core texture, never across a tile seam
+  const lift = paper ? 0.004 : 0;
+  for (const sd of [-1, 1]) {
+    const PL = paperL[sd], d = sd * t, nn = N(0, 0, sd);
+    for (let k = 0; k < n; k++) {
+      const o0 = rect[k], o1 = rect[k + 1], p0 = PL[k], p1 = PL[k + 1], c0 = coreL[k], c1 = coreL[k + 1];
+      // the wall face, lifting a few millimetres at the torn edge where the paper lets go
+      quadN(B.wall, [P(o0[0], o0[1], d), P(o1[0], o1[1], d), P(p1[0], p1[1], d + sd * lift), P(p0[0], p0[1], d + sd * lift)], nn, [wuv(o0), wuv(o1), wuv(p1), wuv(p0)], [0.86, 0.86, 0.78, 0.78]);
+      if (paper) { // the paper's own torn edge, standing off the core: the dark gap
+        const e0 = P(p0[0], p0[1], d + sd * lift), e1 = P(p1[0], p1[1], d + sd * lift), f0 = P(p0[0], p0[1], d - sd * 0.0006), f1 = P(p1[0], p1[1], d - sd * 0.0006);
+        quadN(B.pipe, [e0, e1, f1, f0], N(-ray[k][0], -ray[k][1], 0), [[0, 0], [0.05, 0], [0.05, 0.05], [0, 0.05]], [0.05, 0.05, 0.03, 0.03]);
+      }
+      // bare core where the paper has gone: in shadow right under the paper's edge, paler towards the break
+      const dc = d - sd * 0.0006, de = d - sd * 0.004;
+      quadN(core, [P(p0[0], p0[1], dc), P(p1[0], p1[1], dc), P(c1[0], c1[1], de), P(c0[0], c0[1], de)], nn, [cuv(p0, sd), cuv(p1, sd), cuv(c1, sd), cuv(c0, sd)], [0.34, 0.34, 0.72, 0.72]);
+    }
   }
-  // broken chunks of wall on the floor, more on the side it was broken from
-  for (let k = 0; k < 9; k++) {
-    const sd = h(400 + k) < 0.62 ? -1 : 1, ss = m + (h(410 + k) - 0.5) * (HOLE_W + 0.6), dd = sd * (t + 0.05 + h(420 + k) ** 2 * 0.55), r = 0.025 + h(430 + k) * 0.06, ht = r * (0.5 + h(440 + k));
-    const c = P(ss, 0, dd); box3(core, c[0] - r, 0, c[2] - r * 0.8, c[0] + r, ht, c[2] + r * 0.8, 0.5);
+  // the break through the wall's thickness, bulging a little irregularly in the middle
+  for (let k = 0; k < n; k++) {
+    const c0 = coreL[k], c1 = coreL[k + 1], r0 = ray[k], r1 = ray[k + 1], te = t - 0.004;
+    const b0 = wob(710, ths[k], 0.014), b1 = wob(710, ths[k + 1], 0.014);
+    const mid0 = [c0[0] + r0[0] * b0, c0[1] + r0[1] * b0], mid1 = [c1[0] + r1[0] * b1, c1[1] + r1[1] * b1];
+    const nr = N(-(r0[0] + r1[0]) / 2, -(r0[1] + r1[1]) / 2, 0);
+    for (const [da, db, A, Bq] of [[-te, -te * 0.15, c0, mid0], [-te * 0.15, te, mid0, c0]]) {
+      const A1 = A === c0 ? c1 : mid1, B1 = Bq === c0 ? c1 : mid1;
+      quadN(core, [P(A[0], A[1], da), P(A1[0], A1[1], da), P(B1[0], B1[1], db), P(Bq[0], Bq[1], db)], nr, [cuv(A, 0), cuv(A1, 0), [cuv(B1, 0)[0], cuv(B1, 0)[1] + 0.012], [cuv(Bq, 0)[0], cuv(Bq, 0)[1] + 0.012]], [0.55, 0.55, 0.62, 0.62]);
+    }
+  }
+  if (paper) for (const sd of [-1, 1]) {
+    const PL = paperL[sd], base = sd > 0 ? 800 : 900;
+    // flaps peeling off the edge and curling away from the wall, printed side out, backing underneath
+    const flaps = 3 + (h(base) * 3 | 0);
+    for (let f = 0; f < flaps; f++) {
+      const k0 = 6 + Math.floor(h(base + 1 + f) * (n - 16)), span = 2 + Math.floor(h(base + 11 + f) * 3), k1 = Math.min(n - 4, k0 + span);
+      const len = 0.05 + h(base + 21 + f) * 0.09, curl = 1.1 + h(base + 31 + f) * 1.7, R = len / curl, segs = 6;
+      for (let q = 0; q < segs; q++) {
+        const a0 = (q / segs) * curl, a1 = ((q + 1) / segs) * curl, taper0 = 1 - 0.35 * (q / segs), taper1 = 1 - 0.35 * ((q + 1) / segs);
+        const pt = (k, a, tp) => { const pp = PL[k], r = ray[k], mid = (k0 + k1) / 2, shrink = (k - mid) * (1 - tp) * 0.5, kk = Math.round(mid + (k - mid) * tp + shrink * 0); const q2 = PL[Math.max(0, Math.min(n, kk))];
+          return [q2[0] - r[0] * R * Math.sin(a), q2[1] - r[1] * R * Math.sin(a), sd * (t + lift + R * (1 - Math.cos(a)))]; };
+        const A0 = pt(k0, a0, taper0), A1 = pt(k1, a0, taper0), B0 = pt(k0, a1, taper1), B1 = pt(k1, a1, taper1);
+        const am = (a0 + a1) / 2, nrm = N(-ray[k0][0] * Math.sin(am) * 0.7, -ray[k0][1] * Math.sin(am) * 0.7, sd * Math.cos(am));
+        const uv0 = wuv(PL[k0]), uv1 = wuv(PL[k1]), dv = (len / segs) / ts;
+        quadN(B.wall, [P(A0[0], A0[1], A0[2]), P(A1[0], A1[1], A1[2]), P(B1[0], B1[1], B1[2]), P(B0[0], B0[1], B0[2])], nrm, [[uv0[0], uv0[1] - q * dv], [uv1[0], uv1[1] - q * dv], [uv1[0], uv1[1] - (q + 1) * dv], [uv0[0], uv0[1] - (q + 1) * dv]], [0.9, 0.9, 0.85, 0.85]);
+        const off = -0.0012, bk = (v) => P(v[0] - (kind === 0 ? 0 : 0), v[1], v[2] - sd * off * -1);
+        const nb = [-nrm[0], -nrm[1], -nrm[2]], sh = (v) => { const o = 0.0012; return P(v[0], v[1], v[2] - sd * o * Math.cos(am)); };
+        quadN(core, [sh(A0), sh(A1), sh(B1), sh(B0)], nb, [[0.1, 0.1], [0.13, 0.1], [0.13, 0.13], [0.1, 0.13]], [0.62, 0.62, 0.5, 0.5]); // the paper's pale backing
+      }
+    }
+    // frayed strips hanging down from the top of the tear
+    const strips = 2 + (h(base + 50) * 3 | 0);
+    for (let f = 0; f < strips; f++) {
+      const k = Math.floor(n * (0.3 + h(base + 51 + f) * 0.4)), top = PL[k], w = 0.008 + h(base + 61 + f) * 0.014, len = 0.06 + h(base + 71 + f) * 0.14, sway = (h(base + 81 + f) - 0.5) * 0.03;
+      let y0 = top[1], prev = null;
+      for (let q = 0; q <= 4; q++) {
+        const u = q / 4, y = y0 - len * u, s0 = top[0] + sway * u * u, dd = sd * (t + lift + 0.004 + u * u * 0.025), ww = w * (1 - u * 0.6);
+        const cur = [[s0 - ww, y, dd], [s0 + ww, y, dd]];
+        if (prev) {
+          const nrm = N(0, 0.15, sd), uvA = [top[0] / ts, (y + len / 4) / ts], uvB = [top[0] / ts, y / ts];
+          quadN(B.wall, [P(...prev[0]), P(...prev[1]), P(...cur[1]), P(...cur[0])], nrm, [uvA, [uvA[0] + 0.02, uvA[1]], [uvB[0] + 0.02, uvB[1]], uvB], [0.85, 0.85, 0.8, 0.8]);
+          const back = (v) => [v[0], v[1], v[2] - sd * 0.001];
+          quadN(core, [P(...back(prev[0])), P(...back(prev[1])), P(...back(cur[1])), P(...back(cur[0]))], N(0, 0.15, -sd), [[0.1, 0.1], [0.12, 0.1], [0.12, 0.12], [0.1, 0.12]], [0.55, 0.55, 0.5, 0.5]);
+        }
+        prev = cur;
+      }
+    }
+  }
+  // what fell: broken chunks (irregular, none of them boxes) and a fan of dust, mostly on the side it broke from
+  const rock = (cs_, cy, cd, r, seed) => {
+    const jit = (k) => (h(seed + k) - 0.5) * r * 0.7, hgt = r * (0.45 + h(seed + 9) * 0.5);
+    const corner = (sx, sy, sz, k) => P(cs_ + sx * r + jit(k), Math.max(0, cy + sy * hgt + (sy > 0 ? jit(k + 20) * 0.5 : 0)), cd + sz * r * 0.8 + jit(k + 40));
+    const v = [corner(-1, 0, -1, 0), corner(1, 0, -1, 1), corner(1, 0, 1, 2), corner(-1, 0, 1, 3), corner(-1, 1, -1, 4), corner(1, 1, -1, 5), corner(1, 1, 1, 6), corner(-1, 1, 1, 7)];
+    const fc = [[4, 5, 6, 7, [0, 1, 0]], [0, 1, 5, 4, N(0, 0, -1)], [2, 3, 7, 6, N(0, 0, 1)], [3, 0, 4, 7, N(-1, 0, 0)], [1, 2, 6, 5, N(1, 0, 0)]];
+    for (const [a, b, c, d2, nrm] of fc) quadN(core, [v[a], v[b], v[c], v[d2]], nrm, [[0.05, 0.05], [0.09, 0.05], [0.09, 0.09], [0.05, 0.09]], nrm[1] > 0 ? [0.7, 0.7, 0.7, 0.7] : [0.45, 0.45, 0.55, 0.55]);
+  };
+  for (let k = 0; k < 16; k++) {
+    const sd = h(1000 + k) < 0.75 ? side : -side, spread = HOLE_W * 0.5 + 0.35, ss = m + (h(1010 + k) - 0.5) * 2 * spread * (0.4 + h(1015 + k) * 0.6);
+    const dist = t + 0.04 + h(1020 + k) ** 1.6 * (sd === side ? 0.9 : 0.4), r = 0.012 + h(1030 + k) ** 2 * 0.05;
+    rock(ss, 0, sd * dist, r, 1100 + k * 50);
+  }
+  for (const sd of [side, -side]) { // dust: a pale fan on the floor, heavier near the break
+    const big = sd === side, len = big ? 1.1 : 0.55, half = big ? 0.85 : 0.6, y = 0.0025, a = 0, b2 = t + len; // starts under the break itself, so no edge shows through the hole
+    quadN(B.dust, [P(m - half, y, sd * a), P(m + half, y, sd * a), P(m + half * 1.25, y, sd * b2), P(m - half * 1.25, y, sd * b2)], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], fill4(big ? 1 : 0.8));
   }
 }
 function flatFace(b, ax, az, bx, bz, nx, nz, y0, y1, ts, k = 0.85) {
@@ -1315,19 +1461,18 @@ function ceilHole(i,j,x0,z0){ return chash(120,i,j)<.09 ? {x:x0+.9,z:z0+(chash(1
 // the suspended ceiling's T-bar grid: 24 mm painted steel on a 600 mm module, hanging just below the tiles.
 // Each cell lays the lines on its own west and south edges and between, so neighbours never double up; a light fixture interrupts it.
 function ceilingGrid(B,i,j,x0,z0,wh,li,cs){
-  const W=.012,D=.011,y=wh-.002,n=Math.round(cs/.6);
-  const lx0=x0+1.2,lx1=x0+2.4,lz0=z0+1.8,lz1=z0+2.4; // the 2x4 troffer's opening
-  const inLight=(x,z)=>li&&x>lx0+.01&&x<lx1-.01&&z>lz0+.01&&z<lz1-.01;
-  const bar=(ax,az,bx,bz,alongX)=>{
-    const ox=alongX?0:W,oz=alongX?W:0;
-    B.tbar.quad([ax-ox,y-D,az-oz],[bx-ox,y-D,bz-oz],[bx+ox,y-D,bz+oz],[ax+ox,y-D,az+oz],[0,-1,0],FULL_UV,[.95,.95,.95,.95]);
-    if(alongX){ B.tbar.quad([bx,y-D,bz+W],[ax,y-D,az+W],[ax,y,az+W],[bx,y,bz+W],[0,0,1],FULL_UV,[.8,.8,.6,.6]); B.tbar.quad([ax,y-D,az-W],[bx,y-D,bz-W],[bx,y,bz-W],[ax,y,az-W],[0,0,-1],FULL_UV,[.8,.8,.6,.6]); }
-    else { B.tbar.quad([ax+W,y-D,az],[bx+W,y-D,bz],[bx+W,y,bz],[ax+W,y,az],[1,0,0],FULL_UV,[.8,.8,.6,.6]); B.tbar.quad([bx-W,y-D,bz],[ax-W,y-D,az],[ax-W,y,az],[bx-W,y,bz],[-1,0,0],FULL_UV,[.8,.8,.6,.6]); }
+  // one long bar per grid line, broken only by the light fixture (its own frame carries on the line). Just the bottom
+  // face: the 11 mm sides can't be seen from the floor, and leaving them out keeps the grid to about 30 triangles a cell.
+  const W=.012,y=wh-.013,n=Math.round(cs/.6),x1=x0+cs,z1=z0+cs,c=[.95,.95,.95,.95];
+  const lx0=x0+1.2,lx1=x0+2.4,lz0=z0+1.8,lz1=z0+2.4;
+  const run=(a,b,fixed,alongX)=>{ // a..b along the bar, at the fixed coordinate across it
+    const P=(u,v)=>alongX?[u,y,v]:[v,y,u];
+    B.tbar.quad(P(a,fixed-W),P(b,fixed-W),P(b,fixed+W),P(a,fixed+W),[0,-1,0],FULL_UV,c);
   };
-  for(let k=0;k<n;k++)for(let s=0;s<n;s++){
-    const a=x0+k*.6,b=z0+s*.6;
-    if(!inLight(a+.3,b))bar(a,b,a+.6,b,true);   // runs along x on the line z=b
-    if(!inLight(a,b+.3))bar(a,b,a,b+.6,false);  // runs along z on the line x=a
+  const seg=(a,b,fixed,alongX,lo,hi,inside)=>{ if(inside&&b>lo&&a<hi){ if(lo>a)run(a,lo,fixed,alongX); if(b>hi)run(hi,b,fixed,alongX); } else run(a,b,fixed,alongX); };
+  for(let k=0;k<n;k++){
+    const zz=z0+k*.6; seg(x0,x1,zz,true,lx0,lx1,li&&zz>lz0+.01&&zz<lz1-.01);   // lines across x
+    const xx=x0+k*.6; seg(z0,z1,xx,false,lz0,lz1,li&&xx>lx0+.01&&xx<lx1-.01);  // lines across z
   }
 }
 // The Underlot is a parking structure: each pillar wears a chipped hazard band and a stencilled bay number,
@@ -1430,6 +1575,7 @@ function makeBaker(i0, j0) {
   const cs = L.cs, P = L.bake, m = Math.ceil(Math.max(P.R, LV === 3 ? 38 : 0) / cs) + 1, bucket = new Map();
   for (let i = i0 - m; i < i0 + N + m; i++) for (let j = j0 - m; j < j0 + N + m; j++) { const ls = lightsForBake(i, j); if (ls.length) bucket.set(i * 100003 + j, ls); }
   const mm = Math.ceil(Math.max(P.R, LV === 3 ? 38 : 0) / cs);
+  let holes = false; for (let i = i0 - 2; i < i0 + N + 2 && !holes; i++) for (let j = j0 - 2; j < j0 + N + 2; j++) if (closet(i, j)) { holes = true; break; } // only bother with the 3D test near a torn hole
   return (px, py, pz, nx, ny, nz) => {
     let r = P.amb * P.col[0], g = P.amb * P.col[1], b = P.amb * P.col[2], fr = 0, fg = 0, fb = 0;
     const ci = Math.floor(px / cs), cj = Math.floor(pz / cs);
@@ -1439,7 +1585,7 @@ function makeBaker(i0, j0) {
         const dx = l.x - px, dy = l.y - py, dz = l.z - pz, d = Math.hypot(dx, dy, dz);
         if (d > l.R) continue;
         const wrap = (LV===0 ? .145:.3)+(LV===0 ? .855:.7)*Math.max(0, (dx * nx + dy * ny + dz * nz) / (d || 1));
-        if (!l.noLos && !losFast(px, pz, l.x, l.z)) continue;
+        if (!l.noLos && !losFast(px, pz, l.x, l.z) && !(holes && py < HOLE_H && losBake(px, py, pz, l.x, l.y, l.z))) continue;
         if (l.bounce && ny > 0.5) continue; // the floor doesn't light itself
         const k = (l.I / (1 + (d / l.r0) * (d / l.r0))) * smooth(1 - d / l.R) * wrap;
         r += k * l.col[0]; g += k * l.col[1]; b += k * l.col[2];
@@ -1557,13 +1703,14 @@ let worldGroup = new THREE.Group(); scene.add(worldGroup);
 // light beam size per level: top radius, bottom radius, height, squash (strip lights are long and thin)
 const BEAM = [{ rt: 0.45, rb: 1.5, h: 2.5, flat: 0.6, s: 0.07 }, { rt: 1.0, rb: 2.2, h: 3.4, flat: 0.32, s: 0.09 }, { rt: 0.09, rb: 0.9, h: 1.35, flat: 1, s: 0.1 }, { rt: 1.6, rb: 2.6, h: 7, flat: 0.55, s: 0.035 }, { rt: 0.5, rb: 1.5, h: 2.5, flat: 0.6, s: 0.05 }];
 let lightList = [], itemList = [], picked = new Set(), exitObj = null;
-function buildChunk(cx, cz) {
+function buildChunk(cx, cz) { const g = buildChunkGen(cx, cz); let r; do r = g.next(); while (!r.done); return r.value; }
+function* buildChunkGen(cx, cz) {
   const cs = L.cs, wh = L.wh, t = LV === 2 ? 0.16 : 0.11, ts = LV === 1 ? 4 : LV === 2 ? 2 : LV === 3 ? 1.6 : LV === 4 ? 1.4 : L.wall === 'wallpaper' ? 1.15 : 2.45; // wallpaper at its real print size: stripes about 17 cm wide
-  const B = { plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), off0: new Builder(), off1: new Builder(), off2: new Builder(), off3: new Builder(), off4: new Builder(), off5: new Builder(), screen: new Builder(), outlet:new Builder(), louver:new Builder(), tbar:new Builder(), hazard:new Builder(), stencil:new Builder(), lane:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
+  const B = { plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), off0: new Builder(), off1: new Builder(), off2: new Builder(), off3: new Builder(), off4: new Builder(), off5: new Builder(), screen: new Builder(), outlet:new Builder(), louver:new Builder(), tbar:new Builder(), hazard:new Builder(), stencil:new Builder(), lane:new Builder(), dust:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
   const words = [];
   const grp = new THREE.Group(), lights = [], items = [];
   const i0 = cx * N, j0 = cz * N;
-  for (let i = i0; i < i0 + N; i++) for (let j = j0; j < j0 + N; j++) {
+  for (let i = i0; i < i0 + N; i++) { yield 0; for (let j = j0; j < j0 + N; j++) { // pauses after each row of cells when built a slice at a time
     if (abyss(i, j)) { buildAbyssCell(B, i, j, i * cs, j * cs, (i + 1) * cs, (j + 1) * cs, lights); continue; }
     const x0 = i * cs, z0 = j * cs, x1 = x0 + cs, z1 = z0 + cs, pool = poolCell(i, j), fy = pool ? -0.9 : 0;
     // floor with darker edges where walls meet it
@@ -1692,7 +1839,7 @@ function buildChunk(cx, cz) {
       const k = li.off ? 0.05 : 1;
       B.light.quad([mx - hw, ly, mz - hd], [mx + hw, ly, mz - hd], [mx + hw, ly, mz + hd], [mx - hw, ly, mz + hd], [0, -1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], [k, k, k, k]);
       if (LV === 1) { cylinder(B.pipe, mx - 0.8, ly, mz, mx - 0.8, wh, mz, 0.015, 0.5); cylinder(B.pipe, mx + 0.8, ly, mz, mx + 0.8, wh, mz, 0.015, 0.5); }
-      lights.push({ i, j, x: mx, y: ly - 0.1, z: mz, off: li.off, flicker: li.flicker, start, count: 6, phase: chash(34, i, j) * 100, level: k });
+      lights.push({ i, j, x: mx, y: ly - 0.1, z: mz, off: li.off, flicker: li.flicker, start, count: 4, phase: chash(34, i, j) * 100, level: k });
     }
     // the same arrow painted on the floor, pointing along the shortest way out (needs two straight steps that way)
     if (LV !== 3 && !pool && chash(60, i, j) < (LV === 2 ? 0.035 : LV === 1 ? 0.06 : 0.05) && Math.hypot(exitCell.i - i, exitCell.j - j) > 3) {
@@ -1760,17 +1907,17 @@ function buildChunk(cx, cz) {
       else if (r < L.water + L.battery + sw) items.push(makeItem('soda', hx, floorAt(hx, hz), hz, key));
       else if (r < L.water + L.battery + sw + rw) items.push(makeItem('ration', hx, floorAt(hx, hz), hz, key));
     }
-  }
+  } }
   // notes are placed along the way to the exit
   L.notes.forEach((n, k) => {
     const f = LV === 3 ? 0.18 : (k + 1) / (L.notes.length + 1), ni = Math.round(exitCell.i * f), nj = Math.round(exitCell.j * f) + (k % 2 ? 1 : -1);
     if (ni >= i0 && ni < i0 + N && nj >= j0 && nj < j0 + N && !save.notes.includes(n) && !picked.has('note' + n)) items.push(makeItem('note', (ni + 0.5) * cs, floorAt((ni + 0.5) * cs, (nj + 0.5) * cs), (nj + 0.5) * cs, 'note' + n, n));
   });
   const baker = makeBaker(i0, j0);
-  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak','tbar','hazard','stencil','lane','plant','bush','steel','sheet','door','party0','party1','party2','party3','party4','off0','off1','off2','off3','off4','off5']) if (B[k].p.length) B[k].bake(baker);
+  for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak','tbar','hazard','stencil','lane','dust','plant','bush','steel','sheet','door','party0','party1','party2','party3','party4','off0','off1','off2','off3','off4','off5']) if (B[k].v) yield* B[k].bakeGen(baker);
   const add = (b, m, cast) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = !!cast; mesh.userData.floorLike = !cast; mesh.userData.staticRoom = true; grp.add(mesh); return mesh; } return null; };
   add(B.wall, MAT[L.wall], true); add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]);
-  add(B.trim, MAT.trim, true); add(B.tbar, MAT.tbar); add(B.hazard, MAT.hazard, true); add(B.lane, MAT.lane); add(B.stencil, MAT.stencil);
+  add(B.trim, MAT.trim, true); add(B.tbar, MAT.tbar); add(B.hazard, MAT.hazard, true); add(B.lane, MAT.lane); add(B.stencil, MAT.stencil); add(B.dust, MAT.dust);
   add(B.roof, MAT.roof, true); add(B.bark, MAT.bark, true); add(B.leaf, MAT.leaf, true); add(B.paint, MAT.paint, true); add(B.win, MAT.win); add(B.glow, MAT.glow);
   for(const k of ['outlet','louver','cabinet','leak'])add(B[k],MAT[k],k==='cabinet');
   add(B.plant, MAT.plant); add(B.bush, MAT.bush); add(B.steel, MAT.steel, true); add(B.sheet, MAT.sheet, true); add(B.door, MAT.door, true);
@@ -1806,16 +1953,31 @@ function disposeChunk(c) {
     if(obj.userData.staticRoom || obj.material && MAT.words.includes(obj.material))obj.geometry?.dispose();
   }
 }
+const JOBS = new Map();
 function updateChunks(px, pz, budget = 2) {
   const size = N * L.cs, R = software && LV!==3 ? 1 : Math.max(2, Math.ceil(52 / size)), ccx = Math.floor(px / size), ccz = Math.floor(pz / size);
   const want = new Set();
   const order = [];
   for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) { const k = `${ccx + dx},${ccz + dz}`; want.add(k); if (!chunks.has(k)) order.push([(ccx+dx+.5-px/size)**2+(ccz+dz+.5-pz/size)**2, ccx + dx, ccz + dz, k]); }
   order.sort((a, b) => a[0] - b[0]);
-  for (const [, x, z, k] of order.slice(0, budget)) chunks.set(k, buildChunk(x, z));
-  for (const [k, c] of chunks) if (!want.has(k)) { disposeChunk(c); chunks.delete(k); }
-  refreshLists();
+  let changed = false;
+  for (const k of [...JOBS.keys()]) if (!want.has(k)) JOBS.delete(k); // walked away before it was finished
+  const here = `${ccx},${ccz}`;
+  for (const [, x, z, k] of order) {
+    if (k === here || budget === Infinity) { JOBS.delete(k); const b0 = performance.now(); chunks.set(k, buildChunk(x, z)); PERF.build = performance.now() - b0; changed = true; continue; }
+    if (!JOBS.has(k) && JOBS.size < 2) JOBS.set(k, { g: buildChunkGen(x, z), ms: 0 });
+  }
+  // spend a slice of this frame on the queued builds: a fraction of the frame time, so 165 Hz and 60 Hz both hold
+  const avg = PERF.avgMs || 16.7, slice = clamp(avg * (TIER.mobile ? 0.2 : 0.3), 1.5, 5), t0 = performance.now();
+  for (const [k, job] of JOBS) {
+    while (performance.now() - t0 < slice) { const s0 = performance.now(), r = job.g.next(); job.ms += performance.now() - s0; if (r.done) { chunks.set(k, r.value); JOBS.delete(k); changed = true; PERF.build = job.ms; break; } }
+    if (performance.now() - t0 >= slice) break;
+  }
+  PERF.buildMax = Math.max(PERF.buildMax, performance.now() - t0);
+  for (const [k, c] of chunks) if (!want.has(k)) { disposeChunk(c); chunks.delete(k); changed = true; }
+  if (changed || itemsDirty) { refreshLists(); itemsDirty = false; }
 }
+let itemsDirty = false;
 function refreshLists() {
   lightList = []; itemList = [];
   for (const c of chunks.values()) { lightList.push(...c.lights); itemList.push(...c.items.filter((it) => !it.taken)); }
@@ -1962,7 +2124,7 @@ function buildAbyssCell(B, i, j, x0, z0, x1, z1, lights) {
   if (mod(i, 3) === 0 && mod(j, 3) === 0) {
     const mx = x0 + cs / 2, mz = z0 + cs / 2, start = B.light.c.length;
     B.light.quad([mx - 2.2, HIGH - 0.02, mz - 1.1], [mx + 2.2, HIGH - 0.02, mz - 1.1], [mx + 2.2, HIGH - 0.02, mz + 1.1], [mx - 2.2, HIGH - 0.02, mz + 1.1], [0, -1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], [1, 1, 1, 1]);
-    lights.push({ x: mx, y: 4, z: mz, off: false, flicker: chash(36, i, j) < 0.1, start, count: 6, phase: chash(34, i, j) * 100, level: 1 });
+    lights.push({ x: mx, y: 4, z: mz, off: false, flicker: chash(36, i, j) < 0.1, start, count: 4, phase: chash(34, i, j) * 100, level: 1 });
   }
 }
 // the Bloop (model by Emery's pick, used as it came): a huge dark whale-like thing with a gaping jaw that never leaves the deep
@@ -2669,8 +2831,29 @@ function losFast(ax, az, bx, bz) {
   let tMaxZ = sj > 0 ? ((j + 1) * cs - az) / dz : sj < 0 ? (j * cs - az) / dz : Infinity;
   const tdX = si ? cs / Math.abs(dx) : Infinity, tdZ = sj ? cs / Math.abs(dz) : Infinity;
   for (let guard = 0; (i !== ti || j !== tj) && guard < 80; guard++) {
-    if (tMaxX < tMaxZ) { if (!open(i, j, si, 0)) return false; i += si; tMaxX += tdX; }
-    else { if (!open(i, j, 0, sj)) return false; j += sj; tMaxZ += tdZ; }
+    if (tMaxX < tMaxZ) { if (!openW(i, j, si, 0)) return false; i += si; tMaxX += tdX; }
+    else { if (!openW(i, j, 0, sj)) return false; j += sj; tMaxZ += tdZ; }
+  }
+  return true;
+}
+// The same walk for baked light, in 3D: where it crosses a wall with a torn hole in it, low enough and inside the
+// opening, the light goes through, so a lit closet spills a pool out across the floor beyond its hole.
+function losBake(ax, ay, az, bx, by, bz) {
+  const cs = L.cs; let i = Math.floor(ax / cs), j = Math.floor(az / cs); const ti = Math.floor(bx / cs), tj = Math.floor(bz / cs);
+  const dx = bx - ax, dz = bz - az, si = Math.sign(dx), sj = Math.sign(dz);
+  let tMaxX = si > 0 ? ((i + 1) * cs - ax) / dx : si < 0 ? (i * cs - ax) / dx : Infinity;
+  let tMaxZ = sj > 0 ? ((j + 1) * cs - az) / dz : sj < 0 ? (j * cs - az) / dz : Infinity;
+  const tdX = si ? cs / Math.abs(dx) : Infinity, tdZ = sj ? cs / Math.abs(dz) : Infinity;
+  for (let guard = 0; (i !== ti || j !== tj) && guard < 80; guard++) {
+    if (tMaxX < tMaxZ) {
+      if (!openW(i, j, si, 0)) { const t = tMaxX, ei = si > 0 ? i : i - 1, z = az + dz * t, y = ay + (by - ay) * t;
+        if (!(crawlHole(0, ei, j) && Math.abs(z - (j + 0.5) * cs) < HOLE_W / 2 && y < HOLE_H)) return false; }
+      i += si; tMaxX += tdX;
+    } else {
+      if (!openW(i, j, 0, sj)) { const t = tMaxZ, ej = sj > 0 ? j : j - 1, x = ax + dx * t, y = ay + (by - ay) * t;
+        if (!(crawlHole(1, i, ej) && Math.abs(x - (i + 0.5) * cs) < HOLE_W / 2 && y < HOLE_H)) return false; }
+      j += sj; tMaxZ += tdZ;
+    }
   }
   return true;
 }
@@ -2682,8 +2865,8 @@ function losOld(ax, az, bx, bz) {
     const t = s / n, [ci, cj] = cellOf(ax + (bx - ax) * t, az + (bz - az) * t);
     if (ci !== pi || cj !== pj) {
       const di = Math.sign(ci - pi), dj = Math.sign(cj - pj);
-      if (di && dj) { if (!((open(pi, pj, di, 0) && open(pi + di, pj, 0, dj)) || (open(pi, pj, 0, dj) && open(pi, pj + dj, di, 0)))) return false; }
-      else if (!open(pi, pj, di, dj)) return false;
+      if (di && dj) { if (!((openW(pi, pj, di, 0) && openW(pi + di, pj, 0, dj)) || (openW(pi, pj, 0, dj) && openW(pi, pj + dj, di, 0)))) return false; }
+      else if (!openW(pi, pj, di, dj)) return false;
       pi = ci; pj = cj;
     }
   }
@@ -2942,7 +3125,7 @@ function fallStep(p, dt) {
   }
   if (!dest) dest = [0, 0];
   p.x = (dest[0] + 0.5) * L.cs; p.z = (dest[1] + 0.5) * L.cs; p.y = 0; p.fall = null; p.pitch = 0.2; p.jy = 0;
-  updateChunks(p.x, p.z, 12);
+  updateChunks(p.x, p.z, Infinity);
   tone(70, 0.5, 'sine', 0.5, 30); burstNoise(0.4, 300, 0.5, 'lowpass', 1); camShake = Math.max(camShake, 0.8);
   if (!DEV.on) { p.mind = Math.max(0, p.mind - 25); if (p.mind <= 0) { die('mind'); return; } }
   toast('You fell through the floor... and woke up somewhere else.', 3.5);
@@ -3104,7 +3287,7 @@ function interact() {
   if (it.type === 'breaker') { throwBreaker(it); return; }
   if (it.type === 'switch') { flipSwitch(it); return; }
   interactTarget=null;
-  it.taken = true; it.mesh.visible = false; picked.add(it.key);
+  it.taken = true; it.mesh.visible = false; picked.add(it.key); itemsDirty = true;
   if (it.type === 'water') { save.water++; toast('Picked up almond water  [Q to drink]'); sfxPickup('water'); }
   else if (it.type === 'soda') { player.stamina = 100; player.sugarT = 20; toast('Soda. Sugar rush: your stamina lasts longer'); sfxCan(); }
   else if (it.type === 'ration') { player.mind = 100; player.stamina = 100; toast('A Royal Ration. The best thing you have ever tasted'); sfxPickup('water'); }
@@ -3663,11 +3846,12 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   if (L.outdoor && !GRASS.mesh && !software) buildGrass();
   acoustics?.set(LV); seed = netSeed || Math.floor(Math.random() * 1e6) + 1;
   for (const c of chunks.values()) disposeChunk(c);
-  chunks.clear(); LSW.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear(); officeCache.clear();
+  chunks.clear(); JOBS.clear(); LSW.clear(); MAPMEMO.big.clear(); MAPMEMO.closet.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear(); officeCache.clear();
   if (netExit) exitCell = { i: netExit[0], j: netExit[1] };
   else if (L.run) exitCell = { i: L.exitDist, j: 0 };
   else { const a = Math.random() * Math.PI * 2, d = L.exitDist + Math.floor(Math.random() * 5); exitCell = { i: Math.round(Math.cos(a) * d), j: Math.round(Math.sin(a) * d) }; }
   if (LV === 3 && !netExit) exitCell = { i: Math.round(exitCell.i / 4) * 4 + 1, j: Math.round(exitCell.j / 4) * 4 + 1 }; // Level 3: in open water, one cell off two walkways
+  MAPMEMO.big.clear(); MAPMEMO.closet.clear(); // halls and closets depend on where the exit is
   if (LV !== 3) buildExitField(); else exitField = null;
   scene.fog = new THREE.FogExp2(darkFog(), L.fogD); scene.background = darkFog();
   hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2] * 0.05; ambient.intensity = 0.01; ambient.color.set(L.light);
@@ -3720,13 +3904,13 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
     const c = creature; c.x = (i + 0.5) * L.cs; c.z = (j + 0.5) * L.cs; c.active = true; c.state = 'seated'; c.sit = 1; c.path = []; c.repath = 1;
     creatureMesh.rotation.y = Math.atan2(player.x - c.x, player.z - c.z); creatureMesh.visible = true;
   }
-  levelTime = cp?.retry ? 0 : cp?.levelTime || 0;
+  levelTime = cp?.retry ? 0 : cp?.levelTime || 0; graceT = cp?.respawn ? 4 : 0; fadeLen = cp?.respawn ? 0.2 : 1; camShake = 0; DEATH = null;
   if (GRASS.mesh) { GRASS.mesh.visible = !!L.outdoor; GRASS.cx = GRASS.cz = 1e9; }
   if (OUT.group) { OUT.group.visible = OUT.castle.visible = !!L.outdoor; OUT.told = false; OUT.tick = 0; if (L.outdoor) { OUT.castle.position.set((exitCell.i + 0.5) * L.cs, 0, (exitCell.j + 0.5) * L.cs); updateOutdoors(0); } }
   if (tallMesh) { if (!tallMesh.userData.face) toonFace(tallMesh); tallMesh.userData.face.visible = !!L.outdoor; }
-  updateChunks(player.x, player.z, 4);
+  updateChunks(player.x, player.z, Infinity); // the level loads whole
   if (LV === 3) resetGiant(); else if (giant.group) giant.group.visible = false;
-  titleT = 4.5;
+  titleT = cp?.respawn ? 0 : 4.5; HUDF.infoUntil = performance.now() + 8500; // the level line shows once the title card has gone
   if (!online()) {save.level = n;persist(true);}
 }
 function newGame() { save.notes = []; save.water = 1; save.batteries = 0; save.elapsed = 0; player.battery = 100; player.mind = 100; beginLevel(0, false); }
@@ -3735,7 +3919,7 @@ function beginLevel(n, keep, cp=null) {
   if(cp?.level!==n || !cp?.seed || !Array.isArray(cp?.exit)) cp=null;
   ensureAudio(); setupLevel(n,keep,cp?.seed,cp?.exit,cp);
   document.body.classList.remove('titleScreen');
-  state = 'play'; $('menu').hidden = true; $('death').hidden = true; $('end').hidden = true; $('pause').hidden = true;
+  state = 'play'; $('menu').hidden = true; $('pause').hidden = true;
   lock();
 }
 function nextLevel() {
@@ -3781,26 +3965,35 @@ function submitDevCode() {
     setTimeout(() => { $('devDigits').classList.remove('shake'); DEV.code = ''; drawDevPad(); if (state === 'devpad') { $('devMsg').textContent = 'Type the 4-digit code  -  Esc to close'; $('devMsg').className = 'dim'; } }, 650);
   }
 }
-let DEATH = null, duckT = 0;
+let goToTitleRef = null;
+let DEATH = null, duckT = 0, graceT = 0, fadeLen = 1;
+const DIE_LEN = 0.8; // from being caught to standing back at the checkpoint
 function scareHit() { sfxJumpscare(); tone(36, 0.9, 'sine', 0.5, 22); camShake = Math.max(camShake, 1.3); }
 // the camera's last seconds: thrown back as it hits, knocked out of your hands, landing on its side on the floor
 function deathCamera(dt) {
   const D = DEATH; if (!D || !D.drop) return;
-  const u = transT, eye = D.y, floorY = floorAt(D.x, D.z) + 0.16;
+  const u = transT * 1.45, eye = D.y, floorY = floorAt(D.x, D.z) + 0.16;
   let y = eye, pitch = D.pitch, roll = D.roll, yaw = D.yaw, back = 0;
-  if (u < 0.5) { const k = smooth(u / 0.5); back = 0.35 * k; pitch = D.pitch + 0.32 * k; roll = D.roll + D.side * 0.22 * k; }
+  if (u < 9) { const k = smooth(u / 0.5); back = 0.35 * k; pitch = D.pitch + 0.32 * k; roll = D.roll + D.side * 0.22 * k; }
   else { const k = clamp((u - 0.5) / 0.32, 0, 1), f = k * k; back = 0.35 + 0.25 * k; y = lerp(eye, floorY, f); pitch = lerp(D.pitch + 0.32, -0.05, f); roll = lerp(D.roll + D.side * 0.22, D.side * 1.42, f); yaw = D.yaw + D.side * 0.35 * f;
     if (k >= 1 && !D.landed) { D.landed = true; camShake = Math.max(camShake, 0.5); rec('metal', { vol: 0.45, rate: 1.35, wet: false }); rec('click', { vol: 0.5, rate: 0.75, wet: false }); }
     if (D.landed) { const b = Math.max(0, 1 - (u - 0.82) / 0.25); y += Math.abs(Math.sin((u - 0.82) * 22)) * 0.05 * b; }
   }
-  if (u > 1.95 && !D.dead) { D.dead = true; rec('powerdown', { vol: 0.35, rate: 1.4, wet: false }); }
+
   camera.position.set(D.x + Math.sin(D.yaw) * back, y, D.z + Math.cos(D.yaw) * back);
   camera.rotation.set(pitch, yaw, roll, 'YXZ');
+}
+// Straight back to this level's start (or the last checkpoint), with no screens and no title card. Your mind,
+// light and stamina are restored, the thing that caught you is reset, and nothing can catch you for four seconds.
+function respawn() {
+  player.mind = 100; player.battery = Math.max(player.battery, 60); player.stamina = 100;
+  beginLevel(LID, true, { level: LID, seed, exit: [exitCell.i, exitCell.j], picked: [...picked], retry: true, respawn: true });
 }
 function die(reason) {
   if (online()) return; // the host decides who gets taken
   if (DEV.on) return; // dev mode: nothing can kill you
   if (state !== 'play') return;
+  if (levelTime < graceT) return; // just respawned: a moment to get your bearings
   state = 'dying'; transT = 0; deathReason = reason;
   // the scare is staged around whatever caught you; its model, pose and animation are left exactly as they are
   DEATH = { drop: (reason === 'caught' || reason === 'smiler') && !save.calm, x: camera.position.x, y: camera.position.y, z: camera.position.z,
@@ -3828,8 +4021,7 @@ function ending() {
   const total = save.elapsed;
   if (!save.best || total < save.best) save.best = total;
   save.level = -1; delete save.checkpoint; persist(false);
-  $('endTime').textContent = fmt(total); $('endNotes').textContent = `${save.notes.length} / ${NOTES.length}`;
-  $('end').hidden = false; unlock();
+  transT = 0; unlock();
 }
 const fmt = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0'); };
 
@@ -3842,7 +4034,7 @@ document.addEventListener('pointerlockerror', () => { freeLook = true; });
 addEventListener('mousemove', (e) => { freeMX = e.clientX / innerWidth; freeMY = e.clientY / innerHeight; });
 addEventListener('mouseleave', () => { freeMX = 0.5; });
 function syncMenuFooter() { const t = document.querySelector('#menu footer .tape span'); if (t) t.textContent = ['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS'][camMode()]; const v = document.querySelector('#menu .version'); if (v) v.textContent = 'V' + GAME_VER; }
-const GAME_VER = '6.16';
+const GAME_VER = '6.17';
 function pauseSolo() {
   if(state!=='play' || online())return;
   persist(true); keys.clear();mouseDX=mouseDY=0;
@@ -3892,7 +4084,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyR') { if(player.battery>=99) toast('Battery is full'); else if (save.batteries > 0) { save.batteries--; player.battery = 100; sfxClick(); toast('Fresh batteries'); } else toast('No spare batteries'); }
   else if (e.code === 'Tab') showJournal();
   else if (e.code === 'KeyN') toggleNightshot();
-  else if (e.code === 'KeyV') { save.camMode = (camMode() + 1) % 4; save.camcorder = save.camMode === 3; toast(['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS'][save.camMode] + ' CAMERA'); syncSettings(); persist(); if (AC) { tone(2350, 0.07, 'square', 0.03); setTimeout(() => tone(save.camcorder ? 3130 : 1760, 0.09, 'square', 0.03), 90); if (save.camcorder) burstNoise(0.5, 180, 0.06, 'lowpass', 2); } }
+  else if (e.code === 'KeyV') { save.camMode = (camMode() + 1) % 4; save.camcorder = save.camMode === 3; toast(['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS'][save.camMode] + ' CAMERA'); HUDF.infoUntil = performance.now() + 3500; syncSettings(); persist(); if (AC) { tone(2350, 0.07, 'square', 0.03); setTimeout(() => tone(save.camcorder ? 3130 : 1760, 0.09, 'square', 0.03), 90); if (save.camcorder) burstNoise(0.5, 180, 0.06, 'lowpass', 2); } }
   if(e.code==='KeyQ' || e.code==='KeyR')persist();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -3901,14 +4093,25 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden)pauseSolo(
 addEventListener('pagehide',()=>{if(state==='play')persist(true);});
 
 /* ================= HUD ================= */
+const ACCENT = '#ffd04e';
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 || !e.target.closest('dialog,.panel,.paper,.optbox')) e.preventDefault(); }, { passive: false });
+const HUDF = { t: 0, vit: 0, sup: 0, info: 0, noise: 0, prompt: 0, ptext: '', snapM: 100, snapB: 100, light: null, sig: '', vitUntil: 0, supUntil: 0, infoUntil: 0, noiseUntil: 0 };
+const SAFE = { l: 0, r: 0, t: 0, b: 0 };
+function measureSafe() { const d = document.createElement('div'); d.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'; document.body.appendChild(d); const c = getComputedStyle(d); SAFE.t = parseFloat(c.paddingTop) || 0; SAFE.r = parseFloat(c.paddingRight) || 0; SAFE.b = parseFloat(c.paddingBottom) || 0; SAFE.l = parseFloat(c.paddingLeft) || 0; d.remove(); }
+addEventListener('resize', measureSafe); addEventListener('orientationchange', measureSafe); setTimeout(measureSafe, 0);
 function drawHUD() {
   const g = hctx, W = innerWidth, H = innerHeight; g.clearRect(0, 0, W, H);
   if (state === 'menu') return;
   const now = performance.now();
-  if(save.fps && fps && !window.__touch){
-    g.fillStyle='#0008';g.fillRect(W-105,8,97,24);g.fillStyle='#fff';
-    g.font='bold 13px monospace';g.textAlign='center';g.fillText(fps+' FPS',W-57,24);
-    g.textAlign='left';
+  if(save.fps && state==='play'){
+    if(now-(PERF.shown||0)>500){ PERF.shown=now; let sum=0,n=0,worst=0,us=0; const R=PERF.ring;
+      for(let k=0;k<120;k++){const v=R[(PERF.n-1-k+2400)%240]; if(v>0&&v<1000){sum+=v;n++;if(v>worst)worst=v;} us+=PERF.upd[(PERF.n-1-k+2400)%240];}
+      PERF.line1=n?`${Math.round(1000/(sum/n))} fps   ${(sum/n).toFixed(1)} ms   worst ${worst.toFixed(1)}`:'';
+      PERF.line2=`update ${(us/120).toFixed(1)} ms · ${PERF.calls} draws · ${Math.round(PERF.tris/1000)}k tris · res ${Math.round(renderer.getPixelRatio()*100)/100}x · ${TIER.name}`; }
+    const top=window.__touch?84:12; g.save(); g.font='600 12px "Courier New",monospace'; g.textAlign='right'; g.textBaseline='top';
+    const w=Math.max(g.measureText(PERF.line1||'').width,g.measureText(PERF.line2||'').width)+20;
+    g.fillStyle='rgba(8,7,5,.72)'; g.fillRect(W-w-12,top,w,40); g.fillStyle='#fff7e6'; g.fillText(PERF.line1||'',W-22,top+7); g.fillStyle='#fff7e6aa'; g.fillText(PERF.line2||'',W-22,top+22); g.restore();
   }
   g.font = '600 15px "Courier New", monospace'; g.textBaseline = 'middle';
   if (DEV.on) {
@@ -3972,18 +4175,30 @@ function drawHUD() {
   const pill = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
   if (state === 'play') {
     g.fillStyle = interactTarget ? '#fff' : 'rgba(255,255,255,0.4)'; g.beginPath(); g.arc(W / 2, H / 2, interactTarget ? 3 : 1.8, 0, 7); g.fill();
-    if (interactTarget) {
-      const n = { switch: 'Flip the light switch', breaker: 'Throw the breaker', water: 'Pick up almond water', battery: 'Pick up batteries', note: 'Read note', soda: 'Drink the soda', ration: 'Eat the Royal Ration' }[interactTarget.type];
+    if (HUDF.prompt > 0.01 && HUDF.ptext) {
+      const n = HUDF.ptext; g.save(); g.globalAlpha = HUDF.prompt;
       g.font = `600 15px ${UI}`; const tw = g.measureText(n).width + 50, px = W / 2 - tw / 2, py = H / 2 + 34;
       g.fillStyle = 'rgba(0,0,0,0.55)'; pill(px, py, tw, 30, 15); g.fill(); g.strokeStyle = 'rgba(255,255,255,0.18)'; g.stroke();
-      g.fillStyle = '#e8d27a'; pill(px + 6, py + 5, 20, 20, 4); g.fill(); g.fillStyle = '#17140a'; g.font = `700 13px ${UI}`; g.textAlign = 'center'; g.fillText(window.__touch?'USE':'E', px + 16, py + 15.5,19);
-      g.fillStyle = '#fff'; g.font = `600 15px ${UI}`; g.textAlign = 'left'; g.fillText(n, px + 34, py + 15.5);
+      g.fillStyle = ACCENT; pill(px + 6, py + 5, 20, 20, 4); g.fill(); g.fillStyle = '#17140a'; g.font = `700 13px ${UI}`; g.textAlign = 'center'; g.fillText(window.__touch?'USE':'E', px + 16, py + 15.5,19);
+      g.fillStyle = '#fff'; g.font = `600 15px ${UI}`; g.textAlign = 'left'; g.fillText(n, px + 34, py + 15.5); g.restore();
     }
   }
   const touch=window.__touch,compact=touch||W<680;
+  { // Show only what is needed. Vitals come up when they change, run low, or the torch is switched; supplies when a
+    // count changes or one of them would help; the level line for a few seconds after arriving or changing camera.
+    const F = HUDF, dtH = Math.min(0.1, (now - (F.t || now)) / 1000); F.t = now;
+    if (Math.abs(player.mind - F.snapM) > 4 || Math.abs(player.battery - F.snapB) > 8 || player.light !== F.light) { F.vitUntil = now + 3500; F.snapM = player.mind; F.snapB = player.battery; F.light = player.light; }
+    const sig = save.water + '|' + save.batteries + '|' + save.notes.length; if (sig !== F.sig) { if (F.sig) F.supUntil = now + 4000; F.sig = sig; }
+    const nv = clamp((player.noiseShow || 0) / 28, 0, 1); if (nv > 0.2) F.noiseUntil = now + 2000;
+    const play = state === 'play' && !iAmMonster(), low = player.mind < (save.minimal ? 30 : 70) || player.battery < (save.minimal ? 15 : 30);
+    const want = { vit: play && (low || now < F.vitUntil || keys.has('Tab')), sup: play && !save.minimal && (now < F.supUntil || keys.has('Tab') || (player.mind < 50 && save.water > 0) || (player.battery < 20 && save.batteries > 0)),
+      info: play && !save.minimal && titleT <= 0 && now < F.infoUntil, noise: play && LV === 1 && now < F.noiseUntil, prompt: state === 'play' && !!interactTarget };
+    for (const k in want) F[k] += ((want[k] ? 1 : 0) - F[k]) * Math.min(1, dtH * 9);
+    if (interactTarget) F.ptext = { switch: 'Flip the light switch', breaker: 'Throw the breaker', water: 'Pick up almond water', battery: 'Pick up batteries', note: 'Read note', soda: 'Drink the soda', ration: 'Eat the Royal Ration' }[interactTarget.type] || F.ptext;
+  }
   if(!iAmMonster() && state==='play'){
-    const vw=compact?Math.min(144,W*.38):192, left=compact?16:34;
-    const base=touch?58:H-(save.camcorder?122:34);
+    const vw=compact?Math.min(144,W*.38):192, left=(compact?16:34)+SAFE.l;
+    const base=touch?58+SAFE.t:H-(save.camcorder?122:34)-SAFE.b;
     g.save();
     if(!touch && !save.camcorder && !save.minimal){
       const edge=g.createLinearGradient(0,H-115,0,H);
@@ -3992,14 +4207,14 @@ function drawHUD() {
     g.shadowColor='#000';g.shadowBlur=5;g.shadowOffsetY=1;
     const blink=Math.floor(now/420)%2===0, mono=(sz)=>'700 '+sz+'px "Courier New",monospace';
     function vital(y,v,col,label,sub){ // a label, a reading, and a bar cut into ten cells
-      const low=col!=='#eee9d7'&&col!=='#ffda75'&&col!=='#ffe8bc';
+      const low=col===ACCENT;
       g.textAlign='left';g.font=mono(compact?10:12);g.fillStyle='#fff7e6cc';g.fillText(label,left,y-11);
       g.textAlign='right';g.fillStyle=low&&!blink?'#fff7e6':col;g.fillText(sub,left+vw,y-11);
       const n=10,gap=2,cw=(vw-gap*(n-1))/n,f=clamp(v/100,0,1)*n;
       for(let k=0;k<n;k++){g.fillStyle='#0008';g.fillRect(left+k*(cw+gap),y,cw,5);const a=clamp(f-k,0,1);if(a>0){g.fillStyle=col;g.globalAlpha=a<1?.55:1;g.fillRect(left+k*(cw+gap),y,cw*a,5);g.globalAlpha=1;}}
     }
     function torch(y){ // a battery with five cells and the torch's state beside it
-      const v=player.battery,low=v<15,col=low?'#ff7a5c':'#ffda75',bw=compact?26:32,bh=compact?12:14,x=left,yy=y-bh+2;
+      const v=player.battery,low=v<15,col=ACCENT,bw=compact?26:32,bh=compact?12:14,x=left,yy=y-bh+2;
       g.strokeStyle='#fff7e6cc';g.lineWidth=1.5;g.strokeRect(x+.5,yy+.5,bw,bh);g.fillStyle='#fff7e6cc';g.fillRect(x+bw+1,yy+bh*.3,3,bh*.4);
       const cells=Math.ceil(v/20);for(let k=0;k<5;k++){g.fillStyle=k<cells&&(!low||blink)?col:'#0008';g.fillRect(x+3+k*(bw-4)/5,yy+3,(bw-4)/5-1.5,bh-5);}
       g.textAlign='left';g.font=mono(compact?10:12);g.fillStyle='#fff7e6cc';g.fillText('TORCH',x+bw+10,y-1);
@@ -4008,20 +4223,20 @@ function drawHUD() {
       g.textAlign='right';g.fillStyle=low&&!blink?'#fff7e6':col;g.fillText(Math.round(v)+'%',left+vw,y-1);
       if(!touch){g.font=mono(compact?9:10);g.fillStyle='#fff7e680';g.textAlign='left';g.fillText('F',sx+g.measureText(st+'  ').width,y-1);}
     }
-    if(!save.minimal||player.mind<30||player.battery<15){
-      vital(base,player.mind,player.mind<30?'#ff8778':'#eee9d7','MIND',player.mind<30?'SLIPPING '+Math.round(player.mind)+'%':Math.round(player.mind)+'%');
-      torch(base-34);
+    if(HUDF.vit>0.01){ g.globalAlpha=HUDF.vit;
+      vital(base,player.mind,player.mind<30?ACCENT:'#eee9d7','MIND',player.mind<30?'SLIPPING '+Math.round(player.mind)+'%':Math.round(player.mind)+'%');
+      torch(base-34); g.globalAlpha=1;
     }
-    if(!save.minimal&&!touch&&camMode()!==3&&camMode()!==2&&titleT<=0){
-      g.textAlign='left';g.font=mono(11);g.fillStyle='#fff7e699';g.fillText((L.name+'  ·  '+L.sub).toUpperCase(),left,30);
-      g.fillStyle='#fff7e655';g.fillText(['CLEAN','CINEMATIC','BODYCAM','VHS'][camMode()]+' CAMERA  ·  V',left,46);
+    if(HUDF.info>0.01&&camMode()!==3&&camMode()!==2){ g.globalAlpha=HUDF.info;
+      g.textAlign='left';g.font=mono(11);g.fillStyle='#fff7e699';g.fillText((L.name+'  ·  '+L.sub).toUpperCase(),left,30+SAFE.t);
+      g.fillStyle='#fff7e655';g.fillText(['CLEAN','CINEMATIC','BODYCAM','VHS'][camMode()]+' CAMERA'+(touch?'':'  ·  V'),left,46+SAFE.t); g.globalAlpha=1;
     }
-    if(LV===1){
+    if(LV===1&&HUDF.noise>0.01){ g.globalAlpha=HUDF.noise;
       const nv=clamp((player.noiseShow||0)/28,0,1);
-      vital(touch?base+29:base-62,nv*100,nv>.5?'#ff8372':'#ffe8bc','NOISE',nv>.5?'LOUD':nv>.2?'WALKING':'QUIET');
+      vital(touch?base+29:base-62,nv*100,nv>.5?ACCENT:'#eee9d7','NOISE',nv>.5?'LOUD':nv>.2?'WALKING':'QUIET'); g.globalAlpha=1;
     }
-    if(!save.minimal && (!save.camcorder||touch)){
-      let x=W-(touch?70:compact?16:34), y=touch?24:H-48;
+    if(HUDF.sup>0.01 && (!save.camcorder||touch)){ g.globalAlpha=HUDF.sup;
+      let x=W-(touch?70:compact?16:34)-SAFE.r, y=touch?24+SAFE.t:H-48-SAFE.b;
       const items=[[save.water,'Water','Q'],[save.batteries,'Cells','R'],[save.notes.length+'/'+NOTES.length,'Notes','TAB']];
       for(const [n,name,key] of items.reverse()){ // a small tile per supply: the count, what it is, and its key
         const width=compact?Math.min(50,(W-vw-(touch?92:40))/3):88, tx=x-width+6, ty=y-24, tw=width-12, th=compact?40:50;
@@ -4032,6 +4247,7 @@ function drawHUD() {
         g.textAlign='left';g.fillStyle='#ffdfa1cc';g.fillText(lab,lx,y+16);if(kk){g.fillStyle='#ffda75';g.fillText(kk,lx+g.measureText(lab).width,y+16);}
         x-=width;
       }
+      g.globalAlpha=1;
     }
     g.restore();
   }
@@ -4197,24 +4413,28 @@ function directorUpdate(dt) {
 }
 function directorFire(kind) { const e = { kind }; DIR_EVENTS[kind].start(e); DIR.ev = e; DIR.last = kind; DIR.count++; }
 const blackout = { t: 0, len: 1, next: 25 };
+const _near = [], _cand = [], _candD = [], _pairs = Array.from({ length: 16 }, () => [0, null]), _touched = new Set();
 function lightsUpdate(t) {
   sampleLightField(player.x,1.34,player.z);
   // move the pool of real lights to the nearest working fixtures and run the flicker
-  const near=[];
+  // nearest working fixtures in sight, picked without building or sorting a fresh list every frame
+  const near=_near; near.length=0;
   if(!software){
-    const nearby=[];
+    let n=0;
     for(const l of lightList){
       const d2=(l.x-player.x)**2+(l.z-player.z)**2;
-      if((!l.off||l.fixed>levelTime)&&!l.dirOff&&d2<676)nearby.push([d2,l]);
+      if((!l.off||l.fixed>levelTime)&&!l.dirOff&&d2<676){_cand[n]=l;_candD[n]=d2;n++;}
     }
-    nearby.sort((a,b)=>a[0]-b[0]);
-    for(const e of nearby){
-      if(losFast(player.x,player.z,e[1].x,e[1].z))near.push(e);
-      if(near.length===lightPool.length)break;
+    const want=Math.min(lightPool.length,TIER.lights);
+    while(near.length<want){
+      let bi=-1,bd=1e9; for(let k=0;k<n;k++)if(_cand[k]&&_candD[k]<bd){bd=_candD[k];bi=k;}
+      if(bi<0)break; const l=_cand[bi]; _cand[bi]=null;
+      if(losFast(player.x,player.z,l.x,l.z)){const pr=_pairs[near.length];pr[0]=bd;pr[1]=l;near.push(pr);}
     }
+    for(let k=0;k<n;k++)_cand[k]=null;
   }
   const cd = creature.active ? creature : null;
-  const touched = new Set();
+  const touched = _touched; touched.clear();
   // Level 0.1: every so often every bulb dies at once for a few seconds (it stutters back on)
   let mains = 1;
   if (LID === 5 && state === 'play' && !save.calm) {
@@ -4234,7 +4454,7 @@ function lightsUpdate(t) {
   }
   for (const c of touched) c.needsUpdate = true;
   lightPool.forEach((pl, k) => {
-    const sh = lampShadows && shadowsOn && k < (save.quality >= 3 ? 4 : 2); if (pl.castShadow !== sh) pl.castShadow = sh;
+    const sh = lampShadows && shadowsOn && k < Math.min(TIER.lampShadows, save.quality >= 3 ? 4 : 2); if (pl.castShadow !== sh) pl.castShadow = sh;
     const e = near[k], U = k === 0 ? LAMP_U.lampA : k === 1 ? LAMP_U.lampB : null; // (lamps 3 and 4 add shadows on Ultra without taking over the baked light)
     if (!e) { pl.intensity = 0; if (U) U.value.w = 0; return; }
     const l = e[1]; pl.position.set(l.x, l.y - 0.05, l.z);
@@ -4244,8 +4464,14 @@ function lightsUpdate(t) {
     pl.distance=L.lightD*(sh ? .75:.60);
   });
 }
+// What a frame costs, kept in fixed rings so measuring allocates nothing: the real interval between frames, the
+// time spent updating the game and submitting the render, draw calls and triangles, and the slowest chunk build.
+const PERF = { ring: new Float32Array(240), upd: new Float32Array(240), sub: new Float32Array(240), n: 0, calls: 0, tris: 0, build: 0, buildMax: 0, prev: 0 };
+renderer.info.autoReset = false;
 function frame(now) {
-  $('arc-visual').hidden=state==='play';if(state==='play')ArcQuality.tick(now);
+  if (duckT > 0) { duckT -= Math.min(0.05, (now - (PERF.prev || now)) / 1000); if (master) master.gain.value = save.volume * (duckT > 0 ? 0.04 : 1); } // the beat of dead air before a hit
+  if (PERF.prev) { const k = PERF.n++ % 240; PERF.ring[k] = now - PERF.prev; } PERF.prev = now; renderer.info.reset(); const pf0 = performance.now();
+  $('arc-visual').hidden=state==='play';dynResolution(now);
   requestAnimationFrame(frame);
   const dt = Math.min(software ? .095 : .05, (now - last) / 1000); last = now;
   if(save.fps && state==='play'){
@@ -4303,9 +4529,10 @@ function frame(now) {
   } else if (state === 'dying') {
     transT += dt; deathCamera(dt);
     if (deathReason === 'caught' && creatureMesh.userData.scareY !== undefined) creatureMesh.position.y = lerp(creatureMesh.position.y, creatureMesh.userData.scareY, 0.2);
-    if (transT > (DEATH && DEATH.drop ? 2.6 : 1.8)) { state = 'dead'; $('deathTitle').textContent = deathReason === 'smiler' ? 'IT SMILED BACK' : deathReason === 'caught' ? 'IT FOUND YOU' : deathReason === 'deep' ? 'IT PULLED YOU UNDER' : 'YOU FORGOT WHO YOU WERE'; $('deathSub').textContent = deathReason === 'smiler' ? 'Never put your light on a smile. Look away, keep it dark, and walk.' : deathReason === 'caught' ? 'Break its line of sight. Stay in the dark. Don\'t stare.' : deathReason === 'deep' ? 'Stay on the walkways. It cannot leave the deep water.' : 'Drink sealed water before your mind slips away. Stay near the lights.'; $('death').hidden = false; unlock(); }
+    if (transT > DIE_LEN) respawn();
   }
-  if(state==='roundend' || state==='dead' || state==='ending'){updateAudio(dt);return;}
+  if (state === 'ending') { transT += dt; if (transT > 1.1) goToTitleRef?.(); } // the tape gives out; back at the terminal
+  if(state==='roundend' || state==='dead'){updateAudio(dt);return;}
   if (MAT.water) TX.waterN.offset.set(t * 0.02, t * 0.013);
   if (exitObj && exitObj.userData.glitch && !save.calm) { const [m, w] = exitObj.userData.glitch; TX.static.offset.set(Math.random(), Math.random()); m.opacity = 0.5 + Math.random() * 0.4; w.opacity = Math.random() < 0.1 ? 0.1 : 0.55; }
   lightsUpdate(t);
@@ -4342,13 +4569,13 @@ function frame(now) {
   let fade = 0, stat = 0;
   if (state === 'transition') { stat = Math.min(1, transT / 1.2) * (transT < 1.8 ? 1 : Math.max(0, 1 - (transT - 1.8) / 0.8)); fade = transT < 1.6 ? transT / 1.6 : Math.max(0, 1 - (transT - 1.6) / 1); film.uniforms.fadeColor.value.set(LV === 3 ? 0xffffff : 0x000000); }
   if (state === 'dying' && DEATH && DEATH.drop) { // a one-frame flash as it hits, the picture tearing, then the tape giving out
-    const u = transT; stat = clamp((u - 1.45) / 0.7, 0, 1) * 0.8 + (u > 0.08 && u < 0.2 ? 0.6 : 0) + (DEATH.landed && u < 0.95 ? 0.5 : 0);
-    fade = u > 0.075 && u < 0.11 ? 0.5 : clamp((u - 2.05) / 0.5, 0, 1); film.uniforms.fadeColor.value.set(u < 0.2 ? 0xffffff : 0x000000);
+    const u = transT; stat = (u > 0.08 && u < 0.2 ? 0.6 : 0) + clamp((u - 0.42) / 0.2, 0, 1);
+    fade = u < 0.075 ? 1 : clamp((u - 0.66) / 0.12, 0, 1); film.uniforms.fadeColor.value.set(0x000000); // the hit cuts to black for a frame, never white
     film.uniforms.ab.value += clamp(1 - Math.abs(u - 0.15) / 0.25, 0, 1) * 0.03; film.uniforms.warp.value += clamp(1 - Math.abs(u - 0.15) / 0.3, 0, 1) * 2;
   }
-  else if (state === 'dying') { stat = clamp((transT - 0.5) / 1, 0, 1); fade = clamp((transT - 1.2) / 0.6, 0, 1); film.uniforms.fadeColor.value.set(0x000000); }
-  if (state === 'dead' || state === 'ending') { fade = 1; film.uniforms.fadeColor.value.set(state === 'ending' ? 0xffffff : 0x000000); }
-  if (state === 'play' && levelTime < 1) { fade = 1 - levelTime; film.uniforms.fadeColor.value.set(0x000000); }
+  else if (state === 'dying') { stat = clamp((transT - 0.3) / 0.3, 0, 1); fade = clamp((transT - 0.62) / 0.15, 0, 1); film.uniforms.fadeColor.value.set(0x000000); }
+  if (state === 'ending') { stat = clamp(transT / 0.4, 0, 1); fade = clamp((transT - 0.5) / 0.4, 0, 1); film.uniforms.fadeColor.value.set(0x000000); }
+  if (state === 'play' && levelTime < fadeLen) { fade = 1 - levelTime / fadeLen; film.uniforms.fadeColor.value.set(0x000000); }
   if (state === 'play' && creature.active && creature.seen && creature.mesh && creature.mesh.userData.kind === 'hood') { const near = clamp(1 - Math.hypot(creature.x - player.x, creature.z - player.z) / 10, 0, 1); stat = Math.max(stat, near * 0.3); film.uniforms.grain.value += near * 0.12; film.uniforms.ab.value += near * 0.01; }
   if (flashT > 0) { flashT -= dt; stat = Math.max(stat, flashT * 1.6); film.uniforms.ab.value += flashT * 0.04; film.uniforms.warp.value += flashT * 3; }
   if (DIR.ev && DIR.ev.kind === 'skip' && !DIR.ev.done) stat = Math.max(stat, Math.sin(Math.min(1, DIR.ev.t / 0.5) * Math.PI) * 0.9);
@@ -4359,7 +4586,7 @@ function frame(now) {
   if(software)renderer.draw(scene,camera,player,save,LV,fade,stat,t,MAT,flashlight,myBody,renderer.roomAmbient);
   else {
     updateDust(t);
-    camera.updateMatrixWorld();wetMirror(LV,ArcQuality.reflections?Math.max(1,save.quality):0,t,[flashVM,armVM,dust.points]);
+    camera.updateMatrixWorld();wetMirror(LV,ArcQuality.reflections&&TIER.mirror?Math.max(1,save.quality):0,t,[flashVM,armVM,dust.points]);
     const jitter=save.quality===4&&aoPass.enabled&&!save.calm;
     if(jitter){
      let n=temporalFrame++%8;
@@ -4367,7 +4594,9 @@ function frame(now) {
      camera.projectionMatrix.elements[9]=([.333,.667,.111,.444,.778,.222,.556,.889][n]-.5)*2/canvas.height;
      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     }
+    const pr0 = performance.now(); PERF.upd[(PERF.n - 1 + 240) % 240] = pr0 - pf0;
     composer.render(dt);if(jitter)camera.updateProjectionMatrix();
+    PERF.sub[(PERF.n - 1 + 240) % 240] = performance.now() - pr0; PERF.calls = renderer.info.render.calls; PERF.tris = renderer.info.render.triangles;
   }
   drawHUD();
 }
@@ -4387,8 +4616,7 @@ function syncSettings(){ syncMenuFooter();
       if(el.type==='range')el.previousElementSibling.value=k==='sens'?v.toFixed(1)+'×':k==='fov'?v+'°':Math.round(v*100)+'%';
     }
   }
-  if (duckT > 0) duckT -= dt;
-  if(master)master.gain.value=save.volume*(duckT > 0 ? 0.04 : 1);
+  if(master)master.gain.value=save.volume;
 }
 function setupMenus(){
   function refreshTitle(){
@@ -4399,11 +4627,12 @@ function setupMenus(){
   $('newGame').onclick=()=>{if(valid)$('replace').showModal();else newGame();};
   }
   refreshTitle();
+  goToTitleRef=goToTitle;
   function goToTitle(){
     if (devBeacon)devBeacon.visible=false;
     if (hallMesh) hallMesh.visible=false;
     state='menu'; unlock();DEV.on=false;
-    $('menu').hidden=false; $('pause').hidden=$('end').hidden=$('death').hidden=true;
+    $('menu').hidden=false; $('pause').hidden=true;
     document.body.classList.add('titleScreen');document.body.classList.remove('playing');
     hctx.clearRect(0,0,innerWidth,innerHeight);refreshTitle();syncSettings();
     if(AC)AC.suspend();
@@ -4427,14 +4656,6 @@ function setupMenus(){
   };
   $('resume').onclick=()=>{ $('pause').hidden=true;state='play';ensureAudio();lock(); };
   $('quit').onclick=()=>{persist(false);goToTitle();};
-  $('retry').onclick=()=>{
-    $('death').hidden=true;player.mind=100;player.battery=Math.max(player.battery,60);
-    beginLevel(LID,true,{level:LID,seed,exit:[exitCell.i,exitCell.j],picked:[...picked],retry:true});
-  };
-  $('deathMenu').onclick=()=>{
-    save.checkpoint={level:LID,seed,exit:[exitCell.i,exitCell.j],picked:[...picked],retry:true};persist(false);goToTitle();
-  };
-  $('endMenu').onclick=goToTitle;
   $('noteClose').onclick=closeNote;
   $('journalClose').onclick=()=>{$('journal').hidden=true;state='play';lock();};
   const slider=(label,k,min,max,step)=>'<label>'+label+'<output></output><input type="range" data-k="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>';
@@ -4461,7 +4682,7 @@ loadingStatus.textContent='Developing film…';
 await new Promise(resolve=>setTimeout(resolve,25));
 const images=await plates;
 buildTextures(images);
-surfaceMaps(TX,images,{cnv,tex,normalMap,ihash,software});
+surfaceMaps(TX,images,{cnv,tex,normalMap,ihash,software,size:TIER.texSize});
 TX.leak=dampDecal();
 buildMaterials();
 const wetMirror=software?null:roomMirror(renderer,scene,camera,MAT);
@@ -4721,7 +4942,7 @@ function guestTick(dt) {
 function beginOnlineRound(sd, ex) {
   networkSession=true; document.body.classList.remove('titleScreen');
   save.elapsed=0;save.notes=[];ensureAudio(); clearAvatars();
-  $$('online').hidden = true; $$('roundEnd').hidden = true; $$('menu').hidden = true; $$('death').hidden = true; $$('end').hidden = true;
+  $$('online').hidden = true; $$('roundEnd').hidden = true; $$('menu').hidden = true;
   setupLevel(0, false, sd, ex);
   save.water = 1; save.batteries = 1; player.battery = 100; player.mind = 100;
   // the monster starts out in the rooms, well away from where the survivors wake up
@@ -4803,7 +5024,7 @@ function leaveOnline() {
   $$('reQuit').onclick = leaveOnline;
 }
 
-window.__bk = { die, get transT() { return transT; }, DIR, directorFire, get itemList() { return itemList; }, get interactTarget() { return interactTarget; }, interact, creature, devSpawnMonster, pitCell, crawlHole, inHole, collide, edge, composer, OUT, setLevelTime: (t) => { levelTime = t; }, get exitCell() { return exitCell; }, get state() { return state; }, get tallMesh() { return tallMesh; }, get pitFade() { return pitFade; }, renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
+window.__bk = { ending, get graceT() { return graceT; }, get levelTime() { return levelTime; }, get state() { return state; }, pauseSolo, PERF, get chunkCount() { return chunks.size; }, die, get transT() { return transT; }, DIR, directorFire, get itemList() { return itemList; }, get interactTarget() { return interactTarget; }, interact, creature, devSpawnMonster, pitCell, crawlHole, inHole, collide, edge, composer, OUT, setLevelTime: (t) => { levelTime = t; }, get exitCell() { return exitCell; }, get state() { return state; }, get tallMesh() { return tallMesh; }, get pitFade() { return pitFade; }, renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
 
 // stir the Poolrooms water: a wake behind you as you wade, a big splash when you drop in, and drips from the ceiling far above
 function stirWater(dt) {

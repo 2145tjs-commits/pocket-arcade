@@ -52,6 +52,11 @@ const LuminosityHighPassShader = {
 		void main() {
 
 			vec4 texel = texture2D( tDiffuse, vUv );
+			// a single NaN / Inf or absurdly bright pixel would blow the whole screen out to white through the blur:
+			// comparisons with NaN are false, so NaN falls to 0 and anything above 24 is capped
+			texel.r = texel.r < 24.0 ? max( texel.r, 0.0 ) : ( texel.r >= 24.0 ? 24.0 : 0.0 );
+			texel.g = texel.g < 24.0 ? max( texel.g, 0.0 ) : ( texel.g >= 24.0 ? 24.0 : 0.0 );
+			texel.b = texel.b < 24.0 ? max( texel.b, 0.0 ) : ( texel.b >= 24.0 ? 24.0 : 0.0 );
 
 			float v = luminance( texel.xyz );
 
