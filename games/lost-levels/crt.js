@@ -37,9 +37,19 @@ export async function createCRT({ renderer, TX, actions, sound, cheap }) {
   const rep = (m, x, y) => { for (const k of ['map', 'normalMap']) if (m[k]) { m[k] = m[k].clone(); m[k].wrapS = m[k].wrapT = THREE.RepeatWrapping; m[k].repeat.set(x, y); m[k].needsUpdate = true; } };
   rep(wall, 3, 1); rep(carpet, 5, 5); rep(ceil, 3.3, 3.3);
 
-  /* ---------------- the office: photoscanned furniture (Poly Haven, CC0) ---------------- */
+  /* ---------------- the room behind the set: rendered offline in Blender (Cycles) ----------------
+     Three light layers of the same frame, linear and halved for headroom: what the room gets from the red sign and the
+     doorway (amb), from the ceiling tube (tube) and from the CRT (screen). They're mixed live, so the tube still
+     flickers and the desk only glows green while the set is on. The glass itself is drawn on top in 3D from a camera
+     that matches Blender's exactly; the set is kept as a depth mask so its bezel still covers the glass's edge. */
+  const PRE = { cam: new THREE.Vector3(0.0, 1.17, 0.36), look: new THREE.Vector3(-0.01, 1.06, -0.3), tanH: Math.tan(Math.PI / 6), aspect: 2 };
+  const BG = await (async () => {
+    const tl = new THREE.TextureLoader(), ld = (n) => new Promise((res) => tl.load('title/' + n + '.webp', (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; res(t); }, undefined, () => res(null)));
+    const [a, tu, sc] = await Promise.all(['amb', 'tube', 'screen'].map(ld)); return a && tu && sc ? { a, t: tu, s: sc } : null;
+  })();
+  /* ---------------- the office: photoscanned furniture (Poly Haven, CC0); only the set is needed over the render ---------------- */
   const loader = new GLTFLoader();
-  const load = (n) => new Promise((res) => loader.load('models/ph/' + n + '.glb', (g) => res(g.scene), undefined, () => res(null)));
+  const load = (n) => (BG && n !== 'television_02' ? Promise.resolve(null) : new Promise((res) => loader.load('models/ph/' + n + '.glb', (g) => res(g.scene), undefined, () => res(null))));
   const [tv, desk, fixture, notepads, lamp, plant, chair, box, shelves] = await Promise.all(['television_02', 'metal_office_desk', 'mounted_fluorescent_lights', 'office_notepads', 'desk_lamp_arm_01', 'potted_plant_01', 'SchoolChair_01', 'cardboard_box_01', 'steel_frame_shelves_01'].map(load));
   const place = (o, x, y, z, ry = 0, s = 1) => { if (!o) return null; o.position.set(x, y, z); o.rotation.y = ry; o.scale.setScalar(s); o.traverse((m) => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; } }); scene.add(o); return o; };
   const room = new THREE.Group(); scene.add(room);
@@ -118,7 +128,7 @@ export async function createCRT({ renderer, TX, actions, sound, cheap }) {
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
-  const screen = new THREE.Mesh(glassGeo(), screenMat); screen.position.set(SC.x, SC.y, SC.z); mon.add(screen);
+  const screen = new THREE.Mesh(glassGeo(), screenMat); screen.name = 'crtGlass'; screen.position.set(SC.x, SC.y, SC.z); mon.add(screen);
   const glow = new THREE.PointLight(0xa8ffc0, 0, 1.4, 2); glow.position.set(SC.x, SC.y - 0.06, SC.z + 0.45); mon.add(glow); // a faint spill on the keyboard and desk
 
   /* ---------------- keyboard and mouse ---------------- */
@@ -163,6 +173,25 @@ export async function createCRT({ renderer, TX, actions, sound, cheap }) {
   const fixGlow = [];
   if (fixture) fixture.traverse((m) => { if (m.isMesh) { m.material = m.material.clone(); m.material.emissive = new THREE.Color(0xf2f6ff); m.material.emissiveIntensity = 0; fixGlow.push(m.material); } });
   const fix = { material: { color: { setScalar(v) { for (const m of fixGlow) m.emissiveIntensity = 0.55 * v; } } } };
+  const bgU = { tA: { value: BG?.a }, tT: { value: BG?.t }, tS: { value: BG?.s }, gA: { value: 1 }, gT: { value: 1 }, gS: { value: 1 }, off: { value: new THREE.Vector2() }, scl: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, fade: { value: 1 } };
+  const bgScene = new THREE.Scene(), bgCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  if (BG) {
+    const bgMat = new THREE.ShaderMaterial({ uniforms: bgU, depthTest: false, depthWrite: false, toneMapped: false,
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+      fragmentShader: `
+        uniform sampler2D tA, tT, tS; uniform float gA, gT, gS, time, fade; uniform vec2 off, scl; varying vec2 vUv;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+        void main(){
+          vec2 uv = off + vUv * scl; vec3 c = vec3(0.0);
+          if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) c = (texture2D(tA, uv).rgb * gA + texture2D(tT, uv).rgb * gT + texture2D(tS, uv).rgb * gS) * 2.0;
+          c = clamp(c / (1.0 + c) * 1.25, 0.0, 1.0);                                                                  // a soft shoulder, the look the render was judged by
+          vec2 q = vUv - 0.5; c *= 1.0 - 0.22 * smoothstep(0.3, 0.9, dot(q, q) * 2.0);
+          c *= 1.0 + (h(floor(vUv * vec2(960.0, 540.0)) + fract(time * 9.0) * 17.0) - 0.5) * 0.06;                    // a little grain
+          gl_FragColor = vec4(c * fade, 1.0);
+          #include <colorspace_fragment>
+        }` });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bgMat); quad.frustumCulled = false; bgScene.add(quad);
+  }
   /* ---------------- the terminal ---------------- */
   const fontReady = (async () => { try { const f = new FontFace('VT323', 'url(fonts/VT323.woff2)'); await f.load(); document.fonts.add(f); } catch { /* falls back to monospace */ } })();
   const photos = {}; // surveillance stills of each level, made green and grainy once
@@ -309,8 +338,17 @@ export async function createCRT({ renderer, TX, actions, sound, cheap }) {
   }
 
   /* ---------------- animation ---------------- */
-  const PTR = { x: 0, y: 0 }, ANIM = { enter: null, off: null }; let lean = 0;
-  const api = { active: true, scene, camera: cam };
+  const PTR = { x: 0, y: 0 }, ANIM = { enter: null, off: null }, FL = { t: 3, burst: 0 }; let lean = 0;
+  const api = { active: true, scene, camera: cam, prerendered: !!BG };
+  if (BG) { // only the glass is drawn live; the set masks it, everything else is in the render
+    scene.traverse((o) => { if (o.isMesh || o.isLight) o.visible = false; });
+    scene.background = null; scene.fog = null;
+    mon.traverse((m) => { if (m.isMesh && m !== screen && m !== led) { m.visible = true; m.material = new THREE.MeshBasicMaterial({ colorWrite: false }); m.renderOrder = -1; } });
+    screen.visible = true; screen.renderOrder = 1;
+  }
+  const q0 = new THREE.Quaternion(), _qd = new THREE.Quaternion(), _eu = new THREE.Euler(0, 0, 0, 'YXZ'), AIM = { y: 0, p: 0, zoom: 1 };
+  { const m = new THREE.Matrix4().lookAt(PRE.cam, PRE.look, new THREE.Vector3(0, 1, 0)); q0.setFromRotationMatrix(m); }
+  const baseFov = (asp) => Math.max(50, (2 * Math.atan(Math.tan((19 * Math.PI) / 180) / asp) * 180) / Math.PI); // 50 in landscape; wider on a narrow screen so the whole tube fits
   function enter(fn) { // lean in until the glass fills the view; the signal tears; the level begins
     sound?.key(); ANIM.enter = { t: 0, fn, from: cam.position.clone(), done: false };
   }
@@ -326,6 +364,13 @@ export async function createCRT({ renderer, TX, actions, sound, cheap }) {
     if (U.tear.value > 0) U.tear.value = Math.max(0, U.tear.value - dt * 3); else if (Math.random() < dt * 0.12) { U.tear.value = 1; U.tearY.value = Math.random(); }
     U.flick.value = (Math.random() - 0.5) * 0.03 + Math.sin(t * 1.3) * 0.02;
     // the ceiling tube flickers now and then
+    if (BG) { // a tube on its way out: it hums, dips, and now and then stutters for a moment
+      FL.t -= dt; if (FL.t <= 0) { FL.burst = Math.random() < 0.22 ? 0.2 + Math.random() * 0.5 : 0; FL.t = 4 + Math.random() * 7; }
+      if (FL.burst > 0) FL.burst -= dt;
+      const lv = FL.burst > 0 ? (Math.random() < 0.5 ? 0.05 : 0.7 + Math.random() * 0.3) : (Math.random() < dt * 0.3 ? 0.2 : 1);
+      bgU.gT.value = lv * (0.96 + Math.sin(t * 120) * 0.04); U.roomLevel.value = lv;
+      bgU.gS.value = U.power.value * (1 + U.flick.value * 2) + 0.01; bgU.time.value = t;
+    }
     const fl = Math.random() < dt * 0.4 ? 0.2 : 1; tube1.intensity = 2.3 * (fl < 1 ? 0.15 : 1) * (0.96 + Math.sin(t * 120) * 0.04); fix.material.color.setScalar(fl < 1 ? 0.25 : 1); U.roomLevel.value = fl;
     glow.intensity = 0.016 * U.power.value * (1 + U.flick.value);
     ledMat.color.setHex(U.power.value > 0.05 || !ANIM.off ? 0x45ff6a : 0x0a2a10); ledLight.intensity = 0.0025 * U.power.value;
@@ -333,7 +378,20 @@ export async function createCRT({ renderer, TX, actions, sound, cheap }) {
     const sway = new THREE.Vector3(Math.sin(t * 0.37) * 0.012 + PTR.x * 0.03, Math.sin(t * 1.1) * 0.004 + Math.sin(t * 0.23) * 0.006 - PTR.y * 0.015, Math.sin(t * 0.29) * 0.01);
     lean = S.view === 'boot' ? Math.max(0, lean - dt) : Math.min(1, lean + dt * 0.7);
     const ls = lean * lean * (3 - 2 * lean), base = SEAT.clone().lerp(NEAR, ls), look = LOOK.clone().lerp(NLOOK, ls);
-    if (ANIM.enter) {
+    if (BG) {
+      const sy = Math.sin(t * 0.37) * 0.007 + Math.sin(t * 0.13) * 0.004 + PTR.x * 0.022, sp = Math.sin(t * 0.23) * 0.004 + Math.sin(t * 1.1) * 0.0016 - PTR.y * 0.013;
+      let ay = sy, ap = sp, zoom = 1;
+      if (ANIM.enter) { // turn to the glass and close in on it until it's all there is
+        const e = ANIM.enter; e.t += dt; const k = Math.min(1, e.t / 0.9), s = k * k * (3 - 2 * k);
+        const g = screen.getWorldPosition(new THREE.Vector3()).sub(PRE.cam).applyQuaternion(q0.clone().invert());
+        ay = sy + (Math.atan2(g.x, -g.z) - sy) * s; ap = sp + (Math.atan2(g.y, Math.hypot(g.x, g.z)) - sp) * s; zoom = 1 - s * 0.56;
+        if (e.t > 0.75) { U.tear.value = 1; U.tearY.value = Math.random(); }
+        bgU.fade.value = 1 - Math.max(0, (e.t - 0.6) / 0.4);
+        if (e.t > 1.0 && !e.done) { e.done = true; api.active = false; e.fn(); }
+      } else bgU.fade.value = 1;
+      AIM.y = ay; AIM.p = ap; AIM.zoom = zoom;
+      cam.position.copy(PRE.cam); _eu.set(ap, -ay, 0); cam.quaternion.copy(q0).multiply(_qd.setFromEuler(_eu));
+    } else if (ANIM.enter) {
       const e = ANIM.enter; e.t += dt; const k = Math.min(1, e.t / 0.9), s = k * k * (3 - 2 * k);
       const sc = screen.getWorldPosition(new THREE.Vector3()), target = sc.clone().add(new THREE.Vector3(0, 0, 0.2));
       cam.position.lerpVectors(base.add(sway), target, s); cam.lookAt(sc.x, sc.y, sc.z - 0.3);
@@ -344,10 +402,21 @@ export async function createCRT({ renderer, TX, actions, sound, cheap }) {
     }
     draw(dt); termTex.needsUpdate = true;
   };
-  api.render = () => { cam.aspect = innerWidth / innerHeight; cam.fov = cam.aspect < 1.2 ? 64 : 50; cam.updateProjectionMatrix(); const ex = renderer.toneMappingExposure; renderer.toneMappingExposure = 0.95; renderer.render(scene, cam); renderer.toneMappingExposure = ex; };
+  api.render = () => {
+    const asp = innerWidth / innerHeight, ex = renderer.toneMappingExposure; renderer.toneMappingExposure = 0.95;
+    if (!BG) { cam.aspect = asp; cam.fov = asp < 1.2 ? 64 : 50; cam.updateProjectionMatrix(); renderer.render(scene, cam); renderer.toneMappingExposure = ex; return; }
+    // the same pinhole as Blender's, narrower: the backdrop is a window cut from the wide render, moved as the camera turns
+    const f = baseFov(asp) * AIM.zoom, th = Math.tan((f * Math.PI) / 360);
+    cam.aspect = asp; cam.fov = f; cam.updateProjectionMatrix();
+    bgU.scl.value.set((asp * th) / (PRE.aspect * PRE.tanH), th / PRE.tanH);
+    bgU.off.value.set(0.5 - bgU.scl.value.x / 2 + Math.tan(AIM.y) / (2 * PRE.aspect * PRE.tanH), 0.5 - bgU.scl.value.y / 2 + Math.tan(AIM.p) / (2 * PRE.tanH));
+    const ac = renderer.autoClear; renderer.autoClear = false; renderer.setClearColor(0x000000, 1); renderer.clear();
+    renderer.render(bgScene, bgCam); renderer.render(scene, cam);
+    renderer.autoClear = ac; renderer.toneMappingExposure = ex;
+  };
   api.setScreen = (x, y, z, w, h) => { Object.assign(SC, { x, y, z, w, h }); screen.geometry.dispose(); screen.geometry = glassGeo(); screen.position.set(x, y, z); };
   api.skip = () => { U.power.value = 1; S.boot = 99; S.view = 'main'; lean = 1; };
-  api.onKey = onKey; api.onPointer = onPointer; api.fontReady = fontReady;
+  api.onKey = onKey; api.onPointer = onPointer; api.fontReady = fontReady; api.scene = scene; api.cam = cam; api.term = term;
   api.view = () => S.view; api.open = (v) => { S.view = v; S.sel = 0; S.boot = 99; };
   return api;
 }

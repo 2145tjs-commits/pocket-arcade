@@ -13,3 +13,7 @@ steel_frame_shelves_01   https://polyhaven.com/a/steel_frame_shelves_01
 
 The keyboard, mouse, cables and terminal screen are built in code (crt.js).
 Terminal font: VT323 by Peter Hull, SIL Open Font License 1.1 (fonts/VT323-OFL.txt).
+
+The title screen's room (title/*.webp) is rendered offline in Blender (Cycles) from these same models plus the
+game's own keyboard, cables and room, in three light layers that the game mixes live. The figure in the doorway is
+one of Level !'s procedural creatures (horde.js).

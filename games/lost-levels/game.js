@@ -14,6 +14,7 @@ import { SMAAPass } from './vendor/postprocessing/SMAAPass.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { createWater } from './water.js';
 import { createCRT } from './crt.js';
+import { createRunLevel } from './runlevel.js';
 import { GradeShader, createDust, setGrade, beamGeometry, beamMaterial, flashlightCookie, AOShader } from './fx.js';
 // Level 1's monster: a loaded model, all black
 import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
@@ -703,10 +704,7 @@ function blockOpens(bi, bj) {
   blockCache.set(key, set); return set;
 }
 function edgeRaw(kind, i, j) {
-  if (L.run) { // the hallway: cells j = 0 from the back wall (i = -1) to the exit room; everything else is solid
-    if (kind === 1) return (j === 0 || j === -1) && i >= -1 && i <= exitCell.i + 1;
-    return j === 0 && (i === -2 || i === exitCell.i + 1);
-  }
+  if (L.run) return RUNL.wall(kind, i, j); // Level !: solid everywhere except between consecutive cells of the route
   if (nearStart(i, j) && nearStart(kind === 0 ? i + 1 : i, kind === 1 ? j + 1 : j)) return false;
   if (nearExit(i, j) || nearExit(kind === 0 ? i + 1 : i, kind === 1 ? j + 1 : j)) return false;
   if (closetEdge(kind, i, j)) return true;
@@ -748,7 +746,7 @@ function buildExitField() {
   }
   exitField = { i0, j0, i1, j1, w, d };
 }
-function exitSteps(i, j) { const F = exitField; if (!F || i < F.i0 || i > F.i1 || j < F.j0 || j > F.j1) return -1; return F.d[(j - F.j0) * F.w + (i - F.i0)]; }
+function exitSteps(i, j) { if (L.run) return RUNL.stepsLeft(i, j); const F = exitField; if (!F || i < F.i0 || i > F.i1 || j < F.j0 || j > F.j1) return -1; return F.d[(j - F.j0) * F.w + (i - F.i0)]; }
 // an arrow only goes where the way out really heads toward the exit: a straight-line direction within ~65 degrees of it
 const towardExit = (i, j, di, dj) => { const ex = exitCell.i - i, ez = exitCell.j - j, d = Math.hypot(ex, ez) || 1; return (ex * di + ez * dj) / d > 0.42; };
 // walls only: what sight and light pass through (a pit doesn't block either)
@@ -758,7 +756,7 @@ const open = (i, j, di, dj) => !bigPit(i + di, j + dj) && openW(i, j, di, dj);
 function pillar(i, j) {
   if (bigPit(i, j) || closet(i, j)) return 0;
   if (LV === 0 && inBig(i, j)) { const a = blkA(i), b = blkA(j); return (a === 1 || a === 4) && (b === 1 || b === 4) && !bigPit(i, j) ? 0.42 : 0; }
-  if (L.run) return j === 0 && i > 2 && i < exitCell.i - 1 && i % 9 !== 4 && chash(20, i, 0) < 0.42 ? 0.5 : 0; // junk to weave round
+  if (L.run) return 0; // Level !'s obstacles are its own (runlevel.js)
   if (nearStart(i, j) || nearExit(i, j)) return 0;
   if (LV === 0) return chash(20, i, j) < 0.035 ? 0.32 : 0;
   if (LV === 4) return !house(i, j) && chash(155, i, j) < 0.1 ? 0.24 : 0; // a lollipop tree
@@ -855,7 +853,7 @@ function lightInRaw(i, j) {
   if (darkZone(i, j)) return null;
   if (L.office) return chash(31, i, j) < (nearStart(i, j) ? 0.85 : 0.62) ? { off: chash(32, i, j) < 0.13, flicker: chash(33, i, j) < 0.14 } : null; // a lot of dead and dying panels
   if (LV === 4) return null; // daylight, no lamps
-  if (L.run) return j === 0 && i >= -1 ? { off: false, flicker: chash(33, i, j) < 0.18 } : null;
+  if (L.run) return RUNL.light(i, j);
   if (LV!==3 && i===0 && j===0) return {off:false,flicker:false};
   if (LID === 5) return chash(31, i, j) < 0.6 ? { off: chash(32, i, j) < 0.08, flicker: chash(33, i, j) < 0.12 } : null; // fewer, warmer bulbs
   if (LV === 0) return chash(31,i,j)<(nearStart(i,j) ? .81:.59+cnoise(i*.27,j*.27,89)*.3) ? { off: chash(32, i, j) < 0.04, flicker: chash(33, i, j) < 0.07 } : null;
@@ -961,6 +959,26 @@ function buildMaterials() {
   MAT.deep = new THREE.MeshStandardMaterial({ color: 0x3aa6b8, transparent: true, opacity: 0.2, roughness: 0.04, metalness: 0.35, normalMap: TX.waterN, normalScale: new THREE.Vector2(0.5, 0.5), depthWrite: false });
   MAT.water = new THREE.MeshStandardMaterial({ color: 0x7fd6e6, transparent: true, opacity: 0.55, roughness: 0.05, metalness: 0.4, normalMap: TX.waterN, normalScale: new THREE.Vector2(0.4, 0.4), depthWrite: false });
   water.patch(MAT.deep, 1); water.patch(MAT.water, 0.8);
+  runMaterials(baked);
+}
+// Level !: a lit EXIT sign, red emergency lenses, vinyl and rubber, curtains, door veneer, wet floors, blood
+function runMaterials(baked) {
+  const cv = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  TX.exitSign = cv(256, 96, (g, w, h) => { g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, w, h); g.fillStyle = '#d0140c'; g.font = 'bold 74px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EXIT', w / 2, h / 2 + 4); g.strokeStyle = '#d0140c'; g.lineWidth = 5; g.strokeRect(8, 8, w - 16, h - 16); });
+  TX.veneer = cv(256, 512, (g, w, h) => { g.fillStyle = '#9a7650'; g.fillRect(0, 0, w, h); for (let k = 0; k < 140; k++) { const x = Math.random() * w; g.strokeStyle = `rgba(${60 + Math.random() * 40},${40 + Math.random() * 25},${20 + Math.random() * 15},${0.08 + Math.random() * 0.15})`; g.lineWidth = 1 + Math.random() * 3; g.beginPath(); g.moveTo(x, 0); for (let y = 0; y <= h; y += 32) g.lineTo(x + Math.sin(y * 0.02 + k) * 6, y); g.stroke(); } });
+  TX.cloth = cv(256, 256, (g, w, h) => { g.fillStyle = '#7fa6a0'; g.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 32) { g.fillStyle = 'rgba(255,255,255,0.1)'; g.fillRect(x, 0, 14, h); } for (let k = 0; k < 2000; k++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.06})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); } });
+  const splat = (col, n, rough) => cv(256, 256, (g, w, h) => { g.fillStyle = col; for (let k = 0; k < n; k++) { const a = Math.random() * 6.28, d = Math.random() ** 1.6 * 100, r = 6 + Math.random() * (rough ? 26 : 40); g.globalAlpha = 0.25 + Math.random() * 0.5; g.beginPath(); g.arc(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, r, 0, 6.28); g.fill(); } });
+  TX.spill = splat('#ffffff', 60, false); TX.blood = splat('#ffffff', 90, true);
+  MAT.exitSign = new THREE.MeshBasicMaterial({ map: TX.exitSign, color: new THREE.Color(1.7, 1.6, 1.55), toneMapped: false });
+  MAT.redLamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.2, 0.12), vertexColors: true, toneMapped: false });
+  MAT.rubber = baked(new THREE.MeshStandardMaterial({ color: 0x3a3c3e, roughness: 0.6, vertexColors: true }));
+  MAT.cloth = baked(new THREE.MeshStandardMaterial({ map: TX.cloth, roughness: 0.95, vertexColors: true, side: THREE.DoubleSide }));
+  MAT.veneer = baked(new THREE.MeshStandardMaterial({ map: TX.veneer, roughness: 0.6, vertexColors: true }));
+  MAT.spill = baked(new THREE.MeshStandardMaterial({ map: TX.spill, color: 0x2c2a24, transparent: true, opacity: 0.8, roughness: 0.04, metalness: 0.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, vertexColors: true }));
+  MAT.blood = baked(new THREE.MeshStandardMaterial({ map: TX.blood, color: 0x4a0806, transparent: true, opacity: 0.9, roughness: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, vertexColors: true }));
+  MAT.paintR = baked(new THREE.MeshStandardMaterial({ color: 0x9c1e18, roughness: 0.45, metalness: 0.2, vertexColors: true }));
+  MAT.green = baked(new THREE.MeshStandardMaterial({ color: 0x2f6b3a, roughness: 0.35, metalness: 0.4, vertexColors: true }));
+  MAT.yellow = baked(new THREE.MeshStandardMaterial({ color: 0xe8c21a, roughness: 0.4, vertexColors: true, side: THREE.DoubleSide }));
 }
 
 /* ================= geometry builder ================= */
@@ -1564,6 +1582,7 @@ const BOUNCE = [
   { k: 0, floor: [1, 1, 1], wall: [1, 1, 1], fill: 0 },
 ];
 function lightsForBake(i, j) {
+  if (L.run) return RUNL.bakeLights(i, j);
   const cs = L.cs, P = L.bake, cx = (i + 0.5) * cs, cz = (j + 0.5) * cs;
   if (abyss(i, j)) return mod(i, 3) === 0 && mod(j, 3) === 0 ? [{ x: cx, y: HIGH - 0.3, z: cz, I: 1.1, R: 32, r0: 11, noLos: true, col: P.col }] : [];
   const li = lightIn(i, j); if (!li || li.off) return [];
@@ -1572,7 +1591,9 @@ function lightsForBake(i, j) {
   const fa = BOUNCE[LV].floor, bounce = { x: cx, y: 0.04, z: cz, I: lamp.I * BOUNCE[LV].k, R: P.R * 0.8, r0: P.r0 * 1.6, col: [lamp.col[0] * fa[0], lamp.col[1] * fa[1], lamp.col[2] * fa[2]], bounce: true };
   return [lamp, bounce];
 }
+const RUN_BOUNCE = { k: 0.3, floor: [0.7, 0.7, 0.7], wall: [0.85, 0.86, 0.86], fill: 0.1 };
 function makeBaker(i0, j0) {
+  const BO = L.run ? RUN_BOUNCE : BOUNCE[LV];
   const cs = L.cs, P = L.bake, m = Math.ceil(Math.max(P.R, LV === 3 ? 38 : 0) / cs) + 1, bucket = new Map();
   for (let i = i0 - m; i < i0 + N + m; i++) for (let j = j0 - m; j < j0 + N + m; j++) { const ls = lightsForBake(i, j); if (ls.length) bucket.set(i * 100003 + j, ls); }
   const mm = Math.ceil(Math.max(P.R, LV === 3 ? 38 : 0) / cs);
@@ -1590,7 +1611,7 @@ function makeBaker(i0, j0) {
         if (l.bounce && ny > 0.5) continue; // the floor doesn't light itself
         const k = (l.I / (1 + (d / l.r0) * (d / l.r0))) * smooth(1 - d / l.R) * wrap;
         r += k * l.col[0]; g += k * l.col[1]; b += k * l.col[2];
-        if (!l.bounce) { const f = k * BOUNCE[LV].fill; fr += f * BOUNCE[LV].wall[0]; fg += f * BOUNCE[LV].wall[1]; fb += f * BOUNCE[LV].wall[2]; }
+        if (!l.bounce) { const f = k * BO.fill; fr += f * BO.wall[0]; fg += f * BO.wall[1]; fb += f * BO.wall[2]; }
       }
     }
     // light that has bounced off the walls fills in the room, tinted their color; corners get less of everything
@@ -1707,12 +1728,13 @@ let lightList = [], itemList = [], picked = new Set(), exitObj = null;
 function buildChunk(cx, cz) { const g = buildChunkGen(cx, cz); let r; do r = g.next(); while (!r.done); return r.value; }
 function* buildChunkGen(cx, cz) {
   const cs = L.cs, wh = L.wh, t = LV === 2 ? 0.16 : 0.11, ts = LV === 1 ? 4 : LV === 2 ? 2 : LV === 3 ? 1.6 : LV === 4 ? 1.4 : L.wall === 'wallpaper' ? 1.15 : 2.45; // wallpaper at its real print size: stripes about 17 cm wide
-  const B = { plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), off0: new Builder(), off1: new Builder(), off2: new Builder(), off3: new Builder(), off4: new Builder(), off5: new Builder(), screen: new Builder(), outlet:new Builder(), louver:new Builder(), tbar:new Builder(), hazard:new Builder(), stencil:new Builder(), lane:new Builder(), dust:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
+  const B = { sign: new Builder(), red: new Builder(), rubber: new Builder(), cloth: new Builder(), veneer: new Builder(), spill: new Builder(), blood: new Builder(), paintR: new Builder(), green: new Builder(), yellow: new Builder(), plant: new Builder(), bush: new Builder(), steel: new Builder(), sheet: new Builder(), door: new Builder(), party0: new Builder(), party1: new Builder(), party2: new Builder(), party3: new Builder(), party4: new Builder(), off0: new Builder(), off1: new Builder(), off2: new Builder(), off3: new Builder(), off4: new Builder(), off5: new Builder(), screen: new Builder(), outlet:new Builder(), louver:new Builder(), tbar:new Builder(), hazard:new Builder(), stencil:new Builder(), lane:new Builder(), dust:new Builder(), cabinet:new Builder(), leak:new Builder(), roof: new Builder(), bark: new Builder(), leaf: new Builder(), paint: new Builder(), win: new Builder(), glow: new Builder(), wall: new Builder(), floor: new Builder(), ceil: new Builder(), trim: new Builder(), light: new Builder(), pipe: new Builder(), arrow: new Builder(), water: new Builder(), deep: new Builder() };
   const words = [];
   const grp = new THREE.Group(), lights = [], items = [];
   const i0 = cx * N, j0 = cz * N;
   for (let i = i0; i < i0 + N; i++) { yield 0; for (let j = j0; j < j0 + N; j++) { // pauses after each row of cells when built a slice at a time
     if (abyss(i, j)) { buildAbyssCell(B, i, j, i * cs, j * cs, (i + 1) * cs, (j + 1) * cs, lights); continue; }
+    if (L.run && !RUNL.isPath(i, j)) { runOuterWalls(B, i, j, t, ts, cs, wh); continue; } // Level !: the solid round the route only shows the faces that look into it
     const x0 = i * cs, z0 = j * cs, x1 = x0 + cs, z1 = z0 + cs, pool = poolCell(i, j), fy = pool ? -0.9 : 0;
     // floor with darker edges where walls meet it
     const wE = edge(0, i, j), wW = edge(0, i - 1, j), wN = edge(1, i, j), wS = edge(1, i, j - 1);
@@ -1815,14 +1837,14 @@ function* buildChunkGen(cx, cz) {
       if (LV === 1) underlotPillar(B, i, j, mx, mz, pr, wh); }
     if(LV===1)underlotDecor(B,i,j,x0,z0,x1,z1,wE,wW,wN,wS,t,wh);
     if(LV===0){ceilingDetails(B,i,j,x0,z0,wh,hole);ceilingGrid(B,i,j,x0,z0,wh,lightIn(i,j),cs);}
-    if(LV!==3 && LV!==4) {
+    if(LV!==3 && LV!==4 && !L.run) {
       if(wE)utilityWall(B,0,i,j,cs,t,wh,items);
       if(wN)utilityWall(B,1,i,j,cs,t,wh,items);
     }
     if (LID === 5) overgrow(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
     if (LID === 6) partyDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
     if (L.office) officeDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh, items);
-    if (L.run && j === 0 && i >= -1 && i <= exitCell.i) hallwayDecor(B, i, x0, z0, x1, z1, t, wh);
+    if (L.run) { const ri = []; RUNL.decor(B, i, j, lights, ri, picked, grp); for (const d of ri) items.push(makeItem(d.type, d.x, 0, d.z, d.key)); }
     // ceiling lights
     const li = lightIn(i, j);
     if (li) {
@@ -1843,7 +1865,7 @@ function* buildChunkGen(cx, cz) {
       lights.push({ i, j, x: mx, y: ly - 0.1, z: mz, off: li.off, flicker: li.flicker, start, count: 4, phase: chash(34, i, j) * 100, level: k });
     }
     // the same arrow painted on the floor, pointing along the shortest way out (needs two straight steps that way)
-    if (LV !== 3 && !pool && chash(60, i, j) < (LV === 2 ? 0.035 : LV === 1 ? 0.06 : 0.05) && Math.hypot(exitCell.i - i, exitCell.j - j) > 3) {
+    if (LV !== 3 && !L.run && !pool && chash(60, i, j) < (LV === 2 ? 0.035 : LV === 1 ? 0.06 : 0.05) && Math.hypot(exitCell.i - i, exitCell.j - j) > 3) {
       const d0 = exitSteps(i, j);
       if (d0 > 2) for (const [di, dj] of chash(61, i, j) < 0.5 ? [[1, 0], [0, 1], [-1, 0], [0, -1]] : [[0, -1], [-1, 0], [0, 1], [1, 0]]) {
         if (!open(i, j, di, dj) || exitSteps(i + di, j + dj) !== d0 - 1 || !towardExit(i, j, di, dj)) continue;
@@ -1885,7 +1907,7 @@ function* buildChunkGen(cx, cz) {
         const sameWay = ax * (tx * s) + az * (tz * s) > 0;
         const uv = sameWay ? [[0, 0], [1, 0], [1, 1], [0, 1]] : [[1, 0], [0, 0], [0, 1], [1, 1]];
         B.arrow.quad(p0, p1, p2, p3, [nx, 0, nz], uv, [1, 1, 1, 1]);
-      } else if (r > (L.run ? 0.78 : LID === 6 ? 0.9 : 0.962)) {
+      } else if (r > (L.run ? 0.9 : LID === 6 ? 0.9 : 0.962)) {
         const side = chash(54, i, j) < 0.5 ? -1 : 1, nx = kind === 0 ? side : 0, nz = kind === 1 ? side : 0, wx = kind === 0 ? x1 : x0 + cs / 2, wz = kind === 0 ? z0 + cs / 2 : z1;
         // most signs tell you how to get out of this level; the rest are old scrawls
         const pool = chash(56, i, j) < (dExit < 12 ? 0.9 : 0.65) || L.words >= 6 ? WORDS[L.words ?? LV] : WORDS.f;
@@ -1899,7 +1921,7 @@ function* buildChunkGen(cx, cz) {
     if (pit && hx > pit.x0 - 0.3 && hx < pit.x1 + 0.3 && hz > pit.z0 - 0.3 && hz < pit.z1 + 0.3) { hx = x0 + cs / 2; hz = z0 + cs / 2; }
     if (L.office && officeBoxes(i, j).some(([a, b, c, d]) => hx > a - 0.3 && hx < c + 0.3 && hz > b - 0.3 && hz < d + 0.3)) { hx = x0 + cs / 2; hz = z0 + cs / 2; }
     const key = `${LID}:${i}:${j}`;
-    if (L.run) { if (j === 0 && i > 0 && i % 9 === 4 && !picked.has(key)) items.push(makeItem('soda', x0 + cs / 2, 0, z0 + cs * (chash(63, i, j) < 0.5 ? 0.35 : 0.65), key)); }
+    if (L.run) { /* its cans, bars and bottles come from runlevel.js */ }
     else if (closet(i, j) && !picked.has(key)) { const r = chash(165, i, j), x = x0 + cs * 0.5, z = z0 + cs * 0.5; items.push(makeItem(r < 0.45 ? 'water' : r < 0.8 ? 'battery' : 'ration', x, 0, z, key)); }
     else if (!pool && !pit && !nearStart(i, j) && !picked.has(key)) {
       const r = chash(62, i, j), sw = L.soda ?? 0.006, rw = L.ration ?? 0.0012;
@@ -1911,10 +1933,11 @@ function* buildChunkGen(cx, cz) {
   } }
   // notes are placed along the way to the exit
   L.notes.forEach((n, k) => {
-    const f = LV === 3 ? 0.18 : (k + 1) / (L.notes.length + 1), ni = Math.round(exitCell.i * f), nj = Math.round(exitCell.j * f) + (k % 2 ? 1 : -1);
+    const f = LV === 3 ? 0.18 : (k + 1) / (L.notes.length + 1), rc = L.run ? RUNL.cellAt(f * 0.4) : null, ni = rc ? rc[0] : Math.round(exitCell.i * f), nj = rc ? rc[1] : Math.round(exitCell.j * f) + (k % 2 ? 1 : -1);
     if (ni >= i0 && ni < i0 + N && nj >= j0 && nj < j0 + N && !save.notes.includes(n) && !picked.has('note' + n)) items.push(makeItem('note', (ni + 0.5) * cs, floorAt((ni + 0.5) * cs, (nj + 0.5) * cs), (nj + 0.5) * cs, 'note' + n, n));
   });
   const baker = makeBaker(i0, j0);
+  if (L.run) for (const k of ['rubber', 'cloth', 'veneer', 'spill', 'blood', 'paintR', 'green', 'yellow']) if (B[k].v) yield* B[k].bakeGen(baker);
   for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak','tbar','hazard','stencil','lane','dust','plant','bush','steel','sheet','door','party0','party1','party2','party3','party4','off0','off1','off2','off3','off4','off5']) if (B[k].v) yield* B[k].bakeGen(baker);
   const add = (b, m, cast) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = !!cast; mesh.userData.floorLike = !cast; mesh.userData.staticRoom = true; grp.add(mesh); return mesh; } return null; };
   add(B.wall, MAT[L.wall], true); add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]);
@@ -1925,12 +1948,14 @@ function* buildChunkGen(cx, cz) {
   for (let k = 0; k < 5; k++) add(B['party' + k], MAT.party[k], true);
   for (let k = 0; k < 6; k++) add(B['off' + k], MAT.office[k], k !== 5); add(B.screen, MAT.screen);
   add(B.pipe, MAT.pipe, true); add(B.arrow, MAT.arrow); add(B.water, MAT.water); add(B.deep, MAT.deep);
+  if (L.run) { add(B.sign, MAT.exitSign); add(B.red, MAT.redLamp); add(B.rubber, MAT.rubber, true); add(B.cloth, MAT.cloth, true); add(B.veneer, MAT.veneer, true); add(B.spill, MAT.spill); add(B.blood, MAT.blood); add(B.paintR, MAT.paintR, true); add(B.green, MAT.green, true); add(B.yellow, MAT.yellow, true); }
   const lightMesh = add(B.light, MAT.light);
   for (const w of words) grp.add(w);
   for (const it of items) grp.add(it.mesh);
   if (exitCell.i >= i0 && exitCell.i < i0 + N && exitCell.j >= j0 && exitCell.j < j0 + N) grp.add(buildExit());
   worldGroup.add(grp);
   for (const l of lights) {
+    if (l.red) continue; // Level !'s wall lamps: no ceiling beam
     l.mesh = lightMesh;
     if (!software) { // a soft beam of light under each lamp
       const bm = beamMaterial(L.light, BEAM[LV].s), bd = BEAM[LV];
@@ -2023,11 +2048,17 @@ function makeItem(type, x, y, z, key, note) {
     wrap.traverse((o) => { if (o.isMesh) o.castShadow = true; }); g.add(wrap);
   }
   else if (type === 'water') { const b = new THREE.Mesh(itemGeo.water, itemMat.water); b.position.y = 0.12; g.add(b); const c = new THREE.Mesh(itemGeo.cap, itemMat.cap); c.position.y = 0.26; g.add(c); const lb = new THREE.Mesh(new THREE.CylinderGeometry(0.051, 0.051, 0.07, 12), itemMat.label); lb.position.y = 0.12; g.add(lb); }
+  else if (type === 'bar') { // a foil-wrapped energy bar, crimped at the ends
+    itemMat.bar = itemMat.bar || new THREE.MeshStandardMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#c8cdd2'; x.fillRect(0, 0, 256, 64); x.fillStyle = '#1d5fa8'; x.fillRect(30, 8, 196, 48); x.fillStyle = '#fff'; x.font = 'bold 26px Arial'; x.fillText('ENERGY', 70, 42); x.fillStyle = '#f2b51c'; x.fillRect(30, 8, 22, 48); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })(), roughness: 0.3, metalness: 0.55 });
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.018, 0.042), itemMat.bar); b.position.y = 0.009; b.castShadow = true; g.add(b);
+    for (const e of [-1, 1]) { const cr = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.006, 0.046), itemMat.bar); cr.position.set(e * 0.071, 0.009, 0); g.add(cr); }
+  }
   else if (type === 'battery') { for (let k = 0; k < 2; k++) { const b = new THREE.Mesh(itemGeo.battery, itemMat.battery); b.rotation.z = Math.PI / 2; b.position.set(0, 0.02, k * 0.045); g.add(b); const tp = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.02, 10), itemMat.batteryTop); tp.rotation.z = Math.PI / 2; tp.position.set(0.04, 0.02, k * 0.045); g.add(tp); } }
   else { itemMat.note = itemMat.note || new THREE.MeshStandardMaterial({ map: TX.note, roughness: 0.9, side: THREE.DoubleSide }); const p = new THREE.Mesh(itemGeo.note, itemMat.note); p.rotation.x = -Math.PI / 2; p.position.y = 0.006; g.add(p); }
   return { type, mesh: g, key, note, x, y, z, taken: false };
 }
 function buildExit() {
+  if (L.run) { const g = RUNL.buildExit(); exitObj = g; return g; } // Level !: double doors open on daylight at the end of the last stretch
   const cs = L.cs, x = (exitCell.i + 0.5) * cs, z = (exitCell.j + 0.5) * cs, g = new THREE.Group(); g.position.set(x, 0, z);
   if (LV === 0) {
     // a piece of wall that won't stay solid
@@ -2318,7 +2349,7 @@ function sfxMoan(dist) {
 }
 let camShake = 0, nightshot = false;
 const HH = {}; // the handheld camera's state
-const camMode = () => (save.camMode ?? (save.camcorder ? 3 : 1)); // 0 Clean, 1 Cinematic, 2 Bodycam, 3 VHS
+const camMode = () => (save.camMode ?? (save.camcorder ? 3 : 1)); // 0 Clean, 1 Cinematic, 2 Bodycam, 3 VHS, 4 VHS bodycam (a chest camera recording to tape)
 
 /* ================= the creature ================= */
 const creature = { mesh: null, x: 0, z: 0, active: false, state: 'idle', path: [], repath: 0, lastSeen: null, lostT: 0, spawnT: 0, walkT: 0, seen: false, footT: 0 };
@@ -2988,6 +3019,16 @@ function updateCreature(dt) {
 const lerpAngle = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
 
 /* ================= player ================= */
+// Level !: the route, its obstacles and the horde (runlevel.js, horde.js)
+const RUNL = createRunLevel({ THREE, scene, MAT, L: () => L, chash, box3, cylinder, quadN, ceilHole, toast: (t, d) => toast(t, d), die: (r) => die(r), rec: (g, o) => rec(g, o), play: (n, o) => play(n, o),
+  shake: (v) => { camShake = Math.max(camShake, v); }, time: () => levelTime, graceOver: () => levelTime >= graceT, get player() { return player; }, mobile: TIER.mobile,
+  audio: () => (AC && master && acoustics && noiseBuf ? { AC, master, send: acoustics.send, noiseBuf } : null) });
+// the solid round Level !'s route: only the wall faces that look into the corridor are built
+function runOuterWalls(B, i, j, t, ts, cs, wh) {
+  const x0 = i * cs, z0 = j * cs, x1 = x0 + cs, z1 = z0 + cs;
+  if (RUNL.isPath(i + 1, j)) { if (RUNL.idx(i + 1, j) === 0) RUNL.startWall(B, x1, z0, z1, t, wh, ts); else { wallBox(B.wall, x1 - t, z0 - t, x1 + t, z1 + t, 0, wh, ts); trimBox(B.trim, x1 + t, z0 - t, x1 + t + 0.02, z1 + t, 0.12); } }
+  if (RUNL.isPath(i, j + 1)) { wallBox(B.wall, x0 - t, z1 - t, x1 + t, z1 + t, 0, wh, ts); trimBox(B.trim, x0 - t, z1 + t, x1 + t, z1 + t + 0.02, 0.12); }
+}
 const player = { x: 0, z: 0, y: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, stamina: 100, mind: 100, battery: 100, light: false, crouch: false, h: 0.95, bobT: 0, stepT: 0, dead: false };
 const flashlight = new THREE.SpotLight(0xfff2d8, 0, 32, 0.45, 0.45, 1.1);
 // NightShot: the camcorder's infra-red lamp. invisible to the eye (and to the smiles), the tape sees it as a soft green flood
@@ -3140,20 +3181,38 @@ function updatePlayer(dt) {
   const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
   if (p.fall) { fallStep(p, dt); return; }
   pitFade = Math.max(0, pitFade - dt * 0.9);
-  p.crouch = keys.has('ControlLeft') || keys.has('KeyC') || (!DEV.on && inHole(p.x, p.z)); // no standing up inside a crawl hole
+  const crouchKey = keys.has('ControlLeft') || keys.has('KeyC');
+  p.crouch = crouchKey || (!DEV.on && inHole(p.x, p.z)) || (L.run && !DEV.on && RUNL.underLow(p.x, p.z)); // no standing up inside a crawl hole, or under the wreckage on Level !
+  // Level !: crouch at a sprint and you slide, low and fast, under what's come down
+  if (L.run && !DEV.on) {
+    if (crouchKey && !p.crouchWas && Math.hypot(p.vx, p.vz) > 3.6 && !p.jumping && !(p.slideT > 0)) { p.slideT = 0.8; p.slideV = Math.max(5.6, Math.hypot(p.vx, p.vz) + 0.6); rec('paper', { vol: 0.3, rate: 0.6, wet: false }); burstNoise(0.45, 900, 0.06, 'bandpass', 0.8); }
+    p.crouchWas = crouchKey; if (p.slideT > 0) { p.slideT -= dt; p.crouch = true; }
+    p.tripT = Math.max(0, (p.tripT || 0) - dt); p.slipT = Math.max(0, (p.slipT || 0) - dt); p.softT = Math.max(0, (p.softT || 0) - dt);
+  }
   const inWater = !DEV.on && floorAt(p.x, p.z) < -0.5;
   const wantSprint = keys.has('ShiftLeft') && f > 0 && !p.crouch && p.stamina > 0;
   const mon = iAmMonster();
-  let speed = mon ? (wantSprint ? 6.2 : 3.9) : p.crouch ? 1.2 : wantSprint ? 4.8 : 2.5; if (inWater) speed *= 0.6;
+  let speed = mon ? (wantSprint ? 6.2 : 3.9) : p.crouch ? 1.2 : wantSprint ? (L.run ? 5.2 : 4.8) : 2.5; if (inWater) speed *= 0.6;
+  if (L.run && !DEV.on) { if (p.slideT > 0) speed = 1.2 + (p.slideV - 1.2) * clamp(p.slideT / 0.8, 0, 1) ** 0.7; if (p.tripT > 0) speed *= 0.35; if (p.softT > 0) speed *= 0.78; }
   const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
   let mx = fx * f + rx * s, mz = fz * f + rz * s; const ml = Math.hypot(mx, mz); if (ml > 0) { mx /= ml; mz /= ml; }
-  const k = 1 - Math.exp(-10 * dt);
+  const k = 1 - Math.exp(-(L.run && (p.slipT > 0 || p.slideT > 0) ? 2.2 : 10) * dt); // on a wet floor or in a slide you go where you were already going
+  if (L.run && p.slideT > 0 && ml === 0) { mx = -Math.sin(p.yaw); mz = -Math.cos(p.yaw); }
   p.vx += (mx * speed - p.vx) * k; p.vz += (mz * speed - p.vz) * k;
   if (DEV.on) { // fly the way you look and pass straight through walls: Space up, C down, Shift fast
     const fsp = keys.has('ShiftLeft') ? 40 : 14, up = (keys.has('Space') ? 1 : 0) - (keys.has('KeyC') || keys.has('ControlLeft') ? 1 : 0), cp = Math.cos(p.pitch), sp = Math.sin(p.pitch);
     p.vx = (fx * cp * f + rx * s) * fsp; p.vz = (fz * cp * f + rz * s) * fsp;
     p.x += p.vx * dt; p.z += p.vz * dt; p.y = clamp(p.y + ((sp * f + up) * fsp) * dt, -60, 60); p.crouch = false;
-  } else [p.x, p.z] = collide(p.x + p.vx * dt, p.z + p.vz * dt, 0.2, !mon && p.crouch && p.h < 1.05);
+  } else {
+    [p.x, p.z] = collide(p.x + p.vx * dt, p.z + p.vz * dt, 0.2, !mon && p.crouch && p.h < 1.05);
+    if (L.run) { // the hall's wreckage: go round, over or under it
+      [p.x, p.z] = RUNL.collide(p.x, p.z, 0.22, p.jy || 0, p.h + 0.12);
+      const h = RUNL.hit;
+      if (h.trip && !(p.tripT > 0) && state === 'play') { p.tripT = 0.55; camShake = Math.max(camShake, 0.45); p.pitch = Math.min(1.2, p.pitch + 0.12); rec('metal', { vol: 0.45, rate: 0.7 + Math.random() * 0.3 }); sfxStep(L.surface, true, false); p.stamina = Math.max(0, p.stamina - 6); }
+      if (h.soft && !(p.softT > 0)) { p.softT = 0.35; rec('paper', { vol: 0.45, rate: 0.55 + Math.random() * 0.2, wet: false }); }
+      if (h.slip && Math.hypot(p.vx, p.vz) > 3) { if (!(p.slipT > 0)) burstNoise(0.3, 2400, 0.05, 'bandpass', 1.5); p.slipT = 0.5; }
+    }
+  }
   if (!DEV.on && !mon && !p.jumping && state === 'play' && inPit(p.x, p.z, 0.12)) { p.fall = { t: 0, v: 0, y: 0 }; sfxFall(); camShake = Math.max(camShake, 0.4); }
   const moving = Math.hypot(p.vx, p.vz);
   // how far away you can be heard: running carries a long way, creeping hardly at all
@@ -3161,16 +3220,16 @@ function updatePlayer(dt) {
   if (p.noiseKick > 0) { p.noiseKick -= dt; p.noise = Math.max(p.noise, 26); } // a loud action (a breaker thrown) carries
   p.noiseShow = lerp(p.noiseShow || 0, p.noise, 1 - Math.exp(-6 * dt));
   if ((p.sugarT || 0) > 0) p.sugarT -= dt;
-  if (wantSprint && moving > 3) p.stamina = Math.max(0, p.stamina - (L.run ? 2.6 : 20) * ((p.sugarT || 0) > 0 ? 0.45 : 1) * dt); else p.stamina = Math.min(100, p.stamina + (moving < 0.5 ? 18 : 11) * dt);
+  if (wantSprint && moving > 3) p.stamina = Math.max(0, p.stamina - (L.run ? 1.7 : 20) * ((p.sugarT || 0) > 0 ? 0.45 : 1) * dt); else p.stamina = Math.min(100, p.stamina + (moving < 0.5 ? 18 : 11) * dt);
   if (!DEV.on) p.y = lerp(p.y, floorAt(p.x, p.z), 1 - Math.exp(-8 * dt));
   // jumping (Space): a short hop; landing makes a little noise
   if (!DEV.on) {
-    if (keys.has('Space') && !p.jumping && !mon && !p.crouch && !inWater && (p.jumpCd || 0) <= 0) { p.jumping = true; p.jv = 3.1; p.jumpT = 0; p.stamina = Math.max(0, p.stamina - 8); }
+    if (keys.has('Space') && !p.jumping && !mon && !p.crouch && !inWater && (p.jumpCd || 0) <= 0) { p.jumping = true; p.jv = L.run ? 3.5 : 3.1; p.jumpT = 0; p.stamina = Math.max(0, p.stamina - (L.run ? 3 : 8)); }
     p.jumpCd = Math.max(0, (p.jumpCd || 0) - dt);
     if (p.jumping) { p.jumpT += dt; p.jv -= 11 * dt; p.jy = (p.jy || 0) + p.jv * dt; if (p.jy <= 0) { p.jy = 0; p.jumping = false; p.jumpCd = 0.25; p.heel=.066; sfxStep(L.surface, true, false); p.noise = Math.max(p.noise, 12); } }
   } else p.jy = 0;
   const standing=LV===2 ? .95:1.57;
-  p.h=lerp(p.h,mon?2.3:p.crouch?standing*.613:standing,1-Math.exp(-10*dt));
+  p.h=lerp(p.h,mon?2.3:p.crouch?standing*(L.run&&p.slideT>0?.52:.613):standing,1-Math.exp(-(L.run&&p.slideT>0?16:10)*dt));
   // head bob and footsteps
   p.bobT += moving * dt * (wantSprint ? 2.7 : 3.45);
   p.stepT += moving * dt;
@@ -3190,7 +3249,25 @@ function updatePlayer(dt) {
     const dYaw = wrapPi(p.yaw - (HH.lastYaw ?? p.yaw)), dPitch = p.pitch - (HH.lastPitch ?? p.pitch); HH.lastYaw = p.yaw; HH.lastPitch = p.pitch; HH.dYaw = dYaw; HH.dPitch = dPitch; HH.rate = dYaw / Math.max(dt, 1 / 60);
     HH.yawV = lerp(HH.yawV || 0, dYaw / Math.max(dt, 1e-3), 1 - Math.exp(-14 * dt)); HH.pitchV = lerp(HH.pitchV || 0, dPitch / Math.max(dt, 1e-3), 1 - Math.exp(-14 * dt));
     const m = camMode();
-    if (m > 0 && save.shake !== false && !DEV.on && !save.calm) {
+    if (m === 4 && save.shake !== false && !DEV.on && !save.calm && !mon) {
+      // Strapped to the chest: every stride twists the torso and swings the camera left and right, each footfall jolts it
+      // down, and when you turn it follows a beat behind your eyes and overshoots. Running doubles all of it.
+      const run = wantSprint && moving > 3 ? 1 : 0, gk = gait * (save.bob ? 1 : 0.35), ph = p.bobT, T = (HH.t = (HH.t || 0) + dt);
+      const fp = (ph * 2) % (Math.PI * 2), jolt = Math.exp(-fp * 3.2) * gk; // the moment a foot lands, every half stride
+      const twist = Math.sin(ph) * (0.045 + 0.06 * run) * gk, rollS = Math.sin(ph + 0.55) * (0.04 + 0.05 * run) * gk, lat = Math.sin(ph) * (0.04 + 0.035 * run) * gk;
+      const bounce = (-Math.cos(ph * 2) * (0.018 + 0.026 * run) - jolt * (0.02 + 0.03 * run)) * gk;
+      HH.chYaw = HH.chYaw == null ? p.yaw : HH.chYaw; HH.chYawV = HH.chYawV || 0;
+      const err = wrapPi(p.yaw - HH.chYaw); HH.chYawV += (err * 140 - HH.chYawV * 15) * dt; HH.chYaw += HH.chYawV * dt; // a spring: lags, then swings past
+      HH.chPitch = lerp(HH.chPitch ?? p.pitch, p.pitch, 1 - Math.exp(-16 * dt));
+      HH.roll = lerp(HH.roll || 0, clamp(-HH.yawV * 0.016, -0.09, 0.09), 1 - Math.exp(-5 * dt));
+      const amp = 0.002 + gk * 0.003 + run * 0.004;
+      camera.position.x += rx * lat; camera.position.z += rz * lat; camera.position.y += bounce - 0.14; // chest height
+      {
+      camera.rotation.y = HH.chYaw + twist + (Math.sin(T * 0.53 + 0.4) + 0.5 * Math.sin(T * 1.37 + 2.2)) * amp;
+      camera.rotation.x = HH.chPitch + jolt * (0.025 + 0.03 * run) + Math.abs(Math.sin(ph)) * 0.012 * gk + (Math.sin(T * 0.71) + 0.6 * Math.sin(T * 1.13 + 1.7) + 0.3 * Math.sin(T * 2.9)) * amp;
+      camera.rotation.z = rollS + HH.roll + (Math.random() - 0.5) * jolt * 0.02;
+      }
+    } else if (m > 0 && save.shake !== false && !DEV.on && !save.calm) { HH.chYaw = null; HH.chPitch = null;
       const hk = m === 2 ? 1.7 : 1, T = (HH.t = (HH.t || 0) + dt);
       HH.roll = lerp(HH.roll || 0, clamp(-HH.yawV * 0.011 * hk, -0.055, 0.055), 1 - Math.exp(-4.5 * dt));
       const amp = (0.0014 + gait * 0.0022 + (wantSprint && moving > 3 ? 0.0032 : 0)) * hk;
@@ -3212,6 +3289,8 @@ function updatePlayer(dt) {
   // your own suit: drawn in third person; in first person it is invisible but still casts your shadow
   if (myBody) {
     myBody.visible = !mon && !p.dead && !window.__camHold && third; // first person: no body
+    // keep it with you even while hidden: a suit left standing at the world's origin turned up in shots looking that way at spawn
+    myBody.position.set(p.x + Math.sin(p.yaw) * 0.175, p.y + (p.jy || 0), p.z + Math.cos(p.yaw) * 0.175); myBody.rotation.y = p.yaw + BODY_YAW;
     if (myBody.visible) {
       setBodyMode(myBody, third ? 'third' : 'first');
       myBody.scale.setScalar(standing/.95);
@@ -3224,7 +3303,7 @@ function updatePlayer(dt) {
     }
   }
   updateFlashModel(dt, moving, third, mon);
-  const targetFov = save.fov + (wantSprint && moving > 4 && save.bob ? 3.5 : 0);
+  const targetFov = (camMode() === 4 ? Math.max(save.fov, 84) : save.fov) + (wantSprint && moving > 4 && save.bob ? 3.5 : 0); // the bodycam's lens is a wide one
   camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-6 * dt)); camera.updateProjectionMatrix();
   // flashlight battery
   if (mon) p.light = false;
@@ -3249,7 +3328,7 @@ function updatePlayer(dt) {
   for (const it of itemList) {
     if (it.taken) continue;
     const d = Math.hypot(it.x - p.x, it.z - p.z);
-    if (it.type === 'soda' && d < 0.8 && !mon) { interactTarget = it; interact(); interactTarget = null; continue; } // run over a can to grab it
+    if ((it.type === 'soda' || (L.run && (it.type === 'water' || it.type === 'bar'))) && d < 0.8 && !mon) { interactTarget = it; interact(); interactTarget = null; continue; } // run over a can to grab it
     if (d > best) continue;
     const to = new THREE.Vector3(it.x - camera.position.x, it.y + 0.1 - camera.position.y, it.z - camera.position.z).normalize();
     if (to.dot(fwd) > (LV===2 ? .82:.71) && losFast(p.x,p.z,it.x,it.z)) { best = d; interactTarget = it; }
@@ -3289,7 +3368,9 @@ function interact() {
   if (it.type === 'switch') { flipSwitch(it); return; }
   interactTarget=null;
   it.taken = true; it.mesh.visible = false; picked.add(it.key); itemsDirty = true;
-  if (it.type === 'water') { save.water++; toast('Picked up almond water  [Q to drink]'); sfxPickup('water'); }
+  if (it.type === 'water' && L.run) { player.stamina = Math.min(100, player.stamina + 40); player.mind = Math.min(100, player.mind + 20); toast('Almond water. You drink it on the run'); sfxPickup('water'); }
+  else if (it.type === 'bar') { player.stamina = Math.min(100, player.stamina + 50); player.sugarT = Math.max(player.sugarT || 0, 10); toast('Energy bar'); sfxPickup('battery'); }
+  else if (it.type === 'water') { save.water++; toast('Picked up almond water  [Q to drink]'); sfxPickup('water'); }
   else if (it.type === 'soda') { player.stamina = 100; player.sugarT = 20; toast('Soda. Sugar rush: your stamina lasts longer'); sfxCan(); }
   else if (it.type === 'ration') { player.mind = 100; player.stamina = 100; toast('A Royal Ration. The best thing you have ever tasted'); sfxPickup('water'); }
   else if (it.type === 'battery') { if (player.battery < 70) { player.battery = Math.min(100, player.battery + 55); toast('Flashlight recharged'); } else { save.batteries++; toast('Picked up batteries  [R to swap]'); } sfxPickup('battery'); }
@@ -3628,7 +3709,7 @@ function updateAudio(dt) {
   if (!exitObj) exitTone.eg.gain.setTargetAtTime(0,t,.18);
   if (exitObj) { const ed = Math.hypot(exitObj.position.x - player.x, exitObj.position.z - player.z); exitTone.eg.gain.setTargetAtTime(state === 'play' ? clamp(1 - ed / 40, 0, 1) * 0.02 : 0, t, 0.5); exitTone.ep.pan.setTargetAtTime(clamp(-Math.sin(Math.atan2(exitObj.position.z - player.z, exitObj.position.x - player.x) + player.yaw + Math.PI / 2), -1, 1), t, 0.3); }
   if (camNodes) { const on = save.camcorder ? 1 : 0; camNodes.cam.gain.setTargetAtTime(on * 0.95, t, 0.08); camNodes.dry.gain.setTargetAtTime(1 - on, t, 0.08); camNodes.hiss.gain.setTargetAtTime(on * 0.011 * save.volume, t, 0.2); }
-  if (sirenNode) sirenNode.gain.setTargetAtTime(state === 'play' && L.run && creature.active ? 0.045 : 0, t, 0.3);
+  if (sirenNode) sirenNode.gain.setTargetAtTime(state === 'play' && L.run ? RUNL.sirenLevel() : 0, t, 0.3);
   if (humNodes && LID === 5) humNodes.hg.gain.setTargetAtTime(blackout.t > 0 ? 0 : L.hum * (0.03 + near * 0.05), t, 0.05);
   if (state !== 'play') return;
   // Level Fun: a music box somewhere in the rooms, a little out of tune
@@ -3851,15 +3932,16 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   if (netExit) exitCell = { i: netExit[0], j: netExit[1] };
   else if (L.run) exitCell = { i: L.exitDist, j: 0 };
   else { const a = Math.random() * Math.PI * 2, d = L.exitDist + Math.floor(Math.random() * 5); exitCell = { i: Math.round(Math.cos(a) * d), j: Math.round(Math.sin(a) * d) }; }
+  if (L.run) { RUNL.setup(seed, !!cp?.respawn); exitCell = RUNL.exitCell(); } else RUNL.stop();
   if (LV === 3 && !netExit) exitCell = { i: Math.round(exitCell.i / 4) * 4 + 1, j: Math.round(exitCell.j / 4) * 4 + 1 }; // Level 3: in open water, one cell off two walkways
   MAPMEMO.big.clear(); MAPMEMO.closet.clear(); // halls and closets depend on where the exit is
-  if (LV !== 3) buildExitField(); else exitField = null;
+  if (LV !== 3 && !L.run) buildExitField(); else exitField = null;
   scene.fog = new THREE.FogExp2(darkFog(), L.fogD); scene.background = darkFog();
   hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2] * 0.05; ambient.intensity = 0.01; ambient.color.set(L.light);
   for (const pl of lightPool) { pl.color.set(L.light); pl.distance = L.lightD * 0.6; }
   MAT.trim.color.set(L.trim);
   MAT.light.color.setRGB(LV===2?3.8:3.4,LV===2?1.63:3.32,LV===2 ? .69:2.9);
-  if (L.run) MAT.light.color.setRGB(3.8, 0.55, 0.42); else if (LID === 5) MAT.light.color.setRGB(3.6, 2.5, 1.35); else if (LID === 6) MAT.light.color.setRGB(3.5, 3.2, 3.25); else if (L.office) MAT.light.color.setRGB(3.2, 3.35, 3.5); // level 2's bulbs hang right over your head, so they glow less
+  if (L.run) MAT.light.color.setRGB(3.0, 3.15, 3.4); else if (LID === 5) MAT.light.color.setRGB(3.6, 2.5, 1.35); else if (LID === 6) MAT.light.color.setRGB(3.5, 3.2, 3.25); else if (L.office) MAT.light.color.setRGB(3.2, 3.35, 3.5); // level 2's bulbs hang right over your head, so they glow less
   bloom.strength = LV===3 ? .1:LV===2 ? .2:.16; bloom.radius=.45; bloom.threshold=1.1;
   setGrade(grade, L.grade ?? LV);
   suitAmbient.set(L.hemi[0]).lerp(_sa.set(L.light), 0.5); if (myBody) setSuitAmbient(myBody, suitAmbient, SUIT_AMB[LV]); if (armVM) setSuitAmbient(armVM, suitAmbient, SUIT_AMB[LV]);
@@ -3882,8 +3964,8 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
     }
     choices.sort((a,b)=>view(b)-view(a));
     if(choices.length)player.yaw=Math.atan2(-choices[0][0],-choices[0][1])+.136;
-    if (L.run) player.yaw = -Math.PI / 2; // down the hallway, away from what's coming
   }
+  if (L.run) { const sp = RUNL.spawn(); player.x = sp.x; player.z = sp.z; player.yaw = sp.yaw; player.pitch = 0; } // down the hall, away from what's coming (or just past the last fire door)
   FV.lastYaw=player.yaw;FV.lastPitch=player.pitch;FV.lag.set(0,0);player.roll=player.heel=0;
   if (hallMesh) hallMesh.visible=false;
   clearSmilers(); nightshot = false; irLight.intensity = 0;
@@ -4035,8 +4117,8 @@ let freeLook = false, freeMX = 0.5, freeMY = 0.5, freeLast = { x: 0, y: 0, ok: f
 document.addEventListener('pointerlockerror', () => { freeLook = true; });
 addEventListener('mousemove', (e) => { freeMX = e.clientX / innerWidth; freeMY = e.clientY / innerHeight; });
 addEventListener('mouseleave', () => { freeMX = 0.5; });
-function syncMenuFooter() { const t = document.querySelector('#menu footer .tape span'); if (t) t.textContent = ['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS'][camMode()]; const v = document.querySelector('#menu .version'); if (v) v.textContent = 'V' + GAME_VER; }
-const GAME_VER = '6.18';
+function syncMenuFooter() { const t = document.querySelector('#menu footer .tape span'); if (t) t.textContent = ['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS', 'VHS BODYCAM'][camMode()]; const v = document.querySelector('#menu .version'); if (v) v.textContent = 'V' + GAME_VER; }
+const GAME_VER = '6.19';
 function pauseSolo() {
   if(state!=='play' || online())return;
   persist(true); keys.clear();mouseDX=mouseDY=0;
@@ -4086,7 +4168,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyR') { if(player.battery>=99) toast('Battery is full'); else if (save.batteries > 0) { save.batteries--; player.battery = 100; sfxClick(); toast('Fresh batteries'); } else toast('No spare batteries'); }
   else if (e.code === 'Tab') showJournal();
   else if (e.code === 'KeyN') toggleNightshot();
-  else if (e.code === 'KeyV') { save.camMode = (camMode() + 1) % 4; save.camcorder = save.camMode === 3; toast(['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS'][save.camMode] + ' CAMERA'); HUDF.infoUntil = performance.now() + 3500; syncSettings(); persist(); if (AC) { tone(2350, 0.07, 'square', 0.03); setTimeout(() => tone(save.camcorder ? 3130 : 1760, 0.09, 'square', 0.03), 90); if (save.camcorder) burstNoise(0.5, 180, 0.06, 'lowpass', 2); } }
+  else if (e.code === 'KeyV') { save.camMode = (camMode() + 1) % 5; save.camcorder = save.camMode >= 3; toast(['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS', 'VHS BODYCAM'][save.camMode] + ' CAMERA'); HUDF.infoUntil = performance.now() + 3500; syncSettings(); persist(); if (AC) { tone(2350, 0.07, 'square', 0.03); setTimeout(() => tone(save.camcorder ? 3130 : 1760, 0.09, 'square', 0.03), 90); if (save.camcorder) burstNoise(0.5, 180, 0.06, 'lowpass', 2); } }
   if(e.code==='KeyQ' || e.code==='KeyR')persist();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -4134,7 +4216,7 @@ function drawHUD() {
     } else line += `   (${out}/${tot} out)`;
     g.fillText(line, W / 2, 26); g.textAlign = 'left';
   }
-  if ((save.camcorder || nightshot) && !window.__touch) { // camcorder viewfinder: REC and the tape counter, the battery, the date stamp
+  if (((save.camcorder && camMode() !== 4) || nightshot) && !window.__touch) { // camcorder viewfinder: REC and the tape counter, the battery, the date stamp
     const m = Math.max(22, Math.round(Math.min(W, H) * 0.045)), l = 44, jit = state === 'play' && Math.random() < 0.025 ? (Math.random() - 0.5) * 5 : 0;
     const F = (px) => `700 ${px}px "VT323", "Lucida Console", "Courier New", monospace`, sz = Math.round(clamp(H / 30, 17, 26));
     g.save(); g.translate(jit, 0); g.shadowColor = 'rgba(0,0,0,0.7)'; g.shadowOffsetX = 2; g.shadowOffsetY = 2;
@@ -4162,7 +4244,7 @@ function drawHUD() {
     g.textAlign = 'right'; g.fillText(String(L.name || '').toUpperCase(), W - m - 20, H - m - 22);
     g.restore(); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   }
-  else if (camMode() === 2 && !window.__touch) { // body camera: a burnt-in UTC stamp and the unit number, nothing else
+  else if ((camMode() === 2 || camMode() === 4) && !window.__touch) { // body camera: a burnt-in UTC stamp and the unit number, nothing else
     const sz = Math.round(clamp(H / 34, 14, 22)), m = Math.max(16, Math.round(H * 0.03)), d = new Date();
     const pad = (v) => String(v).padStart(2, '0');
     g.save(); g.font = `700 ${sz}px "VT323", "Lucida Console", "Courier New", monospace`; g.textBaseline = 'top'; g.textAlign = 'right';
@@ -4170,6 +4252,10 @@ function drawHUD() {
     g.fillText(`${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}Z`, W - m, m);
     g.fillText(`BWC-0451  ${L.name}`, W - m, m + sz * 1.15);
     if (Math.floor(now / 1000) % 2) { g.fillStyle = '#ff3b30'; g.beginPath(); g.arc(W - m - sz * 0.4, m + sz * 2.75, sz * 0.28, 0, 7); g.fill(); }
+    if (camMode() === 4) { // dubbed to tape: PLAY and the tape counter, top left, a little crooked
+      const e = Math.floor(save.elapsed), jit = Math.random() < 0.03 ? (Math.random() - 0.5) * 4 : 0; g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,0.92)'; g.font = `700 ${Math.round(sz * 1.25)}px "VT323", "Lucida Console", monospace`;
+      g.fillText('PLAY \u25B6', m + jit, m); g.font = `700 ${sz}px "VT323", "Lucida Console", monospace`; g.fillText(`SP  ${Math.floor(e / 3600)}:${pad(Math.floor(e / 60) % 60)}:${pad(e % 60)}`, m + jit, m + sz * 1.45);
+    }
     g.restore();
   }
   // ---- redesigned HUD: slim vitals bottom-left, items bottom-right, a prompt pill, a thin stamina line
@@ -4229,9 +4315,9 @@ function drawHUD() {
       vital(base,player.mind,player.mind<30?ACCENT:'#eee9d7','MIND',player.mind<30?'SLIPPING '+Math.round(player.mind)+'%':Math.round(player.mind)+'%');
       torch(base-34); g.globalAlpha=1;
     }
-    if(HUDF.info>0.01&&camMode()!==3&&camMode()!==2){ g.globalAlpha=HUDF.info;
+    if(HUDF.info>0.01&&camMode()<2){ g.globalAlpha=HUDF.info;
       g.textAlign='left';g.font=mono(11);g.fillStyle='#fff7e699';g.fillText((L.name+'  ·  '+L.sub).toUpperCase(),left,30+SAFE.t);
-      g.fillStyle='#fff7e655';g.fillText(['CLEAN','CINEMATIC','BODYCAM','VHS'][camMode()]+' CAMERA'+(touch?'':'  ·  V'),left,46+SAFE.t); g.globalAlpha=1;
+      g.fillStyle='#fff7e655';g.fillText(['CLEAN','CINEMATIC','BODYCAM','VHS','VHS BODYCAM'][camMode()]+' CAMERA'+(touch?'':'  ·  V'),left,46+SAFE.t); g.globalAlpha=1;
     }
     if(LV===1&&HUDF.noise>0.01){ g.globalAlpha=HUDF.noise;
       const nv=clamp((player.noiseShow||0)/28,0,1);
@@ -4448,9 +4534,10 @@ function lightsUpdate(t) {
   const siren = L.run && !save.calm ? 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * 3.4)) : 1;
   for (const l of lightList) {
     const dead = l.off && !(l.fixed > levelTime);
-    let lv = (dead ? 0.05 : l.dirOff ? 0.03 : 1) * mains * siren;
+    const sir = L.run && !l.red ? 1 : siren;
+    let lv = (dead ? 0.05 : l.dirOff ? 0.03 : 1) * mains * sir;
     const nearC = cd && (cd.x-l.x)**2+(cd.z-l.z)**2<196;
-    if (!dead && !l.dirOff && !save.calm && mains > 0.5 && ((l.flicker && !(l.fixed > levelTime)) || nearC)) { const s = Math.sin(t * 23 + l.phase) + Math.sin(t * 7.1 + l.phase * 2); lv = (s > (nearC ? 0.2 : 1.3) ? 0.08 : 1) * siren; if (nearC && Math.random() < 0.02) lv = 0; }
+    if (!dead && !l.dirOff && !save.calm && mains > 0.5 && ((l.flicker && !(l.fixed > levelTime)) || nearC)) { const s = Math.sin(t * 23 + l.phase) + Math.sin(t * 7.1 + l.phase * 2); lv = (s > (nearC ? 0.2 : 1.3) ? 0.08 : 1) * sir; if (nearC && Math.random() < 0.02) lv = 0; }
     if (Math.abs(lv - l.level) > 0.01 && l.mesh) { const col = l.mesh.geometry.attributes.color; for (let k = l.start / 3; k < l.start / 3 + l.count; k++) col.setXYZ(k, lv, lv, lv); touched.add(col); l.level = lv; }
     if (l.beam) {l.beam.visible=ArcQuality.volumetrics&&lv>.1&&(l.x-camera.position.x)**2+(l.z-camera.position.z)**2<(save.quality>1?1056:540);l.beam.material.uniforms.level.value = lv * lv;}
   }
@@ -4460,9 +4547,10 @@ function lightsUpdate(t) {
     const e = near[k], U = k === 0 ? LAMP_U.lampA : k === 1 ? LAMP_U.lampB : null; // (lamps 3 and 4 add shadows on Ultra without taking over the baked light)
     if (!e) { pl.intensity = 0; if (U) U.value.w = 0; return; }
     const l = e[1]; pl.position.set(l.x, l.y - 0.05, l.z);
+    if (L.run) { if (l.col) pl.color.setRGB(l.col[0], l.col[1], l.col[2]); else pl.color.setRGB(0.78, 0.86, 0.95); }
     if (U) { if (Math.hypot(U.value.x - l.x, U.value.z - l.z) > 0.1) { U.value.set(l.x, l.y, l.z, 0); } U.value.w = sh ? Math.min(1, U.value.w + 0.05) * l.level : 0; }
     // a shadow-casting lamp takes over most of the light around it from the baked light, so its shadows are strong
-    pl.intensity = L.lightI * 0.35 * l.level * (sh ? 1 + 4.2 * (U ? U.value.w : 0) : 1);
+    pl.intensity = L.lightI * 0.35 * l.level * (l.pk || 1) * (sh ? 1 + 4.2 * (U ? U.value.w : 0) : 1);
     pl.distance=L.lightD*(sh ? .75:.60);
   });
 }
@@ -4491,6 +4579,7 @@ function frame(now) {
     }
     return;
   }
+  if (L.run && !online() && (state === 'play' || state === 'dying')) RUNL.update(dt, levelTime, state);
   if (state==='paused' || state==='journal' || state==='note' || state==='devpad') {
     if(online())netTick(dt);updateAudio(dt);return;
   }
@@ -4554,18 +4643,19 @@ function frame(now) {
   film.uniforms.grain.value = (LV === 4 ? 0.02 : 0) + 0.018 + frayed * 0.05 + fear * 0.04 + (save.camcorder ? 0.03 : 0);
   film.uniforms.ab.value = 0.00095 + frayed * 0.006 + fear * 0.004;
   film.uniforms.warp.value = frayed * 0.8 + (creature.seen ? 0.6 : 0);
-  film.uniforms.vhs.value = camMode() === 3 || nightshot ? 1 : 0;
+  film.uniforms.vhs.value = camMode() >= 3 || nightshot ? 1 : 0;
   film.uniforms.night.value = lerp(film.uniforms.night.value, nightshot && state === 'play' ? 1 : 0, 1 - Math.exp(-dt * 10));
   film.uniforms.vig.value = 0.5 + frayed * 0.35;
   { // camera modes: 0 Clean, 1 Cinematic, 2 Bodycam, 3 VHS (the camcorder); distortion and motion blur can be switched off on their own
     const m = camMode(), dist = save.distort !== false, U = film.uniforms;
-    U.lensK.value = !dist ? 0 : [0, 0.03, 0.2, 0.056][m];
-    U.sensor.value = m === 1 || m === 2 ? 1 : 0;
+    U.lensK.value = !dist ? 0 : [0, 0.03, 0.2, 0.056, 0.24][m];
+    U.sensor.value = m === 1 || m === 2 || m === 4 ? 1 : 0;
     if (m === 0) { U.grain.value = 0.006; U.ab.value = 0; U.vig.value = 0.18 + frayed * 0.2; }
     else if (m === 1) { U.grain.value *= 0.75; U.ab.value *= 0.55; U.vig.value *= 0.85; }
     else if (m === 2) { U.grain.value *= 1.15; U.ab.value *= 1.2; U.vig.value = 0.62 + frayed * 0.3; }
+    else if (m === 4) { U.grain.value *= 1.35; U.ab.value = U.ab.value * 1.6 + 0.0012; U.vig.value = 0.7 + frayed * 0.3; }
     const hf = camera.fov * Math.PI / 180;
-    U.shutter.value = dist && m > 0 ? clamp((HH.rate || 0) * (m === 2 ? 0.03 : 0.016) / (hf * camera.aspect), -0.04, 0.04) : 0; // ~16-30 ms sensor readout
+    U.shutter.value = dist && m > 0 ? clamp((HH.rate || 0) * (m === 2 || m === 4 ? 0.03 : 0.016) / (hf * camera.aspect), -0.04, 0.04) : 0; // ~16-30 ms sensor readout
     const sh = save.mblur !== false && m > 0 ? 0.5 : 0; // a 180-degree shutter: the picture smears across half of this frame's turn
     U.mblur.value.set(clamp(sh * (HH.dYaw || 0) / (hf * camera.aspect), -0.04, 0.04), clamp(-sh * (HH.dPitch || 0) / hf, -0.04, 0.04));
   }
@@ -4632,6 +4722,7 @@ function setupMenus(){
   refreshTitle();
   goToTitleRef=goToTitle;
   function goToTitle(){
+    RUNL.stop();
     if (devBeacon)devBeacon.visible=false;
     if (hallMesh) hallMesh.visible=false;
     state='menu'; unlock();DEV.on=false;
@@ -4668,13 +4759,13 @@ function setupMenus(){
       slider('Brightness','brightness',.6,1.8,.05)+slider('Volume','volume',0,1,.05)+
       '<label>Graphics<select data-k="quality"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Ultra</option><option value="4">Cinematic</option></select></label>'+
       (software?'<div class="dim">Using software rendering. Lower quality improves speed.</div>':'')+
-      '<label>Camera<select data-k="camMode"><option value="0">Clean</option><option value="1">Cinematic</option><option value="2">Bodycam</option><option value="3">VHS camcorder</option></select></label>'+
+      '<label>Camera<select data-k="camMode"><option value="0">Clean</option><option value="1">Cinematic</option><option value="2">Bodycam</option><option value="3">VHS camcorder</option><option value="4">VHS bodycam</option></select></label>'+
       toggle('Camera shake','shake')+toggle('Head bob','bob')+toggle('Motion blur','mblur')+toggle('Lens distortion','distort')+toggle('Reduced flicker','calm')+toggle('Minimal HUD','minimal')+toggle('Show frame rate','fps');
     box.oninput=e=>{
       const k=e.target.dataset.k;if(!k)return;
       save[k]=e.target.type==='checkbox'?e.target.checked:+e.target.value;
       if(k==='quality')ArcQuality.preset(save.quality);
-      if(k==='camMode')save.camcorder=save.camMode===3;
+      if(k==='camMode')save.camcorder=save.camMode>=3;
       if(k==='fov'){camera.fov=save.fov;camera.updateProjectionMatrix();}
       syncSettings();persist(false);
     };
@@ -5101,4 +5192,4 @@ function stirWater(dt) {
   water.update(dt, player.x, player.z, on);
 }
 // for automated checks: jump levels and poke the creature
-window.__debug = { beginLevel, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; } };
+window.__debug = { RUNL, beginLevel, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; } };
