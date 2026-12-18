@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.72 - New game: Palmetto Heat 1.0, an original 3D open-world crime game set in Port Solace, a sunny coastal city with beaches and swampy Glades. Play as Rosa and Dex and switch between them any time with Tab. Seven story missions against Silas Crane, plus cars, motorbikes, stores to rob, an armory, a garage, police chases and a day/night cycle.
+
 v12.71 - Backrooms 6.20: Level 94 Motion rebuilt. Rolling hills, a 1930s town you can walk into, a day/night cycle where the music stops and stop-motion Animations hunt you after dark (hide indoors or in wardrobes), and a glass mountain up to a castle with a funhouse, ball pit, playground, animation studio, robot guards and a King.
 
 v12.70 - Backrooms: the title room is now rendered in Blender (Cycles) and mixed live under the CRT, with something standing in the doorway. New VHS bodycam camera (V or Settings): a chest-mounted wide lens on tape, swinging hard left and right with every stride. Level ! rebuilt: 10 km of hospital corridor with a horde behind you, wreckage to jump, slide and weave through, and fire-door checkpoints.

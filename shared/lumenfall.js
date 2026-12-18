@@ -9,6 +9,7 @@
     'frostline':        { src: ['#sky', '#world', '#effects'], mode: '3d', rays: true },
     'lost-levels':      { src: ['#view'], mode: '3d', rays: false, bloom: 0, gentle: true },
     'neon-bay-3d':      { src: ['#view'], mode: '3d', rays: true },
+    'palmetto-heat':    { src: ['#view'], mode: '3d', rays: true },
     'nitro-pitch':      { src: ['#view'], mode: '3d', rays: true },
     'redline-rally':    { src: ['#view'], mode: '3d', rays: true },
     'stormfall':        { src: ['#view'], mode: '3d', rays: true },
