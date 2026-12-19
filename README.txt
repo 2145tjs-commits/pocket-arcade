@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.75 - Backrooms 6.22: the jumpscare now plays out in full (it lunges in, holds you, screams in your face and makes one last lunge) before the camera falls and the picture fades. Both monsters upgraded: the Level 0 one has wet, veined skin, eyeshine, twitching and a real attack; the Level 1 cone-head gets wet skin, growth rings, eyes that widen and a toothed mouth that splits open. Better sound: each monster's own scream, the camera falling, breathing and clicking when one is close behind you, and fuller footsteps. Levels use their real names: The Lobby, Habitable Zone, Pipe Dreams, Level 37 The Poolrooms, Fun =), Run For Your Life!
+
 v12.74 - Backrooms 6.21: the pale dust patch and plaster crumbs under the wall holes are gone; the floor there is clean carpet.
 
 v12.73 - Whiteout 1.9: the Frostline 1.5 build from v10.8 merged in (rebuilt suit and hive details, creatures with planted legs, breathing and flinches, new machinery, wet-deck reflections, film grade, claw sounds). Coolant Vault now has a camera setting: Third person or First person (Settings, or V). New reload in both missions: tilt, pull the spent cell, seat a fresh one with a slap, charge it; in third person the spent cell pops out of the inductor and clatters on the deck. Stormfall 2.12: ramps are solid (you can't walk or jump through the board), a ramp built on a slope starts at the ground so you can walk onto it, and your character hides when the camera is squeezed against you instead of filling the screen.

@@ -621,15 +621,15 @@ const NOTES = [
   'No lights on this level. None. Only the exit glows. There are faces in the dark, just a grin and two eyes, and they come for you the moment your torch touches them. The camcorder sees in the dark without light: NightShot. Use it. Keep your beam on the floor.'
 ];
 const LEVELS = [
-  { name: 'LEVEL 0', sub: 'The Yellow Rooms', cs: 3.6, wh: 2.85, fog: 0xcdbd78, fogD: 0.017, hemi: [0xfff4cf, 0x8a7a45, 1.1], amb: 0.38, light: 0xfff1c8, lightI: 3.6, lightD: 10,
+  { name: 'LEVEL 0', sub: 'The Lobby', cs: 3.6, wh: 2.85, fog: 0xcdbd78, fogD: 0.017, hemi: [0xfff4cf, 0x8a7a45, 1.1], amb: 0.38, light: 0xfff1c8, lightI: 3.6, lightD: 10,
     bake: { amb: 0.05, I: 3.05, r0: 1.63, R: 8.65, col: [1, 0.904, 0.68] }, darkT: 0.63, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x6b5330, exitDist: 20, spawn: 55, speed: 3.7, notes: [0, 1, 2], surface: 'carpet', hum: 1, water: 0.012, battery: 0.004, dark: false },
-  { name: 'LEVEL 1', sub: 'The Underlot', cs: 5, wh: 4.2, fog: 0x2a2f35, fogD: 0.026, hemi: [0xb0c0d0, 0x3a3f46, 0.85], amb: 0.24, light: 0xdfe8ff, lightI: 10, lightD: 22,
+  { name: 'LEVEL 1', sub: 'Habitable Zone', cs: 5, wh: 4.2, fog: 0x2a2f35, fogD: 0.026, hemi: [0xb0c0d0, 0x3a3f46, 0.85], amb: 0.24, light: 0xdfe8ff, lightI: 10, lightD: 22,
     bake: { amb: 0.008, I: 2.4, r0: 2.6, R: 15, col: [0.93, 0.96, 1] }, darkT: 0.58, wall: 'concrete', floor: 'floorConcrete', ceil: 'concrete', trim: 0x3a3c40, exitDist: 15, spawn: 40, speed: 4.1, notes: [3, 4], surface: 'concrete', hum: 0.6, water: 0.01, battery: 0.016, dark: false },
   // a low crawlspace ceiling with pipes crossing under it (overhead: how far the lowest of them hangs below the ceiling).
   // the lamps hang close over your head, so they are a little weaker than the other levels' to keep the dark
-  { name: 'LEVEL 2', sub: 'Pipeworks', cs: 2.5, wh: 1.6, overhead: 0.165, fog: 0x4a3322, fogD: 0.042, hemi: [0xb07a55, 0x4a321e, 1.15], amb: 0.32, light: 0xff9a4a, lightI: 3.1, lightD: 12,
+  { name: 'LEVEL 2', sub: 'Pipe Dreams', cs: 2.5, wh: 1.6, overhead: 0.165, fog: 0x4a3322, fogD: 0.042, hemi: [0xb07a55, 0x4a321e, 1.15], amb: 0.32, light: 0xff9a4a, lightI: 3.1, lightD: 12,
     bake: { amb: 0.004, I: 1.8, r0: 1.5, R: 9, col: [1, 0.62, 0.32] }, darkT: 0.54, wall: 'metal', floor: 'grate', ceil: 'metal', trim: 0x2a1c12, exitDist: 22, spawn: 28, speed: 4.3, notes: [5, 6], surface: 'metal', hum: 0.25, water: 0.012, battery: 0.02, dark: true },
-  { name: 'LEVEL 3', sub: 'The Poolrooms', cs: 4, wh: 3.4, fog: 0xd8f0f4, fogD: 0.022, hemi: [0xe8fbff, 0xa8dce6, 0.7], amb: 0.18, light: 0xf2fbff, lightI: 1.5, lightD: 10,
+  { name: 'LEVEL 37', sub: 'The Poolrooms', cs: 4, wh: 3.4, fog: 0xd8f0f4, fogD: 0.022, hemi: [0xe8fbff, 0xa8dce6, 0.7], amb: 0.18, light: 0xf2fbff, lightI: 1.5, lightD: 10,
     bake: { amb: 0.04, I: 0.42, r0: 3, R: 9, col: [0.9, 1, 1] }, darkT: 0.8, wall: 'tile', floor: 'tile', ceil: 'tile', trim: 0xd0dde0, exitDist: 16, spawn: 1e9, speed: 0, notes: [7], surface: 'tile', hum: 0, water: 0, battery: 0, dark: false },
   // Level 94: outdoors. Grass hills and a little clay town under a blue sky, a castle floating over the way out.
   // Everything looks hand-made and moves on twos, like stop motion. Safe by day; after sunset an Animation comes out.
@@ -639,10 +639,10 @@ const LEVELS = [
   { name: 'LEVEL 0.1', sub: 'Overgrowth', base: 0, cs: 3.6, wh: 2.85, fog: 0xa9b06a, fogD: 0.028, hemi: [0xfff0c8, 0x6a7a3a, 1.05], amb: 0.34, light: 0xffc98a, lightI: 3.8, lightD: 11,
     bake: { amb: 0.07, I: 3.3, r0: 1.4, R: 8.8, col: [1, 0.84, 0.58] }, darkT: 0.62, wall: 'wallpaper', floor: 'moss', ceil: 'ceiling', trim: 0x5a4a28, exitDist: 20, spawn: 60, speed: 3.7, notes: [8], surface: 'grass', hum: 0.55, water: 0.016, battery: 0.014, soda: 0.008, ration: 0.002, dark: false, words: 5, grade: 5, hint: 'The lights go out. Keep moving.' },
   // Level Fun =): party rooms. Streamers, balloons, confetti in the carpet, a music box somewhere, and a Partygoer who wants you to join in
-  { name: 'LEVEL FUN', sub: '=)', base: 0, cs: 3.8, wh: 3.0, fog: 0xd9a9c2, fogD: 0.024, hemi: [0xfff0f6, 0x8a5070, 1.1], amb: 0.38, light: 0xfff2ea, lightI: 3.6, lightD: 10,
+  { name: 'LEVEL FUN', sub: 'Fun =)', base: 0, cs: 3.8, wh: 3.0, fog: 0xd9a9c2, fogD: 0.024, hemi: [0xfff0f6, 0x8a5070, 1.1], amb: 0.38, light: 0xfff2ea, lightI: 3.6, lightD: 10,
     bake: { amb: 0.06, I: 3.1, r0: 1.6, R: 8.8, col: [1, 0.93, 0.96] }, darkT: 0.66, wall: 'partyWall', floor: 'partyCarpet', ceil: 'ceiling', trim: 0x7a3a5a, exitDist: 20, spawn: 22, speed: 3.95, notes: [9], surface: 'carpet', hum: 0.7, water: 0.012, battery: 0.012, soda: 0.016, ration: 0.002, dark: false, words: 6, grade: 6, hint: "Don't join the party." },
   // Level ! (Run For Your Life!): one endless hospital hallway under red lights, and something right behind you. Sodas keep you running
-  { name: 'LEVEL !', sub: 'Run For Your Life', base: 0, cs: 3.4, wh: 3.0, fog: 0x4a0a08, fogD: 0.03, hemi: [0xff8a7a, 0x3a0a08, 0.9], amb: 0.3, light: 0xff3a24, lightI: 4.2, lightD: 11,
+  { name: 'LEVEL !', sub: 'Run For Your Life!', base: 0, cs: 3.4, wh: 3.0, fog: 0x4a0a08, fogD: 0.03, hemi: [0xff8a7a, 0x3a0a08, 0.9], amb: 0.3, light: 0xff3a24, lightI: 4.2, lightD: 11,
     bake: { amb: 0.05, I: 3.2, r0: 1.5, R: 8.5, col: [1, 0.22, 0.16] }, darkT: 9, wall: 'hospital', floor: 'hospitalFloor', ceil: 'ceiling', trim: 0x8a8f8a, exitDist: 56, spawn: 3.5, speed: 4.25, notes: [10], surface: 'concrete', hum: 0.4, water: 0, battery: 0, soda: 0, ration: 0, dark: false, words: 7, grade: 7, run: true, hint: "RUN. Jump, slide (crouch at a sprint), weave. Grab what you can." },
   // Level 4: the Abandoned Office. Cubicles under dead fluorescent panels, monitors still on, water coolers that pour almond water
   { name: 'LEVEL 4', sub: 'Abandoned Office', base: 0, office: true, cs: 3.8, wh: 2.9, fog: 0xb7bdb0, fogD: 0.025, hemi: [0xf2f6ff, 0x6c7064, 1.05], amb: 0.34, light: 0xf2f6ff, lightI: 3.4, lightD: 10,
@@ -2449,6 +2449,7 @@ function coneHeadGeo() {
       const ex = (x - sd * CH.eyeX) / 0.031, ey = (y - CH.eyeY - 0.002 * (1 - (x - sd * CH.eyeX) ** 2 / 0.001)) / 0.0125, q = ex * ex + ey * ey, m = Math.exp(-(q * q)) * (front > 0.3 ? 1 : 0);
       push -= 0.036 * m; dark = Math.max(dark, sstep(0.05, 0.6, m));
     }
+    if (y > CH.c + 0.02) push -= 0.0028 * Math.max(0, Math.sin((y - CH.c) * 78)) ** 3 * clamp((y - CH.c - 0.02) / 0.08, 0, 1) * (1 - y / CH.H); // faint growth rings up the cone
     const k = (r + push) / r; x *= k; z *= k; P.setXYZ(i, x, y, z);
     // pencil grey, shaded darker down one side and over the lower face, so the mouth is lost in shadow
     const v = 0.032 * (0.6 + 0.4 * clamp(0.5 + 0.5 * x / r, 0, 1)) * (1 - 0.6 * dark);
@@ -2457,9 +2458,8 @@ function coneHeadGeo() {
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return g;
 }
 let TALL_SKIN = null;
-function buildCreature(o = {}) {
-  const LS = o.legScale || 1, AS = o.armScale || 1, TK = o.thick || 1, hipY = 0.06 + 1.3 * LS;
-  if (!TALL_SKIN) { // leathery skin: blotches, creases around the limbs, and raised veins
+function tallSkin() { // leathery skin: blotches, creases around the limbs, and raised veins (shared by both monsters)
+  if (!TALL_SKIN) {
     const vn = (x, y, pp, sd) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
       const H = (a, b) => chash(sd, ((a % pp) + pp) % pp, ((b % pp) + pp) % pp);
       return lerp(lerp(H(xi, yi), H(xi + 1, yi), sx), lerp(H(xi, yi + 1), H(xi + 1, yi + 1), sx), sy); };
@@ -2472,7 +2472,12 @@ function buildCreature(o = {}) {
     });
     TALL_SKIN = tex(normalMap(px.height, 3.2), false); TALL_SKIN.wrapS = TALL_SKIN.wrapT = THREE.RepeatWrapping; TALL_SKIN.repeat.set(2, 3);
   }
-  const skin = new THREE.MeshPhysicalMaterial({ color: 0x060606, roughness: 0.94, metalness: 0, specularIntensity: 0.12, sheen: 0.55, sheenColor: new THREE.Color(0x14181b), sheenRoughness: 0.6, normalMap: TALL_SKIN, normalScale: new THREE.Vector2(0.65, 0.65) });
+  return TALL_SKIN;
+}
+function buildCreature(o = {}) {
+  const LS = o.legScale || 1, AS = o.armScale || 1, TK = o.thick || 1, hipY = 0.06 + 1.3 * LS;
+  tallSkin();
+  const skin = new THREE.MeshPhysicalMaterial({ color: 0x060606, roughness: 0.78, metalness: 0, specularIntensity: 0.12, sheen: 0.75, clearcoat: o.head === 'cone' ? 0.32 : 0, clearcoatRoughness: 0.5, sheenColor: new THREE.Color(0x14181b), sheenRoughness: 0.6, normalMap: TALL_SKIN, normalScale: new THREE.Vector2(0.65, 0.65) });
   const claw = new THREE.MeshPhysicalMaterial({ color: 0x0c0b0a, roughness: 0.38, metalness: 0, specularIntensity: 0.5, clearcoat: 0.4, clearcoatRoughness: 0.35 });
   const eyeM = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.7, 2.8, 2.7), toneMapped: false });
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -2516,7 +2521,19 @@ function buildCreature(o = {}) {
       const iris = new THREE.Mesh(new THREE.CircleGeometry(0.0115, 24), irisM); iris.position.z = 0.0241; eg.add(iris);
       const pup = new THREE.Mesh(new THREE.CircleGeometry(0.0055, 18), pupM); pup.position.z = 0.0245; eg.add(pup);
       const hi = new THREE.Mesh(new THREE.CircleGeometry(0.002, 8), hiM); hi.position.set(0.004, 0.004, 0.0248); eg.add(hi);
+      eg.userData.pupil = pup; eg.userData.iris = iris;
     }
+    // a mouth below the eyes: shut it is just a crease; when it screams it splits wide, ringed with thin teeth
+    const my = CH.eyeY - 0.072, mz = chR(my), mouth = new THREE.Group(); mouth.name = 'mouth'; mouth.position.set(0, my, mz + 0.004); hd.add(mouth);
+    const gum = new THREE.MeshStandardMaterial({ color: 0x2a0709, roughness: 0.4, emissive: 0x2a0508, emissiveIntensity: 1 });
+    const cav = new THREE.Mesh(new THREE.SphereGeometry(0.034, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x020001, side: THREE.DoubleSide }));
+    cav.rotation.x = -Math.PI / 2; cav.scale.set(1, 0.6, 1); mouth.add(cav);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.006, 8, 28), gum); mouth.add(lip);
+    const toothM = new THREE.MeshStandardMaterial({ color: 0xcfc6ad, roughness: 0.35, emissive: 0x2a261c, emissiveIntensity: 1 });
+    for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2, tooth = new THREE.Mesh(new THREE.ConeGeometry(0.0035, 0.016 + 0.006 * Math.abs(Math.sin(k * 2.3)), 5), toothM);
+      tooth.position.set(Math.cos(a) * 0.031, Math.sin(a) * 0.031, 0.002); tooth.rotation.z = a + Math.PI / 2; mouth.add(tooth); }
+    mouth.scale.set(0.9, 0.04, 0.5);
+    const face = new THREE.Object3D(); face.name = 'face'; face.position.set(0, CH.eyeY - 0.03, chR(CH.eyeY) + 0.02); hd.add(face);
   } else {
     const skull = mesh(headGeo(), skin, head); skull.position.set(0, 0.13, 0.012);
     for (const sd of [-1, 1]) { const e = mesh(new THREE.SphereGeometry(0.017, 14, 12), eyeM, skull); e.scale.set(1.05, 0.8, 0.55); e.rotation.z = -sd * 0.3; e.position.set(sd * 0.04, 0.03, 0.084); }
@@ -2553,7 +2570,7 @@ function buildCreature(o = {}) {
 // the named joints of a tall one (works on clones too, since names are copied and references are not)
 function rigOf(g) {
   const n = (k) => g.getObjectByName(k);
-  const R = { root: g, spine: n('spine'), neck: n('neck'), head: n('head'), eyes: [n('eyeL'), n('eyeR')].filter(Boolean), st: { tw: 0, twT: 2 + Math.random() * 3, twDir: 1 } };
+  const R = { root: g, spine: n('spine'), neck: n('neck'), head: n('head'), eyes: [n('eyeL'), n('eyeR')].filter(Boolean), mouth: n('mouth'), face: n('face'), st: { tw: 0, twT: 2 + Math.random() * 3, twDir: 1 } };
   for (const S of ['L', 'R']) {
     for (const j of ['hip', 'knee', 'ankle', 'sh', 'el', 'wr']) R[j + S] = n(j + S);
     R['f' + S] = [0, 1, 2, 3, 4].map((f) => [1, 2, 3].map((j) => n(`f${S}${f}_${j}`)).filter(Boolean));
@@ -2616,6 +2633,22 @@ function poseTall(R, o) {
     R.spine.position.y -= drop; R.spine.rotation.x = lerp(R.spine.rotation.x, 0.25, e); R.spine.rotation.y *= 1 - e; R.spine.rotation.z *= 1 - e;
     R.neck.rotation.x = lerp(R.neck.rotation.x, -0.3 + lp * 0.35, e); R.head.rotation.x = lerp(R.head.rotation.x, -0.25 + lp * 0.6, e);
   }
+  // the attack: the lolling head snaps upright to face you, both arms come up and open wide, the fingers splay,
+  // the eyes widen with the pupils shrinking to pins, and the mouth splits open and stays open
+  const atk = o.attack || 0, scr = o.scream || 0, jk = o.jerk || 0;
+  if (atk > 0) {
+    R.head.rotation.z -= tilt * atk; R.neck.rotation.z -= tilt * 0.3 * atk;
+    R.head.rotation.x = lerp(R.head.rotation.x, -0.12 + lp * 0.5, atk); R.head.rotation.y *= 1 - atk;
+    for (const [S, sd] of [['L', -1], ['R', 1]]) {
+      const sh = R['sh' + S], el = R['el' + S], wr = R['wr' + S];
+      sh.rotation.x = lerp(sh.rotation.x, -1.3 + Math.sin(t * 9 + sd) * 0.04, atk); sh.rotation.z = lerp(sh.rotation.z, -sd * 1.05, atk);
+      el.rotation.x = lerp(el.rotation.x, -0.55, atk); el.rotation.z = lerp(el.rotation.z, sd * 0.15, atk); wr.rotation.x = lerp(wr.rotation.x, 0.35, atk);
+      R['f' + S].forEach((joints, f) => joints.forEach((j, k) => { if (f < 4) j.rotation.z = lerp(j.rotation.z, sd * 0.15 * (k === 0 ? 1 : 0.3) + (jk > 0.5 ? -sd * 0.6 : 0), atk); }));
+    }
+  }
+  if (jk > 0) { R.head.rotation.z += (Math.random() - 0.5) * 0.25 * jk; R.head.rotation.x += (Math.random() - 0.5) * 0.12 * jk; }
+  if (R.mouth) { const open = Math.max(scr, Math.pow(Math.max(0, Math.sin(t * 0.37 + 1)), 40) * 0.15); R.mouth.scale.set(1.0 + 0.35 * open, 0.04 + 1.25 * open * (1 + Math.sin(t * 31) * 0.05 * open), 0.5 + 0.5 * open); }
+  if (R.eyes) for (const ey of R.eyes) { ey.scale.setScalar(1 + 0.28 * atk); const pu = ey.userData.pupil; if (pu) pu.scale.setScalar(1 - 0.6 * atk); if (atk > 0) ey.rotation.set(0, 0, 0); }
 }
 /* ================= the hooded one (Level 2) ================= */
 // a long, sagging, worried face: inner brows raised, droopy dark eyes over heavy bags, a long nose, the mouth hanging open and turned down
@@ -2745,9 +2778,10 @@ const MB = { hip: ['Bone', 'Bone.001', 'Bone.002', 'Bone.003'], head: 'Bone.006'
 const bk = (n) => n.replace(/[^A-Za-z0-9_]/g, ''); // the glTF loader drops the dots from bone names
 function buildMonstr(kind = 'tall') {
   const g = new THREE.Group(); g.name = kind;
+  // wet, oily black: veined leathery skin under a thin clearcoat, with a dull red sheen where the light grazes it
   const src = cloneSkinned(monstrGeo), mat = new THREE.MeshPhysicalMaterial({
-    color:0x110f12,roughness:.65,metalness:0,sheen:.21,sheenColor:new THREE.Color(0x433c41),
-    normalMap:TX.metalN,normalScale:new THREE.Vector2(.14,.14),side:THREE.DoubleSide
+    color:0x0c090a,roughness:.5,metalness:0,clearcoat:.5,clearcoatRoughness:.34,sheen:.42,sheenColor:new THREE.Color(0x4a2424),sheenRoughness:.45,
+    normalMap:tallSkin(),normalScale:new THREE.Vector2(.5,.5),side:THREE.DoubleSide
   });
   const bones = {}; let skinned = null;
   src.traverse((o) => { if (o.isMesh) { o.material = mat; o.frustumCulled = false; if (o.isSkinnedMesh) skinned = o; } if (o.isBone) bones[bk(o.name)] = o; });
@@ -2760,7 +2794,20 @@ function buildMonstr(kind = 'tall') {
   src.updateMatrixWorld(true); const inv = new THREE.Quaternion(); src.getWorldQuaternion(inv).invert();
   const rest = {};
   for (const [n, bn] of Object.entries(bones)) { const wq = new THREE.Quaternion(); bn.getWorldQuaternion(wq); rest[n] = { q: bn.quaternion.clone(), mq: inv.clone().multiply(wq) }; }
-  g.rig = { body, bones, rest, head: bones[bk(MB.head)] || body };
+  g.rig = { body, bones, rest, head: bones[bk(MB.head)] || body, st: { tw: 0, twT: 2, twDir: 1, tx: 0, ty: 0 } };
+  // eyeshine: two pin-points of light set into the front of its wide head, and a face point for the scare to frame
+  g.updateMatrixWorld(true);
+  if (skinned && g.rig.head !== body) {
+    const hb = skinned.skeleton.bones.indexOf(g.rig.head), Pq = skinned.geometry.attributes.position, SI = skinned.geometry.attributes.skinIndex, SW = skinned.geometry.attributes.skinWeight, v = new THREE.Vector3();
+    const pts = []; let y0 = 1e9, y1 = -1e9;
+    for (let i = 0; i < Pq.count; i += 3) { let w = 0; for (let k = 0; k < 4; k++) if (SI.getComponent(i, k) === hb) w += SW.getComponent(i, k);
+      if (w > 0.5) { skinned.getVertexPosition(i, v); v.applyMatrix4(skinned.matrixWorld); pts.push(v.x, v.y, v.z); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); } }
+    const ey = y0 + (y1 - y0) * 0.5, eyeM = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.7, 1.25), toneMapped: false });
+    const front = (x) => { let z = -1e9; for (let k = 0; k < pts.length; k += 3) if (Math.abs(pts[k] - x) < 0.035 && Math.abs(pts[k + 1] - ey) < 0.045) z = Math.max(z, pts[k + 2]); return z; };
+    for (const sd of [-1, 1]) { const z = front(sd * 0.1); if (z < -1e8) continue;
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.013, 10, 8), eyeM); e.scale.set(1.3, 0.75, 0.6); e.position.copy(g.rig.head.worldToLocal(new THREE.Vector3(sd * 0.1, ey, z + 0.002))); g.rig.head.add(e); }
+    const face = new THREE.Object3D(); face.position.copy(g.rig.head.worldToLocal(new THREE.Vector3(0, ey, (front(0) > -1e8 ? front(0) : 0.15) + 0.02))); g.rig.head.add(face); g.rig.face = face;
+  }
   g.userData = { kind, glb: true, height: box.max.y - box.min.y, pad: 0.1 };
   g.visible = false; scene.add(g); return g;
 }
@@ -2787,19 +2834,24 @@ function poseMonstr(m, o) {
   // spine: hunched over when it hunts, swaying side to side with each step
   const lean = 0.12 * ch + 0.18 * sit + breathe;
   MB.hip.forEach((n, k) => turnBone(R, n, Math.sin(ph) * 0.05 * amp * (k === 0 ? 1 : 0.5), ly * 0.08, -lean * (k ? 0.6 : 0.3)));
-  turnBone(R, MB.head, Math.sin(t * 0.37) * 0.06 + (still ? 0.25 : 0), ly * 0.7, -lp * 0.8 + 0.1 * ch);
+  // every so often the head snaps to a new angle and holds it, sharper and more often when it hunts
+  const st = R.st || (R.st = { tw: 0, twT: 2, twDir: 1, tx: 0, ty: 0 }), dt = o.dt || 1 / 60;
+  st.twT -= dt; if (st.twT <= 0) { st.twT = (ch > 0.5 ? 0.7 : 2.2) + Math.random() * 2.5; st.tx = (Math.random() - 0.5) * 0.5; st.ty = (Math.random() - 0.5) * 0.6; }
+  st.tw = lerp(st.tw, 1, Math.min(1, dt * 30)); const tw = ch * 0.6 + 0.4;
+  const atk = o.attack || 0, scr = o.scream || 0, jk = o.jerk || 0, shake = atk > 0 ? Math.sin(t * 43) * 0.05 * scr + (Math.random() - 0.5) * 0.08 * jk : 0;
+  turnBone(R, MB.head, Math.sin(t * 0.37) * 0.06 + (still ? 0.25 : 0) + st.tx * tw * (1 - atk) + shake, ly * 0.7 + st.ty * tw * (1 - atk) + shake * 0.6, -lp * 0.8 + 0.1 * ch - 0.3 * scr + 0.25 * jk);
   // arms: hanging and swinging opposite the legs; reaching forward when it hunts
   for (const [arm, hand, sd] of [[MB.armL, MB.handL, 1], [MB.armR, MB.handR, -1]]) {
-    const sw = -s * sd * 0.18 * amp, reach = 0.9 * ch;
+    const sw = -s * sd * 0.18 * amp, reach = 0.9 * ch + 0.45 * atk - 0.2 * jk;
     turnBone(R, arm[0], 0, 0, 0);
-    turnBone(R, arm[1], sd * 0.08 * ch, 0, -(sw + reach) + Math.sin(t * 0.9 + sd) * 0.04);
-    turnBone(R, arm[2], 0, 0, -0.35 * ch + Math.sin(t * 1.1 + sd) * 0.05);
-    const curl = 0.25 + 0.7 * ch + Math.sin(t * 3 + sd) * 0.08 * (1 - ch);
+    turnBone(R, arm[1], sd * (0.08 * ch + 0.55 * atk * (1 - jk)), 0, -(sw + reach) + Math.sin(t * 0.9 + sd) * 0.04 + Math.sin(t * 17 + sd) * 0.03 * scr);
+    turnBone(R, arm[2], 0, 0, -0.35 * ch - 0.5 * atk + Math.sin(t * 1.1 + sd) * 0.05);
+    const curl = (0.25 + 0.7 * ch + Math.sin(t * 3 + sd) * 0.08 * (1 - ch)) * (1 - 0.8 * atk) + jk * 1.1 + Math.pow(Math.max(0, Math.sin(t * 2.3 + sd * 1.7)), 12) * 0.5 * ch;
     hand.forEach((n, k) => turnBone(R, n, 0, 0, -curl * (k === 1 ? 1 : 0.8)));
   }
   // the whole body bobs with the stride and drops when it sits
   R.body.position.y = Math.abs(c) * 0.04 * amp - 0.05 * amp - sit * 0.5 * (m.userData.height / 2.6); // a little lower mid-stride so the feet stay down
-  R.body.rotation.set(0, 0, 0);
+  R.body.rotation.set(0.22 * atk + 0.12 * jk, 0, Math.sin(t * 5) * 0.03 * scr);
 }
 // Level Fun's Partygoer: the rigged model from the pack (no animation of its own), walked and posed here,
 // holding its red balloon by the string
@@ -3006,6 +3058,8 @@ function updateCreature(dt) {
     const mx = tx - c.x, mz = tz - c.z, l = Math.hypot(mx, mz);
     if (l > 0.01) { c.x += (mx / l) * Math.min(l, speed * dt); c.z += (mz / l) * Math.min(l, speed * dt); c.walkT += speed * dt * 1.6; c.mesh.rotation.y = lerpAngle(c.mesh.rotation.y, Math.atan2(mx, mz), 1 - Math.exp(-8 * dt)); }
     c.footT -= dt;
+    c.nearT = (c.nearT ?? 1) - dt;
+    if (c.nearT <= 0) { c.nearT = 1.3 + Math.random() * 1.2; if (!giant && !hooded && c.state === 'chase' && dist < 10) sfxCreatureNear(dist, Math.atan2(c.z - player.z, c.x - player.x), c.mesh && c.mesh.rig && c.mesh.rig.mouth ? 'cone' : 'tall'); }
     if (c.footT <= 0) { c.footT = 0.9 / Math.max(1, speed) * (giant ? 2.6 : 1.6); if (giant) sfxGiantStep(dist, Math.atan2(c.z - player.z, c.x - player.x)); else if (!hooded) sfxCreatureStep(dist, Math.atan2(c.z - player.z, c.x - player.x)); }
   }
   c.realV = lerp(c.realV || 0, Math.hypot(c.x - ox, c.z - oz) / Math.max(dt, 1e-4), 1 - Math.exp(-8 * dt)); // its legs follow this, so it never runs on the spot
@@ -3514,7 +3568,11 @@ const STEP_REC = { carpet: 'carpet', concrete: 'concrete', metal: 'metal', water
 function sfxStep(surface, run, crouch) {
   const v=(run?1:crouch ? .35:.68)*(.89+Math.random()*.22);
   const pan=(footSide*=-1)*.14,hz=95+Math.random()*17;
-  if (rec(STEP_REC[surface] || 'stone', { vol: (surface === 'carpet' ? 0.75 : 0.5) * v, rate: run ? 1.05 : crouch ? 0.93 : 1, pan, vary: 0.06, freq: crouch ? 2400 : 0 })) return;
+  if (rec(STEP_REC[surface] || 'stone', { vol: (surface === 'carpet' ? 0.75 : 0.5) * v, rate: run ? 1.05 : crouch ? 0.93 : 1, pan, vary: 0.06, freq: crouch ? 2400 : 0 })) {
+    tone(62 + Math.random() * 10, 0.09, 'sine', 0.06 * v, 42, pan); // your weight landing
+    if (run) { burstNoise(0.13, 1500 + Math.random() * 600, 0.03 * v, 'bandpass', 0.8, -pan); if (Math.random() < 0.5) burstNoise(0.05, 4200, 0.012 * v, 'bandpass', 3, -pan); } // the suit and the kit on it
+    return;
+  }
   tone(hz,.145,'sine',.052*v,44,pan);
   const room=LV;
   setTimeout(()=>{
@@ -3597,7 +3655,7 @@ function sfxDistant() {
 }
 function sfxJumpscare() { // an impact, a screech with a voice-like formant, a dissonant string cluster and a burst of tape static
   if (!AC) return;
-  if (rec('jumpscare', { vol: 0.95, wet: false, vary: 0 })) { rec('scream', { vol: 0.8, rate: 0.92, vary: 0.06 }); tone(46, 1.4, 'sine', 0.45, 24); play('hiss', { vol: 0.2, wet: false, freq: 2000, type: 'highpass' }); return; }
+  if (rec('jumpscare', { vol: 0.95, wet: false, vary: 0 })) { rec('scream', { vol: state === 'dying' && deathReason === 'caught' ? 0.3 : 0.8, rate: 0.92, vary: 0.06 }); tone(46, 1.4, 'sine', 0.45, 24); play('hiss', { vol: 0.2, wet: false, freq: 2000, type: 'highpass' }); return; }
   tone(46, 1.4, 'sine', 0.55, 24); burstNoise(0.9, 140, 0.7, 'lowpass', 1);
   const t = AC.currentTime, o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(980, t + 0.25); o.frequency.exponentialRampToValueAtTime(380, t + 1.3);
   const v = AC.createOscillator(); v.frequency.value = 23; const vg = AC.createGain(); vg.gain.value = 40; v.connect(vg).connect(o.frequency);
@@ -3606,6 +3664,30 @@ function sfxJumpscare() { // an impact, a screech with a voice-like formant, a d
   g.connect(master); o.start(t); v.start(t); o.stop(t + 1.5); v.stop(t + 1.5);
   swell([233, 247, 311, 330, 466], 1.8, 0.09, { from: 1800, to: 4200, vib: 9, attack: 0.01 });
   burstNoise(0.7, 3000, 0.35, 'bandpass', 0.4); play('hiss', { vol: 0.25, wet: false, freq: 2000, type: 'highpass' });
+}
+// the thing's own voice while it holds you: the tall one roars low and wet, the cone-head shrieks high and clicks
+function sfxScareVoice(kind) {
+  if (!AC) return;
+  if (kind === 'cone') {
+    rec('scream', { vol: 0.75, rate: 1.22, wet: true, vary: 0.03 }); rec('giggle', { vol: 0.25, rate: 0.8, at: 0.4 });
+    for (let k = 0; k < 14; k++) setTimeout(() => { burstNoise(0.018, 2600 + Math.random() * 900, 0.22, 'bandpass', 6, (Math.random() - 0.5) * 0.3); }, 60 + k * (55 + Math.random() * 25)); // fast tongue clicks
+    swell([622, 659, 698, 932], 1.5, 0.05, { from: 1500, to: 5200, vib: 14, attack: 0.02 });
+  } else {
+    rec('scream', { vol: 0.8, rate: 0.56, wet: true, vary: 0.02 }); rec('scream', { vol: 0.45, rate: 0.5, at: 0.06, vary: 0.02 }); rec('groan', { vol: 0.6, rate: 0.7, at: 0.2 });
+    swell([41, 43.6, 61.7, 82.4], 1.7, 0.2, { from: 120, to: 900, vib: 23, attack: 0.03 }); // a throat-rattle under the roar
+    burstNoise(1.4, 240, 0.25, 'lowpass', 2);
+  }
+}
+function sfxCameraFall() { // knocked out of your hands: a whoosh, the motor groaning to a stop
+  if (!AC) return;
+  burstNoise(0.35, 900, 0.18, 'bandpass', 0.7); tone(240, 0.55, 'sawtooth', 0.05, 30); tone(120, 0.6, 'sine', 0.08, 24);
+}
+// close behind you: the tall one breathes, wet and slow; the cone-head clicks, listening for you
+function sfxCreatureNear(dist, ang, kind) {
+  const v = clamp(1 - dist / 10, 0, 1); if (v <= 0 || !AC) return;
+  const pan = -Math.sin(ang + player.yaw + Math.PI / 2) * 0.8;
+  if (kind === 'cone') { const n = 3 + Math.floor(Math.random() * 4); for (let k = 0; k < n; k++) setTimeout(() => burstNoise(0.016, 2400 + Math.random() * 700, 0.16 * v, 'bandpass', 7, pan), k * (70 + Math.random() * 40)); }
+  else { if (!rec('groan', { vol: 0.45 * v * v, rate: 0.55 + Math.random() * 0.1, pan, freq: 900, vary: 0.05 })) burstNoise(1.1, 320, 0.2 * v * v, 'lowpass', 1.5, pan); burstNoise(0.9, 700, 0.06 * v, 'bandpass', 0.6, pan); }
 }
 function sfxGiantStep(dist, ang) { // Level 94's giant: each footfall is a deep boom you feel through the ground
   if (!AC) return;
@@ -4074,19 +4156,39 @@ let goToTitleRef = null;
 let DEATH = null, duckT = 0, graceT = 0, fadeLen = 1;
 const DIE_LEN = 0.8; // from being caught to standing back at the checkpoint
 function scareHit() { sfxJumpscare(); tone(36, 0.9, 'sine', 0.5, 22); camShake = Math.max(camShake, 1.3); }
-// the camera's last seconds: thrown back as it hits, knocked out of your hands, landing on its side on the floor
+// the camera's last seconds: it stays on the thing for the whole scare (rocked back, shaking in your hands),
+// and only then is it knocked out of your hands, landing on its side on the floor as the picture fades out
 function deathCamera(dt) {
   const D = DEATH; if (!D || !D.drop) return;
-  const u = transT * 1.45, eye = D.y, floorY = floorAt(D.x, D.z) + 0.16;
+  const u = transT, A = D.hold, eye = D.y, floorY = floorAt(D.x, D.z) + 0.16;
   let y = eye, pitch = D.pitch, roll = D.roll, yaw = D.yaw, back = 0;
-  if (u < 9) { const k = smooth(u / 0.5); back = 0.35 * k; pitch = D.pitch + 0.32 * k; roll = D.roll + D.side * 0.22 * k; }
-  else { const k = clamp((u - 0.5) / 0.32, 0, 1), f = k * k; back = 0.35 + 0.25 * k; y = lerp(eye, floorY, f); pitch = lerp(D.pitch + 0.32, -0.05, f); roll = lerp(D.roll + D.side * 0.22, D.side * 1.42, f); yaw = D.yaw + D.side * 0.35 * f;
+  if (u < A) {
+    const k = smooth(clamp(u / 0.3, 0, 1)), sh = (u < 0.35 ? 0.03 : 0.014) * (u > A - 0.35 && u < A - 0.2 ? 2.4 : 1);
+    back = 0.12 * k; pitch = D.pitch + 0.09 * k + (Math.random() - 0.5) * sh; roll = D.roll + D.side * 0.06 * k + (Math.random() - 0.5) * sh; yaw = D.yaw + (Math.random() - 0.5) * sh;
+  } else {
+    const k = clamp((u - A) / 0.42, 0, 1), f = k * k; back = 0.12 + 0.3 * k; y = lerp(eye, floorY, f); pitch = lerp(D.pitch + 0.09, -0.05, f); roll = lerp(D.roll + D.side * 0.06, D.side * 1.42, f); yaw = D.yaw + D.side * 0.35 * f;
+    if (!D.falling) { D.falling = true; sfxCameraFall(); }
     if (k >= 1 && !D.landed) { D.landed = true; camShake = Math.max(camShake, 0.5); rec('metal', { vol: 0.45, rate: 1.35, wet: false }); rec('click', { vol: 0.5, rate: 0.75, wet: false }); }
-    if (D.landed) { const b = Math.max(0, 1 - (u - 0.82) / 0.25); y += Math.abs(Math.sin((u - 0.82) * 22)) * 0.05 * b; }
+    if (D.landed) { const b = Math.max(0, 1 - (u - A - 0.42) / 0.25); y += Math.abs(Math.sin((u - A - 0.42) * 22)) * 0.05 * b; }
   }
-
   camera.position.set(D.x + Math.sin(D.yaw) * back, y, D.z + Math.cos(D.yaw) * back);
   camera.rotation.set(pitch, yaw, roll, 'YXZ');
+}
+// The thing that caught you plays its whole attack in front of the lens: it lunges in, holds you, shakes,
+// screams in your face and gives one last jerk at the glass. Then (deathCamera) the camera falls and the picture goes.
+const _jh = new THREE.Vector3(), _jt = new THREE.Vector3();
+function scareAnim(dt) {
+  const D = DEATH, m = creatureMesh; if (!D || !D.drop || deathReason !== 'caught' || !m || m.userData.spider) return;
+  const u = transT, A = D.hold, f = D.f;
+  const inK = smooth(clamp((u - 0.05) / 0.3, 0, 1)), jerk = clamp(1 - Math.abs(u - (A - 0.28)) / 0.12, 0, 1);
+  const dist = lerp(1.2, m.userData.glb ? 0.62 : 0.5, inK) - 0.2 * jerk + Math.sin(u * 2.1) * 0.02;
+  const shake = u > 0.32 ? (Math.random() - 0.5) * 0.018 + Math.sin(u * 47) * 0.006 : 0;
+  poseMonster(m, { chase: 1, lunge: inK, attack: inK, scream: clamp((u - 0.3) / 0.15, 0, 1), jerk, t: D.t0 + u, phase: u * 3, lookPitch: 0.1 + jerk * 0.15 });
+  m.updateMatrixWorld(true); (m.rig.face || m.rig.head).getWorldPosition(_jh);
+  _jt.set(D.x + f.x * dist + f.z * shake, D.y + (m.userData.glb ? -0.06 : 0.04) + shake * 0.6 - jerk * 0.03, D.z + f.z * dist - f.x * shake);
+  m.position.add(_jt.sub(_jh)); m.rotation.z = shake * 2.2; m.visible = true;
+  if (jerk > 0.9 && !D.jerked) { D.jerked = true; if (!rec('jumpscare', { vol: 0.6, rate: 0.82, wet: false })) burstNoise(0.5, 200, 0.6, 'lowpass', 1); tone(40, 0.8, 'sine', 0.5, 22); camShake = Math.max(camShake, 1.1); flashT = Math.max(flashT, 0.18); }
+  if (u > 0.3 && !D.voiced) { D.voiced = true; sfxScareVoice(m.rig && m.rig.mouth ? 'cone' : 'tall'); }
 }
 // Straight back to this level's start (or the last checkpoint), with no screens and no title card. Your mind,
 // light and stamina are restored, the thing that caught you is reset, and nothing can catch you for four seconds.
@@ -4102,7 +4204,11 @@ function die(reason) {
   state = 'dying'; transT = 0; deathReason = reason;
   // the scare is staged around whatever caught you; its model, pose and animation are left exactly as they are
   DEATH = { drop: (reason === 'caught' || reason === 'smiler') && !save.calm, x: camera.position.x, y: camera.position.y, z: camera.position.z,
-    yaw: camera.rotation.y, pitch: camera.rotation.x, roll: camera.rotation.z, side: Math.random() < 0.5 ? -1 : 1, landed: false, dead: false };
+    yaw: camera.rotation.y, pitch: camera.rotation.x, roll: camera.rotation.z, side: Math.random() < 0.5 ? -1 : 1, landed: false, dead: false, t0: levelTime, f: new THREE.Vector3() };
+  camera.getWorldDirection(DEATH.f); DEATH.f.y = 0; DEATH.f.normalize();
+  // the whole scare plays before the camera goes: long for the things that grab you, short for a smiler's rush
+  DEATH.hold = !DEATH.drop ? 0 : reason === 'smiler' ? 0.9 : creatureMesh && creatureMesh.userData.spider ? 1.6 : 1.9;
+  DEATH.len = DEATH.drop ? DEATH.hold + 0.62 : DIE_LEN;
   duckT = 0.075; // 75 ms of nothing before it hits
   if (reason === 'deep') { sfxJumpscare(); tone(30, 2, 'sawtooth', 0.4, 20); burstNoise(2, 300, 0.6, 'lowpass', 1); }
   if (reason === 'caught' && creatureMesh && creatureMesh.userData.spider) { // the giant rears up right over you
@@ -4139,7 +4245,7 @@ document.addEventListener('pointerlockerror', () => { freeLook = true; });
 addEventListener('mousemove', (e) => { freeMX = e.clientX / innerWidth; freeMY = e.clientY / innerHeight; });
 addEventListener('mouseleave', () => { freeMX = 0.5; });
 function syncMenuFooter() { const t = document.querySelector('#menu footer .tape span'); if (t) t.textContent = ['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS', 'VHS BODYCAM'][camMode()]; const v = document.querySelector('#menu .version'); if (v) v.textContent = 'V' + GAME_VER; }
-const GAME_VER = '6.21';
+const GAME_VER = '6.22';
 function pauseSolo() {
   if(state!=='play' || online())return;
   persist(true); keys.clear();mouseDX=mouseDY=0;
@@ -4640,9 +4746,10 @@ function frame(now) {
     if (transT > 1.6 && transT - dt <= 1.6) { { const nx = nextOf(LID); if (nx == null) ending(); else setupLevel(nx, true); } }
     if (transT > 2.6 && state === 'transition') state = 'play';
   } else if (state === 'dying') {
-    transT += dt; deathCamera(dt);
+    transT += dt; deathCamera(dt); scareAnim(dt);
+    if (deathReason === 'caught' && creatureMesh.userData.spider) { poseSpider(creatureMesh, { phase: (DEATH.t0 + transT) * 2, amp: 0.6, t: DEATH.t0 + transT, lunge: 1 }); }
     if (deathReason === 'caught' && creatureMesh.userData.scareY !== undefined) creatureMesh.position.y = lerp(creatureMesh.position.y, creatureMesh.userData.scareY, 0.2);
-    if (transT > DIE_LEN) respawn();
+    if (transT > (DEATH && DEATH.len || DIE_LEN)) respawn();
   }
   if (state === 'ending') { transT += dt; if (transT > 1.1) goToTitleRef?.(); } // the tape gives out; back at the terminal
   if(state==='roundend' || state==='dead'){updateAudio(dt);return;}
@@ -4683,8 +4790,8 @@ function frame(now) {
   let fade = 0, stat = 0;
   if (state === 'transition') { stat = Math.min(1, transT / 1.2) * (transT < 1.8 ? 1 : Math.max(0, 1 - (transT - 1.8) / 0.8)); fade = transT < 1.6 ? transT / 1.6 : Math.max(0, 1 - (transT - 1.6) / 1); film.uniforms.fadeColor.value.set(LV === 3 ? 0xffffff : 0x000000); }
   if (state === 'dying' && DEATH && DEATH.drop) { // a one-frame flash as it hits, the picture tearing, then the tape giving out
-    const u = transT; stat = (u > 0.08 && u < 0.2 ? 0.6 : 0) + clamp((u - 0.42) / 0.2, 0, 1);
-    fade = u < 0.075 ? 1 : clamp((u - 0.66) / 0.12, 0, 1); film.uniforms.fadeColor.value.set(0x000000); // the hit cuts to black for a frame, never white
+    const u = transT, A = DEATH.hold; stat = (u > 0.08 && u < 0.2 ? 0.6 : 0) + (u > 0.2 && u < A ? 0.02 + Math.random() * 0.04 : 0) + clamp((u - A) / 0.3, 0, 1) * 0.85;
+    fade = u < 0.075 ? 1 : clamp((u - A - 0.08) / 0.45, 0, 1); film.uniforms.fadeColor.value.set(0x000000); // the hit cuts to black for a frame, never white; the fade waits for the whole scare
     film.uniforms.ab.value += clamp(1 - Math.abs(u - 0.15) / 0.25, 0, 1) * 0.03; film.uniforms.warp.value += clamp(1 - Math.abs(u - 0.15) / 0.3, 0, 1) * 2;
   }
   else if (state === 'dying') { stat = clamp((transT - 0.3) / 0.3, 0, 1); fade = clamp((transT - 0.62) / 0.15, 0, 1); film.uniforms.fadeColor.value.set(0x000000); }
@@ -5191,7 +5298,7 @@ function leaveOnline() {
   $$('reQuit').onclick = leaveOnline;
 }
 
-window.__bk = { ending, get graceT() { return graceT; }, get levelTime() { return levelTime; }, get state() { return state; }, pauseSolo, PERF, get chunkCount() { return chunks.size; }, die, get transT() { return transT; }, DIR, directorFire, get itemList() { return itemList; }, get interactTarget() { return interactTarget; }, interact, creature, devSpawnMonster, pitCell, crawlHole, inHole, collide, edge, composer, OUT, setLevelTime: (t) => { levelTime = t; }, get exitCell() { return exitCell; }, get state() { return state; }, get tallMesh() { return tallMesh; }, get pitFade() { return pitFade; }, renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
+window.__bk = { ending, setTransT: (v) => { transT = v; }, get graceT() { return graceT; }, get levelTime() { return levelTime; }, get state() { return state; }, pauseSolo, PERF, get chunkCount() { return chunks.size; }, die, get transT() { return transT; }, DIR, directorFire, get itemList() { return itemList; }, get interactTarget() { return interactTarget; }, interact, creature, devSpawnMonster, pitCell, crawlHole, inHole, collide, edge, composer, OUT, setLevelTime: (t) => { levelTime = t; }, get exitCell() { return exitCell; }, get state() { return state; }, get tallMesh() { return tallMesh; }, get pitFade() { return pitFade; }, renderer, lightPool, LAMP_U, get myBody() { return myBody; }, get armVM() { return armVM; }, flashVM, armOff, camera, water, get sitterMesh() { return sitterMesh; }, poseMonster, get hoodMesh() { return hoodMesh; }, DEV, save, exitSteps, poseTall, rigOf, get creatureMesh() { return creatureMesh; }, NET, MAT, nearestLight, get seed() { return seed; }, lightIn, open, edge, scene, losFast, giant, abyss, onBridge, get hall() { return hallCenterCell(); }, get exitCell() { return exitCell; }, get cs() { return L.cs; }, get state() { return state; }, player, creature, get LV() { return LV; }, get levelTime() { return levelTime; }, get exit() { return exitObj; }, newGame, setupLevel, get items() { return itemList; }, interact, keys, die, nextLevel, LEVELS, get lights() { return lightList.length; }, chunks };
 
 // stir the Poolrooms water: a wake behind you as you wade, a big splash when you drop in, and drips from the ceiling far above
 function stirWater(dt) {
@@ -5213,4 +5320,4 @@ function stirWater(dt) {
   water.update(dt, player.x, player.z, on);
 }
 // for automated checks: jump levels and poke the creature
-window.__debug = { RUNL, MOTION, setTime: (v) => { levelTime = v; }, get levelTime() { return levelTime; }, beginLevel, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; } };
+window.__debug = { RUNL, MOTION, poseMonster, get creatureMesh() { return creatureMesh; }, setTime: (v) => { levelTime = v; }, get levelTime() { return levelTime; }, beginLevel, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; } };
