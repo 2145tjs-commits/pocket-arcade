@@ -937,10 +937,29 @@ function groundAt(x, z, feet, info) {
 function ceilingAt(x, z, head) {
   let c = Infinity;
   const set = cellIdx.get(cellKey(Math.floor(x / G), Math.floor(z / G)));
-  if (set) for (const p of set) if (p.type === 'floor') { const b = p.k * G - 0.13; if (b >= head - 0.05 && b < c) c = b; }
+  if (set) for (const p of set) {
+    if (p.type === 'floor') { const b = p.k * G - 0.13; if (b >= head - 0.05 && b < c) c = b; }
+    else if (p.type === 'ramp') { const b = p.k * G + G * clamp(rampU(p, x, z), 0, 1) - 0.2; if (b >= head - 0.05 && b < c) c = b; } // the underside of a ramp
+  }
   const hs = houseGrid.get(cellKey(Math.floor(x / G), Math.floor(z / G)));
   if (hs) for (const e of hs) { if (!e.pr.alive || x < e.mn[0] || x > e.mx[0] || z < e.mn[2] || z > e.mx[2]) continue; const b = e.mn[1]; if (b >= head - 0.05 && b < c) c = b; }
   return c;
+}
+// a ramp's board at (x, z) that is too high to step onto but low enough to hit the body: you can't walk through it
+function rampBlocks(x, z, feet) {
+  const set = cellIdx.get(cellKey(Math.floor(x / G), Math.floor(z / G)));
+  if (set) for (const p of set) {
+    if (p.type !== 'ramp') continue;
+    const u = rampU(p, x, z); if (u < 0 || u > 1) continue;
+    const top = p.k * G + G * u + 0.13;
+    if (top > feet + 1.1 && top - 0.42 < feet + 1.75) return true;
+  }
+  return false;
+}
+function collideRamps(c, ox, oz) {
+  const R = 0.36, blocked = (x, z) => rampBlocks(x, z, c.y) || rampBlocks(x + R, z, c.y) || rampBlocks(x - R, z, c.y) || rampBlocks(x, z + R, c.y) || rampBlocks(x, z - R, c.y);
+  if (!blocked(c.x, c.z) || blocked(ox, oz)) return; // already inside one (it was built on you): let you walk out
+  if (!blocked(c.x, oz)) { c.z = oz; c.vz = 0; } else if (!blocked(ox, c.z)) { c.x = ox; c.vx = 0; } else { c.x = ox; c.z = oz; c.vx = c.vz = 0; }
 }
 let stamp = 1;
 function collideWalls(c) {
@@ -1818,8 +1837,9 @@ function physics(c, dt) {
   if (!c.grounded && c.sjump) s = Math.max(s, 8.8); // a sprint jump keeps its run-up
   const k = c.grounded ? 14 : c.sjump ? 1.6 : 3;
   c.vx += (c.mx * s - c.vx) * Math.min(1, dt * k); c.vz += (c.mz * s - c.vz) * Math.min(1, dt * k);
+  const ox = c.x, oz = c.z;
   c.x += c.vx * dt; c.z += c.vz * dt;
-  collideWalls(c); collideProps(c); bound();
+  collideWalls(c); collideProps(c); collideRamps(c, ox, oz); bound();
   c.vy -= GRAV * dt;
   let ny = c.y + c.vy * dt;
   if (c.vy > 0) { const ceil = ceilingAt(c.x, c.z, c.y + 1.8); if (ny + 1.8 > ceil) { ny = ceil - 1.8; c.vy = 0; } }
@@ -1923,6 +1943,10 @@ function buildTarget(c, type, fx = fwdX(c.yaw), fz = fwdZ(c.yaw), pitch = c.pitc
   const dir = Math.abs(fx) > Math.abs(fz) ? (fx > 0 ? 0 : 2) : fz > 0 ? 1 : 3;
   if (under && (i !== under.i || j !== under.j)) k = under.k + 1;
   else if (under) k = under.k;
+  else if (type === 'ramp' && !(c.gi && c.gi.p)) {
+    const lx = dir === 0 ? i * G + 0.2 : dir === 2 ? i * G + G - 0.2 : i * G + G / 2, lz = dir === 1 ? j * G + 0.2 : dir === 3 ? j * G + G - 0.2 : j * G + G / 2;
+    k = Math.max(0, Math.floor((terrainAt(lx, lz) + 0.9) / G));
+  }
   return { type, i, j, k, dir };
 }
 const canPlace = (c, t, mat) => t.k >= 0 && t.k < 40 && c.mats[mat] >= 10 && !pieces.has(pkey(t.type, t.i, t.j, t.k, t.dir)) && Math.hypot(t.i * G, t.j * G) < ISLAND;
@@ -2259,6 +2283,7 @@ function aimAssist(dt) {
   k = Math.min(1, k);
   camYaw = wrapA(camYaw + dyaw * k); camPitch = clamp(camPitch + dpitch * k, -1.35, 1.35);
 }
+let camHidesPlayer = false;
 function updateCamera(dt) {
   if (phase === 'play') aimAssist(dt);
   if (phase === 'play' && player && (locked || freeLook) && !mapOpen) { // arrow keys turn the view finely (handy on a trackpad)
@@ -2298,7 +2323,7 @@ function updateCamera(dt) {
   sun.position.set(c.x + 120, 220, c.z + 80); sun.target.position.set(c.x, 0, c.z);
   camera.fov = lerp(camera.fov, fov, Math.min(1, dt * 14)); camera.updateProjectionMatrix();
   const camNear = c === player && Math.hypot(camera.position.x - hx, camera.position.y - hy, camera.position.z - hz) < 1.0;
-  player.mesh.visible = player.alive && !scoped && player.state !== 'ship' && !camNear;
+  player.mesh.visible = player.alive && !scoped && player.state !== 'ship' && !camNear; camHidesPlayer = camNear || scoped;
 }
 
 /* ================= drawing the 3D world each frame ================= */
@@ -2312,7 +2337,7 @@ function footstep(c, run) {
 }
 // the soldier: everything is posed in soldier.js from what the character is doing
 function syncRig(c, dt, A, key) {
-  const m = c.mesh; m.visible = false; const rig = c.rig; rig.root.visible = true;
+  const m = c.mesh; m.visible = false; const rig = c.rig; rig.root.visible = !(c === player && camHidesPlayer);
   c._rigAt = c._rigAt || [0, 0, 0]; c._rigAt[0] = c.x; c._rigAt[1] = c.y; c._rigAt[2] = c.z; // where the body was posed, for the hitboxes
   const sp = Math.min(12, Math.hypot(A.vx, A.vz)), air = c.state === 'sky' || c.state === 'glide' || (c.ctl === 'net' ? c.nair : !c.grounded);
   A.jt = air ? Math.min((A.jt ?? 0) + dt, 0.35) : -1;

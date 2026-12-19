@@ -1,0 +1,12 @@
+Frostline 1.5 character source
+
+All runtime buffers are included in assets/anatomy.js. No build, download, engine installation or CDN is needed to play. The additional source in this folder regenerates the packed meshes and baked vertex visibility. It is optional.
+
+To regenerate with Linux, run the following from games/frostline/source in a working copy. The last command overwrites the packed asset in the adjacent assets directory. Use Python 3 with NumPy and SciPy and a C++17 compiler with OpenMP.
+
+  g++ -O3 -std=c++17 -fPIC -fopenmp -shared occlusion.cpp -o occ.so
+  python3 bake.py
+
+Positions and UVs are signed fixed point, normals are normalized signed bytes, and pigment, material index and occlusion are unsigned bytes. The loader in rigs.js unpacks 16-bit indexed triangles. The script uses local coordinate frames for the suit and creature parts. The runtime drives these with hierarchical transforms, two-link leg placement and secondary motion.
+
+Runtime code for generated geometry, texture synthesis and shader sources is in the JavaScript files in the parent directory. Sound comes from Web Audio oscillators, noise, filters and a generated impulse response. The scene does not need external audio clips or a separate GLB viewer.

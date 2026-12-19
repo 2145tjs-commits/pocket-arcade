@@ -7,6 +7,7 @@ const Vault=(()=>{
  cyan=0x9ffaff, red=0xff6639, white=0xefffff, brass=0xb58956;
  const sides=[-1,1],lights=[],props=[],boxes=[],randV=rng(712),reflection=transform();
  reflection[4]=-1;
+ const ventilators=[];let blades,pendant,droplets,fixings;
  let shell,deck,details,rotary,med,original;
  function materials(){
   const noise=noiseField(512,3,8,.76),grain=noiseField(512,32,5,.73);
@@ -126,6 +127,21 @@ const Vault=(()=>{
   patch('suitID','C4','#171f21dd','#b8cbc4');
   patch('armID','R–09','#222526ec','#bcbfb4');
   patch('pumpID','O₂ / 98','#14231fdd','#7ebdaa');
+  // Packed bead coverage and signed tangent slopes. Seam-wrapped spherical caps.
+  map('dew','#008080',g=>{
+   const a=g.getImageData(0,0,512,512),p=a.data;
+   for(let j=0;j<6300;j++){
+    let x=randV()*512,y=randV()*512,r=.43+Math.pow(randV(),7)*2.93,f=1+randV()*.61;
+    for(let u=floor(x-r);u<=x+r;u++)for(let v=floor(y-r*f);v<=y+r*f;v++){
+     const dx=(u-x)/r,dy=(v-y)/(r*f),q=1-dx*dx-dy*dy;
+     if(q>0){
+      const k=((u&511)+512*(v&511))*4;
+      p[k]=255*sqrt(q);p[k+1]=128+dx*124;p[k+2]=128+dy*124
+     }
+    }
+   }
+   g.putImageData(a,0,0)
+  },0);
   map('wetness','#808080',g=>{
    let a=g.createImageData(512,512);
    for(let j=0;j<512*512;j++){
@@ -144,6 +160,19 @@ const Vault=(()=>{
    stencil(g,'H I G H     P R E S S U R E    /    1 8 0    B A R',241,404,38,431)
   })
 
+  for(let [name,text,label] of [['intake','F–07   /   COOLANT','ISOLATION  LOCK   •   02'],['outflow','P–12   /   PURGE','MANUAL  OVERRIDE']])map(name,'#1d282a',g=>{
+   rect(g,'#d19d4f',4,14,12,484);
+   stencil(g,text,265,275,267,454,'#dfdfda');
+   stencil(g,label,268,439,96,432,'#e7b96b');
+   for(let x of [32,493])for(let y of [26,481])bolt(g,x,y,6)
+  },.81);
+  map('dial','#c6c6b8',g=>{
+   g.translate(256,256);
+   for(let j=-12;j<=12;j++){
+    g.save();g.rotate(j*.192);rect(g,j>6?'#982912':'#0f1416',-6,-213,12,j%4?32:68);g.restore()
+   }
+   g.rotate(.81);rect(g,'#832620',-8,-167,16,194);bolt(g,0,0,17);g.resetTransform()
+  });
   mat.lumen=Screen.textureId(freshLamp());
   function freshLamp(){const c=fresh(512);rect(c.getContext('2d'),'white',0,0,512,512);return c}
  }
@@ -321,6 +350,106 @@ const Vault=(()=>{
    }
   }
 
+  // Split isolation doors, buffer springs, jamb locks and the upper service bridge.
+  for(const side of sides)s.at(transform(0,0,side*18,side===1?0:Math.PI),()=>{
+   for(const i of sides){
+    for(let k=0;k<5;k++){
+     const y=.49+.835*k;
+     s.bevel(i*1.178,y,-.68,2.227,.817,.142,.101,k%2?0x748283:0x89918a,'scuffed');
+     s.bevel(i*1.06,y,-.759,1.85,.632,.061,.104,k===3?0x797e76:0x687578,'scuffed');
+     for(let u of [.28,1.82])s.tube(i*u,y,-.799,.051,.048,0xb1aa9b,6,0,'scuffed');
+     if(k!==1){
+      s.box(i*.975,y-.221,-.807,1.066,.031,.023,ink);
+      for(let u=0;u<4;u++)s.box(i*(1.38+.056*u),y+.056,-.805,.025,.154,.024,gun)
+     }
+     s.box(i*2.137,y,-.771,.148,.72,.051,brass,'warning',1,3);
+    }
+    s.bevel(i*.376,1.57,-.854,.75,.98,.194,.142,0x8e8f85,'scuffed');
+    s.bevel(i*.376,1.57,-.946,.659,.85,.08,.142,ink,'plating');
+    for(let j=-1;j<=1;j++)for(let k of sides){
+     s.at(transform(i*(.363+.112*k),1.54+.167*j,-1,0,0,i*k*.441),()=>strip(s,0,0,0,.258,.056,.036,0xff3419,.21))
+    }
+    s.box(i*2.81,2.54,-.893,.55,3.31,.397,ink,'plating');
+    for(let k=0;k<6;k++){
+     s.bevel(i*2.81,1.21+k*.522,-1.125,.425,.487,.161,.052,trim,'scuffed');
+     strip(s,i*2.81,1.21+k*.522,-1.224,.205,.38,.036,white,k%2?.67:0);
+    }
+    s.vertical(3.46*i,2.86,-.84,.257,5.73,0x857f72,20,0,'scuffed');
+    for(let k=0;k<7;k++)s.vertical(3.46*i,.49+.718*k,-.84,.314,.14,k===3?brass:gun,20,0,'ribbed');
+    for(let y of [.55,2.64,4.51])s.beam([i*3.49,y,-.8],[i*4.46,y+.34,-.93],.154,gun);
+    s.beam([i*3.91,3.8,-1.49],[i*2.12,5.52,-1.49],.25,0x99704a,'scuffed');
+    for(let x of [2.29,2.95,3.63,4.34])strip(s,i*x,5.32,-1.95,.55,.065,.055,0xffc37d,.26);
+    s.bevel(i*4.67,3.3,-.944,1.65,1.46,.35,.19,ink,'plating');
+    s.tube(i*4.67,3.3,-1.26,.715,.302,trim,32,.604,'scuffed');
+    s.tube(i*4.67,3.3,-1.18,.627,.072,black,24);
+    ventilators.push(transform(i*4.67,3.3,side*16.71,side===1?0:Math.PI));
+    for(let j=-4;j<=4;j++)s.box(i*4.67,3.3+.139*j,-1.46,1.263*sqrt(1-j*j*.049),.037,.056,gun);
+   }
+   s.box(0,5.54,-1.24,12.6,.22,1.66,gun,'drain',10,2);
+   s.box(0,5.36,-1.91,12.6,.32,.15,trim,'scuffed',8);
+   s.bevel(0,5.025,-2.06,3.85,.85,.25,.089,gun,'bulk');
+   s.plane(0,5.02,-2.197,3.62,.749,0xf6f6ef,side===1?'intake':'outflow');
+   for(let j=-6;j<=6;j++)s.box(j,6.12,-1.96,.057,1.05,.075,brass);
+   for(let y of [5.81,6.19,6.64])s.box(0,y,-1.96,12.19,.067,.073,brass,'scuffed',8);
+   for(let j=-7;j<=7;j++)s.beam([.78*j,5.5,-1.8],[.78*j+.4,5.07,-.43],.119,gun);
+   for(let j=0;j<4;j++)conduit(s,Array.from({length:21},(_,k)=>[k*.458-4.58,8.7+j*.172-(2.09+.3*sin(j))*sin(k*Math.PI/20),-1.344-j*.121]),.042,black,'ribbed',7)
+  });
+  const turbine=new Shape('vault');
+  for(let j=0;j<13;j++)turbine.at(transform(0,0,0,0,0,j*TAU/13),()=>{
+   turbine.at(transform(.335,0,0,0,.531,.28),()=>turbine.bevel(0,0,0,.51,.137,.048,.037,0x9a9183,'scuffed'))
+  });
+  turbine.tube(0,0,-.076,.166,.18,gun,18);turbine.tube(0,0,-.169,.096,.024,brass,8);
+  blades=turbine.finish();
+  function compressor(x,z,w,l,h){
+   const turn=l>w;
+   s.at(transform(x,0,z,turn?Math.PI*.5:0,0,0,h/1.38),()=>{
+    let W=max(w,l)*1.38/h,L=min(w,l)*1.38/h;
+    s.bevel(0,.132,0,W,.264,L,.082,gun,'bulk');
+    s.bevel(0,.627,0,W-.11,.91,L-.156,.116,0x737a78,'vent');
+    s.bevel(0,1.265,0,W-.075,.194,L,.078,0xa89c7e,'scuffed');
+    for(let i of sides){
+     s.at(transform(0,0,i*L*.5,i<0?0:Math.PI),()=>{
+      const u=.53-W*.5+.097;
+      s.tube(u,.713,.058,.526,.153,black,28,0,'drain');
+      for(let [r,c,b] of [[.566,0x9b8666,.507],[.446,gun,.357],[.331,trim,.295],[.135,gun,0]])s.tube(u,.713,-.058,r,.163,c,24,b,'scuffed');
+      for(let j=0;j<12;j++){
+       let a=j*TAU/12;
+       s.tube(u+sin(a)*.534,.713+cos(a)*.534,-.148,.025,.052,0xaaa89b,6);
+       s.at(transform(u,.713,-.087,0,0,a),()=>s.box(.246,0,0,.449,.034,.048,trim))
+      }
+      for(let j=0;j<4;j++){
+       let a=u+.626+j*.12;
+       s.vertical(a,.679,0,.056,.8,j===2?0xb46744:0x8f9690,10,0,'scuffed');
+       for(let y of [.387,.923])s.vertical(a,y,0,.063,.089,gun)
+      }
+      for(let k=0;k<3;k++)conduit(s,[[u+.735+k*.04,.957,-.082],[u+.763+k*.055,1.127,-.088],[u+.916+k*.055,1.182,-.11],[W*.5-.35,1.177,-.068]],.029,k===0?brass:gun,'ribbed',7);
+      let a=W*.5-.356;
+      s.bevel(a,.749,0,.585,.917,.236,.062,0xc2bfb2,'scuffed');
+      s.tube(a,.898,-.135,.194,.107,ink,22);
+      s.plane(a,.898,-.198,.311,.311,0xe2e3d4,'dial');
+      for(let j of [-1,0,1])strip(s,a+j*.137,.509,-.132,.082,.055,.044,j===0?red:0x84f0d7,j===0?.21:0);
+      s.box(0,.176,-.025,W*.84,.088,.059,0xbea777,'warning',5,1)
+     });
+     for(let k of sides)s.bevel(i*(W*.5-.057),.725,k*(L*.5-.08),.147,1.294,.156,.042,trim,'scuffed')
+    }
+    if(z>5&&x>0)for(let j of [-1,1]){
+     s.bevel(j*.52,.753,0,.258,.74,L+.095,.043,0x84725b,'scuffed');
+     for(let k=0;k<6;k++)s.box(j*.52,.459+.105*k,-L*.5-.062,.217,.049,.062,gun);
+     s.box(j*.52,1.195,-L*.5-.06,.221,.094,.036,0xc8bda4,'warning')
+    }
+    s.box(0,1.369,0,W*.86,.032,L*.817,gun,'drain',2);
+    for(let i=-2;i<=2;i++)s.box(i*W*.156,1.389,0,.048,.047,L*.76,trim);
+   })
+  }
+  // The feeder harness is pinned to a rail at the top. Its free end swings
+  // away from the suit as the operator passes under it.
+  const lead=new Shape('vault');
+  for(let k of sides){
+   conduit(lead,[[0,0,0],[k*.047,-.42,.032],[k*.062,-.93,.086],[k*.021,-1.52,.053],[k*.066,-2.16,.063],[.046,-2.361,0]],.029,k===1?0x874324:black,'ribbed',8)
+  }
+  lead.vertical(.046,-2.39,0,.074,.192,trim);lead.vertical(.046,-2.48,0,.055,.097,black);
+  pendant=lead.finish();
+
   const rotor=new Shape('vault');
   for(let j=0;j<36;j++){
    const a=j*TAU/36;
@@ -337,6 +466,7 @@ const Vault=(()=>{
   }
   for(let [x,z,w,l,h] of [[-4,-8,2.74,1.52,1.22],[4.7,-10,1.98,2.9,1.4],[-4.56,3,2.36,3.24,1.46],[3.71,6.51,2.84,1.5,1.1],[-2.24,12,2.4,1.71,1.38]]){
    boxes.push({x,z,w:w/2,l:l/2,h});props.push({x,z,w,l});
+   if(z>0||x>0){compressor(x,z,w,l,h);continue}
    s.bevel(x,h/2,z,w,h,l,.16,0x979885,'bulk');
    for(let i of sides){
     s.box(x+i*w*.415,h/2,z,.13,h+.04,l+.08,gun);
@@ -354,7 +484,20 @@ const Vault=(()=>{
     }
    }
   }
-  rotary=rotor.finish();shell=s.finish();deck=f.finish();details=d.finish();
+  if(Screen.gpu){
+   const b=new Shape('vault'),drops=new Shape('vault'),mounts=[],leaks=[];
+   b.vertical(0,0,0,.03,.016,0x797367,6,0,'scuffed');b.vertical(0,.008,0,.013,.004,ink,6);
+   for(let side of sides){
+    for(let x of [2.201,2.808,4.693])for(let j=0;j<48;j++)mounts.push([side*x,.014,j*.75-17.625]);
+    for(let j=0;j<15;j++)leaks.push([side*4.95,-1-j*.038,side>0?7.5:-4.5]);
+    const z=side>0?7.5:-4.5;
+    conduit(s,[[side*6.79,5.83,z],[side*5.43,5.83,z],[side*5.14,5.74,z],[side*4.98,5.56,z],[side*4.95,5.27,z],[side*4.95,4.18,z]],.128,trim);
+    s.vertical(side*4.95,4.22,z,.17,.15,gun,14,.092,'scuffed')
+   }
+   drops.vertical(0,0,0,.006,.089,0x8dbac7,5,0,'lumen');
+   droplets=Screen.instances(drops.finish(),leaks);fixings=Screen.instances(b.finish(),mounts)
+  }
+  rotary=rotor.finish();shell=Screen.gpu?Screen.partition(s.a,5):s.finish();deck=f.finish();details=Screen.gpu?Screen.partition(d.a,5):d.finish();
   let m=new Shape('vault');
   m.bevel(0,.145,0,.664,.29,.456,.057,gun,'bulk');
   m.bevel(0,.27,0,.665,.064,.457,.029,trim,'scuffed');
@@ -374,7 +517,18 @@ const Vault=(()=>{
  function set(active){colliders.splice(0,colliders.length,...(active?boxes:original))}
  function room(m=unit){
   Screen.draw(shell,m);
+  if(Screen.gpu&&m===unit&&settings.quality>1){
+   Screen.draw(fixings);
+   if(ArcQuality.particles)Screen.draw(droplets)
+  }
   if(m===unit&&settings.quality>0)Screen.draw(details);
+  if(settings.quality>0){
+   for(const t of ventilators)Screen.draw(blades,multiply(m,multiply(t,transform(0,0,0,0,0,elapsed*(t[9]<0?-1.2:2.01)))));
+   for(let [x,z] of [[3.01,9],[-2.73,-3],[3.74,-9],[-3.89,15]]){
+    const near=1/(1+((player.x-x)**2+(player.z-z)**2)*.62);
+    Screen.draw(pendant,multiply(m,transform(x,6.86,z,0,.106*sin(elapsed*1.15+x)+near*.31,.061*cos(elapsed*1.43+z)+.26*near*sin(elapsed*5))))
+   }
+  }
   Screen.draw(rotary,multiply(m,transform(0,6.13,5,elapsed*.12)));
   for(let b of packs)if(!b.gone)Screen.draw(med,multiply(m,transform(b.x,.01,b.z,.31)))
  }

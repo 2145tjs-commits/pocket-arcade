@@ -1,7 +1,7 @@
 'use strict';
 let touchMode=matchMedia('(pointer:coarse)').matches;
 const prefsKey='pocket-frostline-v1';
-let settings={vault:true,vaultBest:[0,0,0],vol:65,level:1,quality:2,sens:100,shake:true,best:[0,0,0]},lastVolume=65;
+let settings={view:0,vault:true,vaultBest:[0,0,0],vol:65,level:1,quality:2,sens:100,shake:true,best:[0,0,0]},lastVolume=65;
 try{Object.assign(settings,JSON.parse(localStorage.getItem(prefsKey))||{})}catch{}
 if(settings.quality===2&&!settings.visual104)settings.quality=3;
 settings.visual104=true;
@@ -18,14 +18,14 @@ function mission(active){
  document.body.classList.toggle('vault',active);
  $('vault').setAttribute('aria-pressed',String(active));$('classic').setAttribute('aria-pressed',String(!active));
  $('chapter').textContent=active?'Sector F07':'Outpost 07';
- $('mode').textContent=active?'Third person':'Survival FPS';
- $('brief').textContent=active?'Keep your suit powered through five waves. Recover repair kits along the service aisle before the Matriarch arrives.':alpineBrief;
+ $('mode').textContent=active?(settings.view?'First person':'Third person'):'Survival FPS';
+ $('brief').textContent=active?'Hold the airlock through five waves. Follow the blue crosses to repair your suit before the Matriarch arrives.':alpineBrief;
  $('tips').textContent=active?'Your spine lights show suit health. Walk over a glowing cross to repair. Watch for a red flash before a creature strikes.':'Watch for red flashes before drones fire. White supply cases restore health. You also recover between waves.';
  document.querySelector('.location').innerHTML='<span></span>'+(active?'Cooling system &nbsp; / &nbsp; Level −07':'Alpine relay &nbsp; / &nbsp; 3,840 m');
- if(ready)previewVault();save()
+ if(ready){resize();previewVault()}save()
 }
 $('vault').onclick=()=>mission(true);$('classic').onclick=()=>mission(false);mission(!!settings.vault);
-for(let k of ['level','quality','sens','vol','shake']){
+for(let k of ['level','quality','sens','vol','shake','view']){
  let el=$(k);
  if(k==='shake')el.checked=settings[k];else el.value=settings[k];
  const update=()=>{
@@ -33,6 +33,7 @@ for(let k of ['level','quality','sens','vol','shake']){
   if(k==='sens'||k==='vol')el.nextElementSibling.textContent=el.value+'%';
   if(k==='vol')sound.volume();
   if(k==='quality'&&boundVisuals)ArcQuality.preset(settings.quality);
+  if(k==='view'&&$('title')&&!$('title').hidden)$('mode').textContent=settings.vault?(settings.view?'First person':'Third person'):'Survival FPS';
   save();
  };
  el.oninput=update;update();
@@ -72,7 +73,7 @@ function menu(next){
  $('menu').hidden=false;$('arena').hidden=title;$('menu').classList.toggle('dim',!title);$('title').hidden=!title;
  $('result').hidden=title;$('result').textContent=paused?'Paused':win?(settings.vault?'Vault secured':'Outpost secured'):'Signal lost';
  $('missions').hidden=$('brief').hidden=!title;$('quit').hidden=title;$('summary').hidden=title;
- $('mode').textContent=title?(settings.vault?'Third person':'Survival FPS'):['Recruit','Standard','Veteran'][settings.level];
+ $('mode').textContent=title?(settings.vault?(settings.view?'First person':'Third person'):'Survival FPS'):['Recruit','Standard','Veteran'][settings.level];
  $('deploy').querySelector('span').textContent=title?'Deploy':paused?'Resume':'Play again';
  $('status').textContent='';
  if(!title)$('summary').innerHTML='<div>Wave<b>0'+wave+' / 05</b></div><div>Score<b>'+score+'</b></div><div>'+(settings.vault?'Creatures':'Drones')+'<b>'+kills+'</b></div><div>Accuracy<b>'+Math.round(100*hits/max(1,shots))+'%</b></div>';
@@ -107,6 +108,7 @@ addEventListener('keydown',e=>{
  input.keys[e.code]=true;if(e.repeat)return;
  if(e.code==='KeyP'||e.code==='Escape')pause();
  if(e.code==='KeyR')recharge();
+ if(e.code==='KeyV'&&settings.vault){settings.view=settings.view?0:1;$('view').value=settings.view;save();announce(settings.view?'FIRST PERSON':'THIRD PERSON',.9)}
  if(e.code==='KeyQ')switchWeapon();
  if(e.code==='Digit1'||e.code==='Digit2')switchWeapon(e.code==='Digit1'?0:1);
  if(e.code==='Space')input.jump=true;
@@ -158,6 +160,27 @@ function release(e){
  pointers.delete(e.pointerId)
 }
 addEventListener('pointerup',release);addEventListener('pointercancel',release);
+// Pause the actual simulation as soon as WebGL is lost. Let the browser
+// restore its device, then upload mesh buffers on demand. Keep scores, input
+// preferences and the current mission state in memory across a GPU reset.
+let restoring=false;
+$('world').addEventListener('webglcontextlost',ev=>{
+ ev.preventDefault();restoring=true;ready=false;pause();
+ $('deploy').disabled=true;
+ $('status').textContent='Graphics interrupted. Waiting for the device to recover…';
+});
+$('world').addEventListener('webglcontextrestored',()=>{
+ if(!restoring)return;
+ try{
+  Screen.restore();resize();restoring=false;ready=true;
+  if(state==='title')previewVault();else if(state==='pause')display();
+  $('deploy').disabled=false;
+  $('status').textContent='Graphics restored. Choose Low in Settings if this happens again.'
+ }catch(e){
+  ready=false;$('deploy').disabled=true;
+  $('status').textContent='Could not restore graphics. Reload Whiteout to restart this mission.'
+ }
+});
 addEventListener('resize',()=>{resize();previewVault()});resize();save();
 ArcQuality.bind(settings.quality,auto=>{
  settings.quality=ArcQuality.q;$('quality').value=settings.quality;resize();previewVault();if(!auto)save()

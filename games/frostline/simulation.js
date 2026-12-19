@@ -14,7 +14,7 @@ function look(dx,dy){
  input.swipeY=clamp(input.swipeY+dy*.00011,-.024,.024);
 }
 function startMission(){
- player={x:0,y:1.65,z:-14.5,vx:0,vz:0,height:0,vy:0,crouch:0,run:0,yaw:0,pitch:.04,health:100,mag:[32,8],gun:0,reload:0,delay:0,switching:0,ads:0,recoil:0,flash:0,bob:0,stride:0,step:0,hurt:0};
+ player={traces:[],stains:[],x:0,y:1.65,z:-14.5,vx:0,vz:0,height:0,vy:0,crouch:0,run:0,yaw:0,pitch:.04,health:100,mag:[32,8],gun:0,reload:0,delay:0,switching:0,ads:0,recoil:0,flash:0,bob:0,stride:0,step:0,hurt:0};
  enemies=[];bolts=[];particles=[];packs=[];wave=score=elapsed=between=combo=chain=hitTime=bonusTime=noticeTime=shots=hits=kills=shake=damage=threatDir=0;
  Vault.set(settings.vault);if(settings.vault)Containment.reset();
  beginWave()
@@ -68,6 +68,55 @@ function recharge(){
  let p=player,g=guns[p.gun];
  if(p.reload>0||p.switching>0||p.mag[p.gun]===g.cap)return;
  p.reload=g.time;sound.fx('reload');
+}
+// ---------- the reload, start to finish ----------
+// t runs 0..1 over the reload: tilt the weapon, pull the spent cell, fetch a fresh one, seat it with a slap,
+// charge it, back to ready. Both cameras and the sounds read this one timeline, so they always line up.
+function keys(t,k){ // smooth keyframes [[t,v],...]
+ if(t<=k[0][0])return k[0][1];
+ for(let i=1;i<k.length;i++)if(t<=k[i][0]){const [a,u]=k[i-1],[b,v]=k[i],q=(t-a)/(b-a||1);return u+(v-u)*q*q*(3-2*q)}
+ return k[k.length-1][1]
+}
+function reloadT(){const p=player;return p&&p.reload>0?clamp(1-p.reload/guns[p.gun].time,0,1):-1}
+const RELOAD_EVENTS=[[.17,'cellOut'],[.22,'drop'],[.5,'cellIn'],[.6,'seat'],[.7,'charge'],[.76,'spark']];
+function reloadEvent(id){
+ if(id==='drop'){if(settings.vault&&!Containment.fps)Containment.eject();return}
+ if(id==='spark'){if(settings.vault&&!Containment.fps){const f=Rigs.flash;if(f)burst(f.x,f.y,f.z,6,.32,true)}return}
+ sound.fx(id)
+}
+// First-person pose: gun offsets [x,y,z,yaw,pitch,roll], support-hand offsets and where the cell is.
+const PALM=[-.06,-.17,.3],GRIP=[.06,-.13,-.14];
+function fpReload(){
+ const t=reloadT();if(t<0)return null;
+ const K=(...k)=>keys(t,k);
+ const gun=[K([0,0],[.12,-.075],[.58,-.075],[.62,-.065],[.72,-.02],[1,0]),
+  K([0,0],[.12,.07],[.56,.065],[.6,.085],[.64,.07],[.72,.02],[.78,.01],[1,0]),
+  K([0,0],[.12,-.04],[.6,-.04],[.7,0],[.74,-.045],[.8,-.01],[1,0]),
+  K([0,0],[.12,-.2],[.6,-.2],[.74,-.08],[1,0]),
+  K([0,0],[.12,.42],[.58,.44],[.61,.36],[.64,.41],[.72,.12],[.76,.16],[1,0]),
+  K([0,0],[.12,-.5],[.58,-.5],[.61,-.4],[.66,-.46],[.74,-.14],[1,0])];
+ const hand=[K([0,0],[.06,0],[.2,.06],[.26,.06],[.36,-.12],[.44,-.06],[.54,.06],[.6,.06],[.66,.06],[.7,-.03],[.8,-.03],[.92,0]),
+  K([0,0],[.06,.01],[.2,-.13],[.26,-.23],[.36,-.68],[.44,-.52],[.54,-.24],[.6,-.13],[.62,-.118],[.66,-.12],[.7,.04],[.8,.04],[.92,0]),
+  K([0,0],[.2,-.14],[.36,-.19],[.44,-.14],[.66,-.14],[.7,-.28],[.76,-.35],[.8,-.35],[.92,0]),
+  0,
+  K([0,0],[.2,-.35],[.36,-.5],[.54,-.35],[.62,-.38],[.7,-.1],[.92,0]),
+  K([0,0],[.2,.25],[.36,.6],[.54,.25],[.66,.2],[.7,.5],[.8,.5],[.92,0])];
+ // cell: seated, springing out, in the hand (spent then fresh), seated again
+ let cell=null,spent=false;
+ if(t>=.17&&t<.2){cell=[0,-.03*(t-.17)/.03,0];spent=true}
+ else if(t>=.2&&t<.6){cell=[hand[0]-GRIP[0],hand[1]-GRIP[1]-.03,hand[2]-GRIP[2]];spent=t<.4}
+ return {gun,hand,cell,spent}
+}
+// Draw the first-person weapon, support hand and cell at the hand transform, posed for the reload.
+function drawGear(M){
+ const G=gear[player.gun],R=fpReload();
+ if(!R){Screen.draw(G,M);Screen.draw(G.hand,M);Screen.draw(G.cell,M);return}
+ const [x,y,z,a,e,r]=R.gun,g=multiply(M,transform(x,y,z,a,e,r));
+ Screen.draw(G,g);
+ const [hx,hy,hz,ha,he,hr]=R.hand,about=(P,o,yaw,pitch,roll)=>multiply(transform(P[0]+o[0],P[1]+o[1],P[2]+o[2],yaw,pitch,roll),transform(-P[0],-P[1],-P[2]));
+ Screen.draw(G.hand,multiply(g,about(PALM,[hx,hy,hz],ha,he,hr)));
+ if(!R.cell)Screen.draw(G.cell,g);
+ else Screen.draw(R.spent?G.spent:G.cell,multiply(g,about([0,-.236,.16],R.cell,ha*.5,he*.5,hr*.5)))
 }
 function burst(x,y,z,n,power,ice=false){
  for(let i=0;i<n;i++){
@@ -141,6 +190,11 @@ function hitEnemy(e,o,d,tmax){ // -> {t, weak} or null
  }
  return hit?{t:best,weak}:null
 }
+function footprint(x,z,stain=false){
+ const a=stain?player.stains:player.traces;
+ a.push({x,z,t:elapsed});
+ if(a.length>6)a.shift()
+}
 function fire(){
  const p=player,g=guns[p.gun];
  if(p.reload>0||p.switching>.02||p.delay>0)return;
@@ -163,10 +217,16 @@ function fire(){
   if(h&&h.t<dist){target=e;dist=h.t;weak=h.weak}
  }
  let pos=V(p.x+dir.x*dist,p.y+dir.y*dist,p.z+dir.z*dist);
+ if(settings.vault)p.discharge={...pos,t:elapsed};
  p.recoil=min(1.3,p.recoil+(p.gun?.98:.55));p.flash=.066;
  shake=max(shake,p.gun?.44:.2);sound.fx('shot',p.gun);
  if(target){
-  const e=target;hits++;e.hp-=g.damage*(weak?1.65:1);e.flash=.09;hitTime=.15;hitKill=e.hp<=0;
+  const e=target;hits++;
+  if(settings.vault){
+   e.hitDir=(pos.x-e.x)*cos(e.yaw)-(pos.z-e.z)*sin(e.yaw)>=0?1:-1;
+   footprint(pos.x,pos.z,true);
+  }
+  e.hp-=g.damage*(weak?1.65:1);e.flash=.09;hitTime=.15;hitKill=e.hp<=0;
   burst(pos.x,pos.y,pos.z,9,3);sound.fx('hit');
   if(hitKill){
    if(settings.vault)Containment.drop(e);
@@ -202,11 +262,15 @@ function move(dt){
  if(p.height<=ground){if(p.vy<-4){shake=.28;sound.fx('step')}p.height=ground;p.vy=0}
  p.stride=clamp(hypot(p.vx,p.vz)/5.3,0,1.35)*(p.vy===0?1:0);
  p.bob+=dt*p.stride*9;
- p.step+=dt*p.stride;if(p.step>.355){sound.fx('step');p.step=0}
+ p.step+=dt*p.stride;if(p.step>.355){sound.fx('step');if(p.height<.04)footprint(p.x,p.z);p.step=0}
  p.y=p.height+1.65-p.crouch*.62+sin(p.bob*2)*p.stride*.022;
  p.delay=max(0,p.delay-dt);p.switching=max(0,p.switching-dt);p.flash=max(0,p.flash-dt);
  p.recoil*=Math.exp(-dt*14);input.swipeX*=Math.exp(-dt*12);input.swipeY*=Math.exp(-dt*12);
- if(p.reload>0){p.reload=max(0,p.reload-dt);if(!p.reload)p.mag[p.gun]=guns[p.gun].cap}
+ if(p.reload>0){
+  const t0=reloadT();p.reload=max(0,p.reload-dt);const t1=p.reload?reloadT():1;
+  for(const [t,id] of RELOAD_EVENTS)if(t0<t&&t1>=t)reloadEvent(id);
+  if(!p.reload)p.mag[p.gun]=guns[p.gun].cap
+ }
  else if(!p.mag[p.gun]&&!p.delay)recharge();
  if(input.fire||K.KeyF)fire();
  for(let pack of packs)if(!pack.gone&&p.health<100&&hypot(p.x-pack.x,p.z-pack.z)<1.45){

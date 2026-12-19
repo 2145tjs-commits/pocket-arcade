@@ -7,10 +7,13 @@ function resize(){
  if(W<2||H<2)return;
  const res=Screen.gpu?(settings.vault?[.6,.77,.92,1.06,1.28]:[.65,.9,1.15,1.5,1.85]):[.52,.75,.92,1,1.14];
  const r=min(res[settings.quality]*ArcQuality.getScale(),sqrt((Screen.gpu?6800000:[315000,625000,1120000,1820000,2550000][settings.quality])/(W*H)));
- RW=max(1,Math.round(W*r));RH=max(1,Math.round(H*r));Screen.resize(RW,RH);
+ const nw=max(1,Math.round(W*r)),nh=max(1,Math.round(H*r));
+ if(nw!==RW||nh!==RH){RW=nw;RH=nh;Screen.resize(RW,RH)}
  for(let ctx of [sky,fx,hud,flurry]){
   let k=ctx===hud?min(2,devicePixelRatio):ctx===flurry?.75:1;
-  ctx.canvas.width=W*k;ctx.canvas.height=H*k;ctx.setTransform(k,0,0,k,0,0)
+  if(ctx.canvas.width!==floor(W*k))ctx.canvas.width=W*k;
+  if(ctx.canvas.height!==floor(H*k))ctx.canvas.height=H*k;
+  ctx.setTransform(k,0,0,k,0,0)
  }
  scaleUI=clamp(min(W/1050,H/730),.74,1.5);
 }
@@ -122,9 +125,27 @@ function overlay(){
  if(p.flash>0){
   let third=settings.vault&&!Containment.fps;
   let a=third?point(view,Rigs.flash.x,Rigs.flash.y,Rigs.flash.z):point(handTransform,0,-.108,.745),k=third?F:H*.91,x=W/2+k*a.x/a.z,y=H/2-k*a.y/a.z;
+  if(settings.vault&&p.discharge){
+   const to=project(p.discharge.x,p.discharge.y,p.discharge.z);
+   glow(fx,x,y,H*.082,'84,169,255',p.flash*13);
+   if(to){
+    const stream=rng(floor(elapsed*84)+shots*173);
+    for(let j=0;j<(ArcQuality.particles?3:1);j++){
+     const line=[x,y],scale=min(H*.039,hypot(to.x-x,to.y-y)*.26);
+     for(let i=1;i<22;i++){
+      const t=i/22,s=sin(t*Math.PI)*scale;
+      line.push(mix(x,to.x,t)+(stream()-.5)*s*.83,mix(y,to.y,t)+(sin(t*15+j*7)*.36+stream()-.5)*s)
+     }
+     line.push(to.x,to.y);
+     path(fx,'#288fff36',j?4:8,...line);path(fx,j?'#70c5ff9e':'#dcfaff',j?.93:1.93,...line)
+    }
+    glow(fx,to.x,to.y,H*.064,'101,179,245',.73)
+   }
+  }else{
   let r=H*(p.gun?.14:.095);glow(fx,x,y,r*1.55,'255,107,33',p.flash*18);
   glow(fx,x,y,r*.69,'255,235,174',p.flash*21);
   for(let i=0;i<7;i++){let an=i*.89+elapsed,l=r*random(.25,1.09);path(fx,'#ffd57082',random(2,6),x,y,x+cos(an)*l,y+sin(an)*l)}
+  }
  }
  fx.globalCompositeOperation='source-over';if(!settings.vault&&ArcQuality.particles)snowDust(fx,elapsed,floor((Screen.gpu?.21:1)*[65,175,350,620,1040][settings.quality]*(.69+.29*sin(elapsed*.57))));
  if(damage>0||p.health<30){
@@ -141,6 +162,11 @@ function display(){
  view=inverse(transform(p.x,p.y,p.z,p.yaw+j*random(-.006,.006),p.pitch+p.recoil*.012+j*random(-.006,.006),j*random(-.012,.012)));
  mountain(p);
  Screen.begin(view,F*RH/H);
+ if(Screen.gpu&&ArcQuality.shadows){
+  Screen.layer(6);Screen.draw(buildings);
+  for(const e of enemies)Screen.draw(skimmers[e.t],transform(e.x,e.y,e.z,e.yaw,e.tilt,e.roll,e.size));
+  Screen.layer(0)
+ }
  if(settings.quality>0)Screen.draw(massif);
  if(ArcQuality.reflections){
   Screen.layer(2);const mirror=transform();mirror[4]=-1;
@@ -159,11 +185,11 @@ function display(){
   }
  }
  Screen.hands(.91*RH);
- let side=1-p.ads,sw=sin(p.switching/.33*Math.PI),load=sin(p.reload/g.time*Math.PI),bob=sin(p.bob)*p.stride,depth=.477-.077*p.ads;
+ let side=1-p.ads,sw=sin(p.switching/.33*Math.PI),load=0,bob=sin(p.bob)*p.stride,depth=.477-.077*p.ads;
  const hx=(min(.169,.102*W/H)+bob*.009-input.swipeX)*side+.033*load;
  const hy=(-.109+cos(p.bob*2)*p.stride*.006+sin(elapsed*1.7)*.002+input.swipeY)*side-.087*load-.22*sw-.063*p.run-.008*p.recoil;
  handTransform=transform(hx,hy,depth-.046*p.recoil,-.195*side-.44*p.run-.28*load,.057*side+.084*p.recoil+.29*load-.26*p.run,-.034*side+.037*bob*side-.87*load-.25*p.run);
- Screen.draw(gear[p.gun],handTransform);Screen.finish();overlay();lighting();drawHud()
+ drawGear(handTransform);Screen.finish();overlay();lighting();drawHud()
 }
 function drawHud(){
  const g=hud,p=player,w=W/scaleUI,h=H/scaleUI,cx=w/2,cy=h/2,orange='#ff6734',white='#f7fcff',light='#d4e5ef',bg='#081926c9';
