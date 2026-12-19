@@ -1078,12 +1078,11 @@ function quadN(b, P, n, uv, c) {
 //   where the paper has come away -> the broken core itself, rough through the wall's thickness.
 // The outline is smooth noise (unrelated frequencies plus a few narrow tears), sampled finely, so it never repeats and
 // has no straight runs. On Level 0, flaps of paper curl off the edge on both faces and frayed strips hang from the top.
-// Broken chunks and dust lie on the floor, most of them on the side the wall was broken from.
+// The floor under the hole is left clean (the chunks and pale dust fan read as a spill and crumbs).
 // kind 0: the wall is the plane x = X; kind 1: the plane z = X. sA..sB is the wall's length, m the hole's middle.
 function ripHole(B, kind, X, sA, sB, m, t, wh, ts, i, j) {
   const P = (s_, y, d) => (kind === 0 ? [X + d, y, s_] : [s_, y, X + d]), N = (ns, ny, nd) => (kind === 0 ? [nd, ny, ns] : [ns, ny, nd]);
   const h = (k) => chash(k, i, j), paper = LV === 0 && L.wall === 'wallpaper', core = B.ceil, W = HOLE_W / 2 + 0.27, Ht = HOLE_H + 0.27;
-  const side = h(499) < 0.5 ? -1 : 1; // the side it was broken from: the debris lies mostly there
   // solid wall either side of the torn patch, and above it
   if (kind === 0) { wallBox(B.wall, X - t, sA, X + t, m - W, 0, wh, ts); wallBox(B.wall, X - t, m + W, X + t, sB, 0, wh, ts); flatFace(B.wall, X - t, m - W, X - t, m + W, -1, 0, Ht, wh, ts); flatFace(B.wall, X + t, m + W, X + t, m - W, 1, 0, Ht, wh, ts); }
   else { wallBox(B.wall, sA, X - t, m - W, X + t, 0, wh, ts); wallBox(B.wall, m + W, X - t, sB, X + t, 0, wh, ts); flatFace(B.wall, m + W, X - t, m - W, X - t, 0, -1, Ht, wh, ts); flatFace(B.wall, m - W, X + t, m + W, X + t, 0, 1, Ht, wh, ts); }
@@ -1188,23 +1187,6 @@ function ripHole(B, kind, X, sA, sB, m, t, wh, ts, i, j) {
         prev = cur;
       }
     }
-  }
-  // what fell: broken chunks (irregular, none of them boxes) and a fan of dust, mostly on the side it broke from
-  const rock = (cs_, cy, cd, r, seed) => {
-    const jit = (k) => (h(seed + k) - 0.5) * r * 0.7, hgt = r * (0.45 + h(seed + 9) * 0.5);
-    const corner = (sx, sy, sz, k) => P(cs_ + sx * r + jit(k), Math.max(0, cy + sy * hgt + (sy > 0 ? jit(k + 20) * 0.5 : 0)), cd + sz * r * 0.8 + jit(k + 40));
-    const v = [corner(-1, 0, -1, 0), corner(1, 0, -1, 1), corner(1, 0, 1, 2), corner(-1, 0, 1, 3), corner(-1, 1, -1, 4), corner(1, 1, -1, 5), corner(1, 1, 1, 6), corner(-1, 1, 1, 7)];
-    const fc = [[4, 5, 6, 7, [0, 1, 0]], [0, 1, 5, 4, N(0, 0, -1)], [2, 3, 7, 6, N(0, 0, 1)], [3, 0, 4, 7, N(-1, 0, 0)], [1, 2, 6, 5, N(1, 0, 0)]];
-    for (const [a, b, c, d2, nrm] of fc) quadN(core, [v[a], v[b], v[c], v[d2]], nrm, [[0.05, 0.05], [0.09, 0.05], [0.09, 0.09], [0.05, 0.09]], nrm[1] > 0 ? [0.7, 0.7, 0.7, 0.7] : [0.45, 0.45, 0.55, 0.55]);
-  };
-  for (let k = 0; k < 16; k++) {
-    const sd = h(1000 + k) < 0.75 ? side : -side, spread = HOLE_W * 0.5 + 0.35, ss = m + (h(1010 + k) - 0.5) * 2 * spread * (0.4 + h(1015 + k) * 0.6);
-    const dist = t + 0.04 + h(1020 + k) ** 1.6 * (sd === side ? 0.9 : 0.4), r = 0.012 + h(1030 + k) ** 2 * 0.05;
-    rock(ss, 0, sd * dist, r, 1100 + k * 50);
-  }
-  for (const sd of [side, -side]) { // dust: a pale fan on the floor, heavier near the break
-    const big = sd === side, len = big ? 1.1 : 0.55, half = big ? 0.85 : 0.6, y = 0.0025, a = 0, b2 = t + len; // starts under the break itself, so no edge shows through the hole
-    quadN(B.dust, [P(m - half, y, sd * a), P(m + half, y, sd * a), P(m + half * 1.25, y, sd * b2), P(m - half * 1.25, y, sd * b2)], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], fill4(big ? 1 : 0.8));
   }
 }
 function flatFace(b, ax, az, bx, bz, nx, nz, y0, y1, ts, k = 0.85) {
@@ -4157,7 +4139,7 @@ document.addEventListener('pointerlockerror', () => { freeLook = true; });
 addEventListener('mousemove', (e) => { freeMX = e.clientX / innerWidth; freeMY = e.clientY / innerHeight; });
 addEventListener('mouseleave', () => { freeMX = 0.5; });
 function syncMenuFooter() { const t = document.querySelector('#menu footer .tape span'); if (t) t.textContent = ['CLEAN', 'CINEMATIC', 'BODYCAM', 'VHS', 'VHS BODYCAM'][camMode()]; const v = document.querySelector('#menu .version'); if (v) v.textContent = 'V' + GAME_VER; }
-const GAME_VER = '6.20';
+const GAME_VER = '6.21';
 function pauseSolo() {
   if(state!=='play' || online())return;
   persist(true); keys.clear();mouseDX=mouseDY=0;
