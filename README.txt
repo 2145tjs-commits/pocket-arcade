@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.76 - Palmetto Heat 1.1: every character now uses the same detailed townsfolk models. Police wear navy with a peaked cap and badge, the gang wear green with a yellow bandana, and drivers, shop clerks, Pearl and Crane all match. Armed police and gang members raise their guns in both hands to aim, clerks put their hands up when you rob them, and Pearl waves you over. The game fills the whole window on widescreen laptops instead of a 4:3 box, with the HUD laid out to fit.
+
 v12.75 - Backrooms 6.22: the jumpscare now plays out in full (it lunges in, holds you, screams in your face and makes one last lunge) before the camera falls and the picture fades. Both monsters upgraded: the Level 0 one has wet, veined skin, eyeshine, twitching and a real attack; the Level 1 cone-head gets wet skin, growth rings, eyes that widen and a toothed mouth that splits open. Better sound: each monster's own scream, the camera falling, breathing and clicking when one is close behind you, and fuller footsteps. Levels use their real names: The Lobby, Habitable Zone, Pipe Dreams, Level 37 The Poolrooms, Fun =), Run For Your Life!
 
 v12.74 - Backrooms 6.21: the pale dust patch and plaster crumbs under the wall holes are gone; the floor there is clean carpet.

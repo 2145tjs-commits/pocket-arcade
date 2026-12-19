@@ -274,7 +274,8 @@ const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4a3a50, 1.2);
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
 sun.position.set(-120, 200, 80);
 scene.add(hemi, sun);
-const HUD_W = 800, HUD_H = 600, hdpr = Math.min(window.devicePixelRatio || 1, 2);
+// the HUD is laid out 600 units tall and as wide as the window's shape, so it fills any screen without stretching
+let HUD_W = 800; const HUD_H = 600, hdpr = Math.min(window.devicePixelRatio || 1, 2);
 hud.width = HUD_W * hdpr; hud.height = HUD_H * hdpr;
 // sun shadows that follow you around, soft contact shading (AO) and a colour grade, like Stormfall
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -311,6 +312,7 @@ function resize() {
   const w = stage.clientWidth, h = stage.clientHeight;
   renderer.setSize(w, h, false); composer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
+  HUD_W = Math.round(HUD_H * w / Math.max(1, h)); hud.width = HUD_W * hdpr; hud.height = HUD_H * hdpr;
 }
 window.addEventListener("resize", resize);
 
@@ -785,8 +787,8 @@ function setDriverMesh(v, look) {
   if (v.riderMesh) { v.riderMesh.parent && v.riderMesh.parent.remove(v.riderMesh); v.riderMesh = null; }
   if (!look || !holder) return;
   let m;
-  if (look === PLAYER_LOOK && CITY) {
-    m = cityRider(v.K.two);
+  if (CITY) { // the player, police (navy, cap) or anyone from the crowd, seated by IK
+    m = cityRider(v.K.two, look === PLAYER_LOOK ? PLAYER_CITY : look.hat === "police" ? copCity() : civCity());
     if (v.K.two) m.position.set(v.kind === "motorbike" ? -0.35 : -0.25, v.K.seat - 0.95, 0);
     else { const sc = Math.min(1, (v.mesh.userData.roofY - 0.55) / 1.12); m.scale.setScalar(sc); m.position.set(v.mesh.userData.seatX - 0.15, 0.55 - 0.92 * sc, -v.K.wid * 0.2); }
     holder.add(m); v.riderMesh = m; m.updateMatrixWorld(true); citySeat(m, v.K.two); return;
@@ -970,6 +972,7 @@ let hero = 0;
 let PLAYER_CITY = HEROES[0].city; // the body you're in right now (one of the townsfolk models)
 function cityPerson(opts) {
   const { body, ctl } = CITY.make(opts), g = new THREE.Group(); g.add(body);
+  if (opts && opts !== PLAYER_CITY && !HEROES.some((h) => h.city === opts)) ctl.idle = ctl.sex === "f" ? "idle_f1" : "idle_m1"; // on duty: they stand, they don't dance
   const stars = new THREE.Group(); for (let k = 0; k < 3; k++) stars.add(new THREE.Mesh(starGeo, starMat)); stars.visible = false; g.add(stars);
   g.add(blob(1.2, 1.2)); const shadow = g.children[g.children.length - 1];
   g.userData = { body, stars, shadow, city: ctl };
@@ -981,9 +984,34 @@ function cityPerson(opts) {
   }
   return g;
 }
-// the player sitting in a car or on a bike: legs and arms placed by IK on the bind pose
-function cityRider(bike) {
-  const m = cityPerson(PLAYER_CITY); m.userData.shadow.visible = false; m.userData.rider = { bike }; return m;
+// Everyone in Port Solace is one of the same townsfolk models: police in navy with a peaked cap, the gang in green
+// with a yellow bandana, drivers, shop clerks and the story cast picked from the same set.
+const ADULTS = ["casual_Male_G", "casual_Female_G", "casual_Male_K", "casual_Female_K", "tradesperson_man", "Doctor_Male_B", "worker_Male_constructor_B"];
+const adult = () => pick(CITY && CITY.chars ? ADULTS.filter((c) => CITY.chars.includes(c)) : ADULTS);
+function copCap(h) { // navy peaked police cap with a gold badge
+  const g = new THREE.Group(), r = Math.max(0.095, h.r * 1.04), navy = new THREE.MeshStandardMaterial({ color: 0x1b2a55, roughness: 0.6 });
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.08, r, 0.075, 18), navy); crown.position.y = -0.012; g.add(crown);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.16, r * 1.08, 0.018, 18), navy); top.position.y = 0.033; g.add(top);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.012, r * 1.012, 0.022, 18, 1, true), new THREE.MeshStandardMaterial({ color: 0x0c0c10, roughness: 0.4 })); band.position.y = -0.036; g.add(band);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.9, 0.008, 16, 1, false, -Math.PI / 2, Math.PI), new THREE.MeshStandardMaterial({ color: 0x0a0a0d, roughness: 0.25, metalness: 0.2 }));
+  brim.scale.set(1, 1, 0.75); brim.position.set(0, -0.046, r * 0.55); brim.rotation.x = 0.12; g.add(brim);
+  const badge = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.006), new THREE.MeshStandardMaterial({ color: 0xffcf4a, roughness: 0.3, metalness: 0.8 })); badge.position.set(0, 0.0, r * 1.05); g.add(badge);
+  g.position.y = 0.0; g.userData.dy = -0.035; return wear(g, h, -0.03);
+}
+function bandana(h) { // a yellow bandana tied round the forehead, knot at the back
+  const g = new THREE.Group(), r = Math.max(0.09, h.r * 1.02), y = new THREE.MeshStandardMaterial({ color: 0xffd84f, roughness: 0.75 });
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.03, r * 1.06, 0.045, 18, 1, true), y); g.add(band);
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), y); knot.position.set(0, -0.005, -r * 1.05); g.add(knot);
+  for (const sd of [-1, 1]) { const tail = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.08, 0.008), y); tail.position.set(sd * 0.02, -0.045, -r * 1.08); tail.rotation.z = sd * 0.25; g.add(tail); }
+  return wear(g, h, -h.h * 0.32);
+}
+function wear(g, h, dy) { const w = new THREE.Group(); g.position.y += dy; w.add(g); return w; }
+const copCity = () => ({ char: pick(["casual_Male_G", "casual_Male_K", "casual_Female_G", "casual_Female_K", "tradesperson_man"]), palette: "people_pal_cop", hat: copCap });
+const gangCity = () => ({ char: pick(["casual_Male_G", "casual_Male_K", "casual_Female_K", "worker_Male_constructor_B"]), palette: "people_pal_gang", hat: bandana });
+const civCity = () => ({ char: adult() });
+// anyone sitting in a car or on a bike: legs and arms placed by IK on the bind pose
+function cityRider(bike, opts = PLAYER_CITY) {
+  const m = cityPerson(opts); m.userData.shadow.visible = false; m.userData.rider = { bike }; return m;
 }
 const _rv = new THREE.Vector3(), _rw = new THREE.Vector3(), _rp = new THREE.Vector3();
 function citySeat(m, bike, pedalT = 0) {
@@ -1045,9 +1073,19 @@ function cityPose(p, u, dt, t, down, dead, moving, running, PP) {
   else if (p.state === "flee" || (running && moving)) c.play("run", 5 / 4.6);
   else if (moving && p.speed > 0.05) c.play(c.style, p.speed / c.gait);
   else c.play(c.idle, 1);
-  const far = Math.hypot(p.x - PP.x, p.z - PP.z);
+  const far = Math.hypot(p.x - PP.x, p.z - PP.z), aiming = !!p.weapon && p.aimT > 0 && !down && !dead;
+  if (aiming && !(moving && running)) c.play(c.idle, 1, 0.15);
   c.castShadows(far < 28); // nearby people cast real shadows, the rest keep the soft blob
-  c.update(dt, far > 45);
+  c.update(dt, far > 45 && !aiming);
+  if (p.weapon) {
+    const m = p.mesh;
+    if (aiming) { // a two-handed grip at shoulder height, pointing where they face (they turn to you to shoot)
+      m.updateMatrixWorld(true);
+      armReach(u.arms[1], u.elbows[1], PW(m, 0.5, 1.36, 0.07, _pt2), PW(m, -0.15, 0.85, 0.7, _pw));
+      armReach(u.arms[0], u.elbows[0], PW(m, 0.45, 1.33, -0.03, _pt3), PW(m, -0.15, 0.85, -0.7, _pw));
+    }
+    pedGunCity(p, m, u, aiming);
+  }
   u.stars.visible = down && !dead;
   if (down && !dead) u.stars.children.forEach((s, k) => { const a = t * 4 + (k * Math.PI * 2) / 3; s.position.set(Math.cos(a) * 0.35 + 0.9, 0.7, Math.sin(a) * 0.35); });
 }
@@ -1362,6 +1400,13 @@ function posePlayerGun(u, m, dt) {
 }
 // police and gangs draw a pistol (or SMG) while they aim
 const PEDGUN_Q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)));
+const _pt3 = new THREE.Vector3();
+function pedGunCity(p, m, u, show) { // the gun sits in the right hand, barrel forward
+  if (!show && !p.gunM) return;
+  if (!p.gunM) { p.gunM = buildGun(p.weapon === "smg" ? "smg" : "pistol", p.kind === "cop" ? "#4f7cff" : "#3fbf6f"); p.gunM.quaternion.copy(QBASE); m.add(p.gunM); }
+  p.gunM.visible = show; if (!show) return;
+  u.elbows[1].userData.handBone.getWorldPosition(_pt3); m.worldToLocal(p.gunM.position.copy(_pt3)); p.gunM.position.y += 0.02; p.gunM.position.x += 0.03;
+}
 function pedGun(p, u, show) {
   if (!show && !p.gunM) return;
   if (!p.gunM) { p.gunM = buildGun(p.weapon === "smg" ? "smg" : "pistol", p.kind === "cop" ? "#4f7cff" : "#3fbf6f"); p.gunM.quaternion.copy(PEDGUN_Q); p.gunM.position.set(0, -0.29, 0); u.elbows[1].add(p.gunM); }
@@ -1425,7 +1470,7 @@ function spawnPed(x, z, cop = false, kind) {
   const hat = kind === "cop" ? "#1b2a55" : kind === "gang" ? "#d4a017" : null;
   const p = { x, z, a: 0, vx: 0, vz: 0, state: "walk", t: 0, dir: Math.random() < 0.5 ? 1 : -1, speed: 1.3 + Math.random() * 0.8, walk: Math.random() * 6,
     kind, cop: kind === "cop", hp: kind === "civ" ? 30 : kind === "cop" ? 60 : 50, weapon: null, fireCd: 1 + Math.random(), aimT: 0, keep: false, deadT: 0,
-    mesh: kind === "civ" && CITY ? cityPerson() : personMesh(kind === "cop" ? copLook() : kind === "gang" ? gangLook() : civLook()) };
+    mesh: CITY ? cityPerson(kind === "cop" ? copCity() : kind === "gang" ? gangCity() : undefined) : personMesh(kind === "cop" ? copLook() : kind === "gang" ? gangLook() : civLook()) };
   if (p.mesh.userData.city) { // pace each person to their walk cycle; some stop to chat, check their phone or dance
     const c = p.mesh.userData.city;
     p.speed = c.gait * (0.9 + Math.random() * 0.2) * (c.kid ? 0.9 : 1);
@@ -1972,9 +2017,9 @@ function updateMissions(dt) {
 }
 
 // ---------- story characters in the world ----------
-const marisol = { x: GARAGE.x + GARAGE.w - 1.5, z: GARAGE.z + 1.5, a: Math.PI, mesh: personMesh(MARISOL_LOOK) };
+const marisol = { x: GARAGE.x + GARAGE.w - 1.5, z: GARAGE.z + 1.5, a: Math.PI, mesh: CITY ? cityPerson({ char: "casual_Female_K", palette: "people_pal_s6" }) : personMesh(MARISOL_LOOK) };
 marisol.mesh.add(nameTag("Pearl", "#ff8fe0")); scene.add(marisol.mesh);
-const vance = { x: 0, z: 0, a: 0, mesh: personMesh(VANCE_LOOK) };
+const vance = { x: 0, z: 0, a: 0, mesh: CITY ? cityPerson({ char: "Doctor_Male_B", palette: "people_pal_s4" }) : personMesh(VANCE_LOOK) };
 vance.mesh.add(nameTag("Crane", "#ffd84f")); vance.mesh.visible = false; scene.add(vance.mesh);
 
 // ---------- markers & particles ----------
@@ -2273,7 +2318,7 @@ function updatePickups(dt) {
 
 // ---------- stores you can rob, the armory and your garage ----------
 const clerks = SHOPS.map((st) => {
-  const m = personMesh({ ...civLook(), style: "tee", shirt: st.color, hat: "cap", hatColor: "#ffffff", acc: null });
+  const m = CITY ? cityPerson(civCity()) : personMesh({ ...civLook(), style: "tee", shirt: st.color, hat: "cap", hatColor: "#ffffff", acc: null });
   m.position.set(st.cx, 0, st.front - 0.9); m.rotation.y = Math.PI / 2; scene.add(m);
   return { st, mesh: m };
 });
@@ -2655,10 +2700,19 @@ function sync(dt) {
     u.stars.visible = down && !dead;
     if (down && !dead) u.stars.children.forEach((s, k) => { const a = t * 4 + (k * Math.PI * 2) / 3; s.position.set(Math.cos(a) * 0.35 + 0.9, 0.7, Math.sin(a) * 0.35); });
   }
+  const T0p = playerPos();
   for (const c of clerks) {
     const robbed = robbing && robbing.st === c.st, closed = c.st.cd > 0;
     c.mesh.visible = !closed;
     const u = c.mesh.userData;
+    if (u.city) { // townsfolk clerk: idles behind the counter; hands go up when you rob the place
+      if (closed) continue;
+      u.city.play(u.city.idle, 1); u.city.update(dt, dist(c.mesh.position, T0p) > 45);
+      if (robbed) { const m = c.mesh, sh = Math.sin(t * 22) * 0.015; m.updateMatrixWorld(true);
+        armReach(u.arms[0], u.elbows[0], PW(m, 0.12, 2.02 + sh, -0.26, _pt2), PW(m, -0.1, 1.5, -0.7, _pw));
+        armReach(u.arms[1], u.elbows[1], PW(m, 0.12, 2.02 - sh, 0.26, _pt3), PW(m, -0.1, 1.5, 0.7, _pw)); }
+      continue;
+    }
     u.arms[0].rotation.set(robbed ? -2.9 : 0, 0, 0); u.arms[1].rotation.set(robbed ? 2.9 : 0, 0, 0);
     u.elbows[0].rotation.z = robbed ? 0.4 : 0.15; u.elbows[1].rotation.z = robbed ? 0.4 : 0.15;
   }
@@ -2666,16 +2720,21 @@ function sync(dt) {
   const T0 = playerPos(), near = dist(marisol, T0) < 25;
   marisol.mesh.position.set(marisol.x, 0, marisol.z);
   marisol.mesh.rotation.y = -(near ? Math.atan2(T0.z - marisol.z, T0.x - marisol.x) : Math.PI);
-  const waving = near && storyIdx < STORY.length && !mission;
-  marisol.mesh.userData.arms[0].rotation.x = waving ? -2.6 : 0;
-  marisol.mesh.userData.elbows[0].rotation.x = waving ? Math.sin(t * 9) * 0.6 : 0;
-  marisol.mesh.userData.arms[1].rotation.z = waving ? 0 : 0.6; marisol.mesh.userData.elbows[1].rotation.z = waving ? 0.15 : 1.6;
+  const waving = near && storyIdx < STORY.length && !mission, mu = marisol.mesh.userData;
+  if (mu.city) { // she idles, and waves you over with her left hand when you're close
+    mu.city.play(mu.city.idle, 1); mu.city.update(dt, !near);
+    if (waving) { const m = marisol.mesh; m.updateMatrixWorld(true); armReach(mu.arms[0], mu.elbows[0], PW(m, 0.18, 1.95, -0.38 + Math.sin(t * 9) * 0.12, _pt2), PW(m, -0.1, 1.4, -0.9, _pw)); }
+  } else {
+  mu.arms[0].rotation.x = waving ? -2.6 : 0;
+  mu.elbows[0].rotation.x = waving ? Math.sin(t * 9) * 0.6 : 0;
+  mu.arms[1].rotation.z = waving ? 0 : 0.6; mu.elbows[1].rotation.z = waving ? 0.15 : 1.6;
+  }
   const bossCar = mission && mission.car && mission.car.boss ? mission.car : null;
   vance.mesh.visible = !!(bossCar && bossCar.driver === null && !bossCar.wrecked);
   if (vance.mesh.visible) {
     vance.x = bossCar.x - 1.2; vance.z = bossCar.z + 2.6;
     vance.mesh.position.set(vance.x, 0, vance.z); vance.mesh.rotation.y = -Math.atan2(T0.z - vance.z, T0.x - vance.x);
-    vance.mesh.userData.arms[1].rotation.z = 0.3 + Math.sin(t * 2) * 0.15;
+    const vu = vance.mesh.userData; if (vu.city) { vu.city.play("selfcheck", 1); vu.city.update(dt, false); } else vu.arms[1].rotation.z = 0.3 + Math.sin(t * 2) * 0.15;
   }
   // markers
   const marks = [];
@@ -3107,6 +3166,6 @@ applyGfx();
 window.__state = () => ({ hp: player.hp, weapon: inv.cur, ammo: { ...inv.ammo }, dead: peds.filter((p) => p.state === "dead").length, hostiles: peds.filter((p) => p.state === "attack").length, money, wanted, inCar: !!player.car, x: playerPos().x, z: playerPos().z, sp: playerSpeed(), story: storyIdx,
   mission: mission && mission.def.title, obj: mission && mission.obj, vehicles: vehicles.length, cops: vehicles.filter((v) => v.driver === "cop").length, peds: peds.length });
 window.__teleport = (x, z) => { const P = playerPos(); P.x = x; P.z = z; P.vx = 0; P.vz = 0; snapCamera(); };
-window.__debug = { get vehicles() { return vehicles; }, makeVehicle, player, camera, scene, sync, get pgun() { return pgun; }, startReload, setGfx: (v) => { gfx = v; applyGfx(); }, setDriverMesh, step: (n, dt = 1 / 30) => { for (let k = 0; k < n; k++) update(dt); }, RAMPS, SHOPS, ARMORY_SHOP, MYGARAGE, LAND, openArmory, openGarage, get robbing() { return robbing; }, setMap: (v) => { mapOpen = v; }, clearMission: () => { cleanupMission(); mission = null; dialog.t = 0; }, marisol, vance, inv, pickups, get peds() { return peds; }, player, spawnGang, setStory: (n) => { storyIdx = n; }, STORY_MARK, GARAGE, DOCKS, corner, starter, get car() { return player.car; }, get mission() { return mission; }, setDay: (t) => { dayT = t; }, wantedSet: (w) => { wanted = w; } };
+window.__debug = { get vehicles() { return vehicles; }, makeVehicle, spawnPed, clerks, player, camera, scene, sync, get pgun() { return pgun; }, startReload, setGfx: (v) => { gfx = v; applyGfx(); }, setDriverMesh, step: (n, dt = 1 / 30) => { for (let k = 0; k < n; k++) update(dt); }, RAMPS, SHOPS, ARMORY_SHOP, MYGARAGE, LAND, openArmory, openGarage, get robbing() { return robbing; }, setMap: (v) => { mapOpen = v; }, clearMission: () => { cleanupMission(); mission = null; dialog.t = 0; }, marisol, vance, inv, pickups, get peds() { return peds; }, player, spawnGang, setStory: (n) => { storyIdx = n; }, STORY_MARK, GARAGE, DOCKS, corner, starter, get car() { return player.car; }, get mission() { return mission; }, setDay: (t) => { dayT = t; }, wantedSet: (w) => { wanted = w; } };
 
 const weather104=scenic({renderer,scene,sun,resize,game:'bay',composer,aoPass,camera,update:c=>{gfx=Math.min(2,c.q);applyGfx();glowOn=c.lighting;blobMat.visible=!c.shadows}});

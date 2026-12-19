@@ -13,7 +13,8 @@ const CHARS = [
   { f: 'elder_Female_A', sex: 'f', w: 1.2, slow: true }, { f: 'little_boy_B', sex: 'm', w: 0.8, kid: true },
   { f: 'Doctor_Male_B', sex: 'm', w: 1 }, { f: 'tradesperson_man', sex: 'm', w: 1 }, { f: 'worker_Male_constructor_B', sex: 'm', w: 1 },
 ];
-const PALETTES = ['people_pal', ...Array.from({ length: 21 }, (_, i) => `people_pal_s${i + 1}`)];
+const CIV_PALETTES = ['people_pal', ...Array.from({ length: 21 }, (_, i) => `people_pal_s${i + 1}`)];
+const PALETTES = [...CIV_PALETTES, 'people_pal_cop', 'people_pal_gang']; // uniforms: police navy, gang green
 // natural ground speed of each walk cycle (m/s) so feet don't slide when the game sets a speed
 const GAIT = { walk: 1.45, slow: 0.95, phonewalk: 1.05, jog: 2.9, run: 4.6 };
 const IDLES = { m: ['idle_m1', 'idle_m2', 'phone', 'selfcheck'], f: ['idle_f1', 'idle_f2', 'phone', 'selfcheck'] };
@@ -62,12 +63,13 @@ export async function loadPeople() {
   const total = ok.reduce((s, c) => s + c.w, 0);
   const pickChar = () => { let r = Math.random() * total; for (const c of ok) { r -= c.w; if (r <= 0) return c; } return ok[0]; };
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const civMats = () => mats.slice(0, CIV_PALETTES.length);
 
   // A person: an outer group the game positions (+x forward), an inner body that tips over when knocked down.
   // opts.char / opts.palette pick a specific person (the player); otherwise someone random from the crowd
   function make(opts = {}) {
     const ch = (opts.char && ok.find((c) => c.f === opts.char)) || pickChar(), clips = clipsFor(ch), sex = ch.sex;
-    const model = cloneSkinned(ch.scene), mat = opts.palette != null ? mats[PALETTES.indexOf(opts.palette)] || mats[0] : pick(mats);
+    const model = cloneSkinned(ch.scene), mat = opts.palette != null ? mats[PALETTES.indexOf(opts.palette)] || mats[0] : pick(civMats());
     const meshes = [];
     model.traverse((o) => {
       if (!o.isMesh) return;
@@ -76,6 +78,13 @@ export async function loadPeople() {
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
       o.boundingSphere = o.geometry.boundingSphere.clone(); o.boundingSphere.radius *= 1.6;
     });
+    // something worn on the head (a police cap, a bandana): built from where this character's head is, and
+    // fixed to the head bone so it moves with every animation
+    if (opts.hat && model.getObjectByName('bip_Head')) {
+      const hb = model.getObjectByName('bip_Head'), info = headInfo(ch, model, hb), hat = opts.hat(info);
+      if (hat) { model.updateMatrixWorld(true); const M = new THREE.Matrix4().makeTranslation(info.x, info.top, info.z); M.premultiply(new THREE.Matrix4()); 
+        const L = hb.matrixWorld.clone().invert().multiply(M); L.decompose(hat.position, hat.quaternion, hat.scale); hb.add(hat); }
+    }
     model.rotation.y = Math.PI / 2; // the characters face +z; Neon Bay people face +x
     if (!opts.char) model.scale.multiplyScalar(0.94 + Math.random() * 0.12);
     const body = new THREE.Group(); body.add(model);
@@ -107,5 +116,25 @@ export async function loadPeople() {
     };
     return { body, ctl };
   }
-  return { make, count: ok.length };
+  return { make, count: ok.length, chars: ok.map((c) => c.f) };
+}
+// where the top and front of a character's head are in its bind pose (model space, facing +z), from the vertices skinned to the head
+const HEADS = new Map();
+function headInfo(ch, model, hb) {
+  if (HEADS.has(ch.f)) return HEADS.get(ch.f);
+  model.updateMatrixWorld(true);
+  const v = new THREE.Vector3(); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
+  model.traverse((o) => {
+    if (!o.isSkinnedMesh) return;
+    const bi = o.skeleton.bones.indexOf(hb); if (bi < 0) return;
+    const P = o.geometry.attributes.position, SI = o.geometry.attributes.skinIndex, SW = o.geometry.attributes.skinWeight;
+    for (let i = 0; i < P.count; i++) {
+      let w = 0; for (let k = 0; k < 4; k++) if (SI.getComponent(i, k) === bi) w += SW.getComponent(i, k);
+      if (w < 0.5) continue;
+      o.getVertexPosition(i, v); v.applyMatrix4(o.matrixWorld);
+      x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z);
+    }
+  });
+  const info = x1 < x0 ? { x: 0, top: 1.7, z: 0, front: 0.1, r: 0.1, h: 0.22 } : { x: (x0 + x1) / 2, top: y1, z: (z0 + z1) / 2, front: z1 - (z0 + z1) / 2, r: Math.max(x1 - x0, z1 - z0) / 2, h: y1 - y0 };
+  HEADS.set(ch.f, info); return info;
 }
