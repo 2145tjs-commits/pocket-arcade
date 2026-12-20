@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.83 - Backrooms 6.24: Level 0.1 is the overgrown jungle version again (moss, grass and ivy). Pipe Dreams is rusted steel: rusty bolted walls, a rusted tread-plate floor and the hot orange lamps back.
+
 v12.82 - Backrooms 6.23: every level follows the Backrooms archive. Real entity names (Bacteria, Skin-Stealer, Faceling, Smilers, Partygoers, Animations, the Horde) with a name card when one catches you and an Entities list in the journal. Level 1's entity is the Skin-Stealer (new rigged model). Level 2 is full-height concrete tunnels with a faceless Faceling. Level 0.1 is the Danger Zone. The office, Lights Out and the Poolrooms have no entities; nothing makes light in Lights Out, so follow the sea to the door. Level 94 uses the Hills of Level 94 field with its crooked houses, has no castle, and a house on the hills leads out.
 
 v12.81 - Pocket Rumble 1.7: two new 3 vs 3 modes. Banner Run (steal the other team's banner and carry it home, first to 3) and Totem Hold (stand at the carved totem to fill your meter). Every hero now has a second weapon to pick on the Heroes screen: Slug Shot, Volley Bow, Boulder Toss, Fizz Wand and Spark Scatter.

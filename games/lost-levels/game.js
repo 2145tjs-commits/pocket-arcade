@@ -408,6 +408,32 @@ function buildTextures(images) {
     return [lerp(92, 120, rr) * k * 1.4, lerp(96, 62, rr) * k * 1.3, lerp(100, 40, rr) * k * 1.2, 0.5 - seam * 0.4 + rivet * 0.4 + rust * 0.1];
   });
   TX.metal = tex(p.color); TX.metalN = tex(normalMap(p.height, 3), false);
+  // Level 2's walls, rusted right through: bolted steel panels gone orange-brown, flaking to dark pits, streaked where water ran down
+  p = pixels(512, (x, y) => {
+    const px = x % 128, py = y % 256, seam = px < 3 || py < 3 ? 1 : 0, rivet = (Math.hypot(px - 10, (py % 64) - 10) < 3.5 || Math.hypot(px - 118, (py % 64) - 10) < 3.5) ? 1 : 0;
+    const rust = fbm(x / 32, y / 32, 61, 16, 5), flake = fbm(x / 8, y / 8, 64, 64, 3), streak = fbm(x / 4, y / 128, 62, 128, 2);
+    const cov = smooth((rust - 0.22) * 2.4), deep = smooth((flake - 0.56) * 4) * cov, drip = smooth((streak - 0.5) * 3) * cov;
+    let r = lerp(86, 146, cov), g = lerp(88, 72, cov), b = lerp(90, 34, cov);
+    r = lerp(r, 62, deep); g = lerp(g, 30, deep); b = lerp(b, 16, deep);
+    r = lerp(r, 92, drip * 0.55); g = lerp(g, 42, drip * 0.55); b = lerp(b, 20, drip * 0.55);
+    const k = 0.8 - seam * 0.32 + rivet * 0.18;
+    return [r * k * 1.15, g * k * 1.1, b * k * 1.05, 0.5 - seam * 0.4 + rivet * 0.4 + flake * 0.15 - deep * 0.25];
+  });
+  TX.rust = tex(p.color); TX.rustN = tex(normalMap(p.height, 3), false);
+  // and its floor: rusted diamond tread plate, the raised bars rubbed back toward bare steel where feet go
+  p = pixels(512, (x, y) => {
+    const cx = (x % 32) - 16, cy = (y % 32) - 16, alt = (Math.floor(x / 32) + Math.floor(y / 32)) & 1;
+    const u = alt ? (cx + cy) * 0.707 : (cx - cy) * 0.707, v = alt ? (cx - cy) * 0.707 : (cx + cy) * 0.707;
+    const lug = Math.exp(-((u / 9) ** 2) - ((v / 2.2) ** 2)), plate = (x % 256) < 2 || (y % 256) < 2 ? 1 : 0;
+    const rust = fbm(x / 32, y / 32, 71, 16, 5), flake = fbm(x / 8, y / 8, 72, 64, 3);
+    const cov = smooth((rust - 0.25) * 2.4), deep = smooth((flake - 0.55) * 4) * cov, wear = lug * 0.4 * (1 - cov * 0.55);
+    let r = lerp(84, 132, cov), g = lerp(84, 64, cov), b = lerp(86, 30, cov);
+    r = lerp(r, 56, deep); g = lerp(g, 27, deep); b = lerp(b, 14, deep);
+    r = lerp(r, 118, wear); g = lerp(g, 112, wear); b = lerp(b, 104, wear);
+    const k = 0.8 - plate * 0.35;
+    return [r * k, g * k, b * k, 0.35 + lug * 0.5 - plate * 0.3 - deep * 0.15];
+  });
+  TX.rustPlate = tex(p.color); TX.rustPlateN = tex(normalMap(p.height, 3), false);
   p = pixels(256, (x, y) => { const bar = (x % 32) < 6 || (y % 32) < 6 ? 1 : 0, n = fbm(x / 20, y / 20, 63, 12.8); const k = bar ? 0.75 + n * 0.2 : 0.18; return [80 * k * 1.3, 72 * k * 1.2, 60 * k, bar * 0.9]; });
   TX.grate = tex(p.color); TX.grateN = tex(normalMap(p.height, 4), false);
   // Level 3: white tiles
@@ -616,7 +642,7 @@ const NOTES = [
   'The pipes knock when it\'s close. It\'s a Faceling: a person in a hooded coat, except there is no face inside the hood. It only moves when you look away. Some say turn your light off and stay still. Some say run. I still don\'t know which is right.',
   'Every level, the way out is UP or THROUGH. There\'s a ladder somewhere in this maze. Follow the old arrows, they haven\'t lied yet.',
   'The pools here are warm and shallow, except one. There is a hall where the water has no bottom and the ceiling is lost in the light. Stay on the walkways. Nothing lives here, which is somehow worse. If you fall in, swim for the edge fast: the deep water pulls you under. The door home is in the light on the far side.',,
-  'It looks like the yellow rooms, but the tubes are gone: bare bulbs and lanterns instead. Every so often every light dies at once, and that is when people die here. Don\'t stop walking when it happens.',
+  'The yellow rooms go soft here. Moss on the floor, ivy over the wallpaper, bulbs instead of tubes. Every so often every light dies at once. Don\'t stop walking when it happens. The arrows are under the leaves.',
   'Someone is throwing a party and everyone is invited. Balloons, streamers, a music box playing somewhere. If you see a yellow face smiling at you, it is not a guest. It is a Partygoer. Do not let it give you the balloon.',
   'It is a hospital hallway and it does not end for a long time. The lights went red and something came through the door behind me. Do not stop. Do not look back. Drink every can you pass, they keep your legs going.',
   'Everyone left in the middle of a workday. Coffee still in the mugs, monitors still on. The water coolers pour almond water if you stand at them. Nothing hunts here. This is the safest place I have found. Rest, drink, then keep going.',
@@ -652,19 +678,19 @@ const LEVELS = [
     bake: { amb: 0.05, I: 3.05, r0: 1.63, R: 8.65, col: [1, 0.904, 0.68] }, darkT: 0.63, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x6b5330, exitDist: 20, spawn: 55, speed: 3.7, notes: [0, 1, 2], surface: 'carpet', hum: 1, water: 0.012, battery: 0.004, dark: false },
   { name: 'LEVEL 1', sub: 'Habitable Zone', cs: 5, wh: 4.2, fog: 0x2a2f35, fogD: 0.026, hemi: [0xb0c0d0, 0x3a3f46, 0.85], amb: 0.24, light: 0xdfe8ff, lightI: 10, lightD: 22,
     bake: { amb: 0.008, I: 2.4, r0: 2.6, R: 15, col: [0.93, 0.96, 1] }, darkT: 0.58, wall: 'concrete', floor: 'floorConcrete', ceil: 'concrete', trim: 0x3a3c40, exitDist: 15, spawn: 40, speed: 4.1, notes: [3, 4], surface: 'concrete', hum: 0.6, water: 0.01, battery: 0.016, dark: false },
-  // the archive's Level 2: long, dim concrete maintenance tunnels, pipes running along the ceiling (overhead: how far the
-  // lowest of them hangs below it), hot in places
-  { name: 'LEVEL 2', sub: 'Pipe Dreams', cs: 2.5, wh: 2.7, overhead: 0.3, fog: 0x2b2824, fogD: 0.042, hemi: [0xa8a096, 0x2e2a26, 1.0], amb: 0.32, light: 0xffe4c4, lightI: 4.2, lightD: 15,
-    bake: { amb: 0.004, I: 1.8, r0: 1.5, R: 9, col: [1, 0.88, 0.72] }, darkT: 0.54, wall: 'concrete', floor: 'floorConcrete', ceil: 'concrete', trim: 0x2a1c12, exitDist: 22, spawn: 28, speed: 4.3, notes: [5, 6], surface: 'concrete', hum: 0.25, water: 0.012, battery: 0.02, dark: true },
+  // Level 2: long, dim maintenance tunnels of rusted steel, pipes running along the ceiling (overhead: how far the
+  // lowest of them hangs below it), hot orange lamps
+  { name: 'LEVEL 2', sub: 'Pipe Dreams', cs: 2.5, wh: 2.7, overhead: 0.3, fog: 0x4a3322, fogD: 0.042, hemi: [0xb07a55, 0x4a321e, 1.15], amb: 0.32, light: 0xff9a4a, lightI: 3.8, lightD: 14,
+    bake: { amb: 0.004, I: 1.8, r0: 1.5, R: 9, col: [1, 0.62, 0.32] }, darkT: 0.54, wall: 'rust', floor: 'rustPlate', ceil: 'rust', trim: 0x2a1c12, exitDist: 22, spawn: 28, speed: 4.3, notes: [5, 6], surface: 'metal', hum: 0.25, water: 0.012, battery: 0.02, dark: true },
   { name: 'LEVEL 37', sub: 'The Poolrooms', cs: 4, wh: 3.4, fog: 0xd8f0f4, fogD: 0.022, hemi: [0xe8fbff, 0xa8dce6, 0.7], amb: 0.18, light: 0xf2fbff, lightI: 1.5, lightD: 10,
     bake: { amb: 0.04, I: 0.42, r0: 3, R: 9, col: [0.9, 1, 1] }, darkT: 0.8, wall: 'tile', floor: 'tile', ceil: 'tile', trim: 0xd0dde0, exitDist: 16, spawn: 1e9, speed: 0, notes: [7], surface: 'tile', hum: 0, water: 0, battery: 0, dark: false },
   // Level 94: outdoors. Grass hills and a little clay town under a blue sky, a castle floating over the way out.
   // Everything looks hand-made and moves on twos, like stop motion. Safe by day; after sunset an Animation comes out.
   { name: 'LEVEL 94', sub: 'Motion', cs: 6, wh: 3.0, fog: 0xcfe6ff, fogD: 0.0062, hemi: [0xdff0ff, 0x6f9a52, 18], amb: 0.5, light: 0xfff4d6, lightI: 0, lightD: 10,
     bake: { amb: 0.42, I: 0, r0: 1, R: 1, col: [1, 0.97, 0.92] }, darkT: 9, wall: 'clay', floor: 'grass', ceil: 'clay', trim: 0x8a5a36, exitDist: 15, spawn: 1e9, hint: 'One of the houses on the hills leads out: its door stands open on light. After dark, hide indoors.', speed: 4.6, notes: [], surface: 'grass', hum: 0, water: 0.012, battery: 0.008, dark: false, outdoor: true },
-  // Level 0.1, the "Danger Zone": Level 0 with bare bulbs and lanterns instead of tubes, and now and then every light dies at once (that's when people die here)
-  { name: 'LEVEL 0.1', sub: 'Danger Zone', base: 0, cs: 3.6, wh: 2.85, fog: 0xc9b46e, fogD: 0.028, hemi: [0xfff0c8, 0x7a6a3a, 1.05], amb: 0.34, light: 0xffc98a, lightI: 3.8, lightD: 11,
-    bake: { amb: 0.07, I: 3.3, r0: 1.4, R: 8.8, col: [1, 0.84, 0.58] }, darkT: 0.62, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x6b5330, exitDist: 20, spawn: 60, speed: 3.7, notes: [8], surface: 'carpet', hum: 0.55, water: 0.016, battery: 0.014, soda: 0.008, ration: 0.002, dark: false, words: 5, grade: 5, hint: 'The lights go out. Keep moving.' },
+  // Level 0.1: the yellow rooms gone to seed. Moss underfoot, grass and ivy up the walls, warm bulbs instead of tubes, and now and then every light dies at once
+  { name: 'LEVEL 0.1', sub: 'Overgrowth', base: 0, cs: 3.6, wh: 2.85, fog: 0xa9b06a, fogD: 0.028, hemi: [0xfff0c8, 0x6a7a3a, 1.05], amb: 0.34, light: 0xffc98a, lightI: 3.8, lightD: 11,
+    bake: { amb: 0.07, I: 3.3, r0: 1.4, R: 8.8, col: [1, 0.84, 0.58] }, darkT: 0.62, wall: 'wallpaper', floor: 'moss', ceil: 'ceiling', trim: 0x5a4a28, exitDist: 20, spawn: 60, speed: 3.7, notes: [8], surface: 'grass', hum: 0.55, water: 0.016, battery: 0.014, soda: 0.008, ration: 0.002, dark: false, words: 5, grade: 5, hint: 'The lights go out. Keep moving.' },
   // Level Fun =): party rooms. Streamers, balloons, confetti in the carpet, a music box somewhere, and a Partygoer who wants you to join in
   { name: 'LEVEL FUN', sub: 'Fun =)', base: 0, cs: 3.8, wh: 3.0, fog: 0xd9a9c2, fogD: 0.024, hemi: [0xfff0f6, 0x8a5070, 1.1], amb: 0.38, light: 0xfff2ea, lightI: 3.6, lightD: 10,
     bake: { amb: 0.06, I: 3.1, r0: 1.6, R: 8.8, col: [1, 0.93, 0.96] }, darkT: 0.66, wall: 'partyWall', floor: 'partyCarpet', ceil: 'ceiling', trim: 0x7a3a5a, exitDist: 20, spawn: 22, speed: 3.95, notes: [9], surface: 'carpet', hum: 0.7, water: 0.012, battery: 0.012, soda: 0.016, ration: 0.002, dark: false, words: 6, grade: 6, hint: "Don't join the party." },
@@ -942,6 +968,8 @@ function buildMaterials() {
   MAT.floorConcrete = std(TX.floorConcrete, TX.floorConcreteN, { roughnessMap: TX.floorConcreteR, aoMap: TX.floorConcreteAO || null, aoMapIntensity: 0.8, roughness: 1, metalness: 0.05 });
   MAT.metal = std(TX.metal, TX.metalN, { roughness: 0.7, metalness: 0.45 });
   MAT.grate = std(TX.grate, TX.grateN, { roughness: 0.6, metalness: 0.5 });
+  MAT.rust = std(TX.rust, TX.rustN, { roughness: 0.82, metalness: 0.3 });
+  MAT.rustPlate = std(TX.rustPlate, TX.rustPlateN, { roughness: 0.76, metalness: 0.35 });
   MAT.tile = std(TX.tile, TX.tileN, { roughness: 0.25, metalness: 0.05 });
   MAT.clay = std(TX.clay, TX.clayN, { roughness: 0.9, normalScale: new THREE.Vector2(0.7, 0.7) });
   MAT.grass = std(TX.grass, TX.grassN, { roughness: 1, normalScale: new THREE.Vector2(0.9, 0.9) });
@@ -1870,6 +1898,7 @@ function* buildChunkGen(cx, cz) {
       if(wE)utilityWall(B,0,i,j,cs,t,wh,items);
       if(wN)utilityWall(B,1,i,j,cs,t,wh,items);
     }
+    if (LID === 5) overgrow(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
     if (LID === 6) partyDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
     if (L.office) officeDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh, items);
     if (L.run) { const ri = []; RUNL.decor(B, i, j, lights, ri, picked, grp); for (const d of ri) items.push(makeItem(d.type, d.x, 0, d.z, d.key)); }
@@ -4090,7 +4119,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2] * 0.05; ambient.intensity = 0.01; ambient.color.set(L.light);
   for (const pl of lightPool) { pl.color.set(L.light); pl.distance = L.lightD * 0.6; }
   MAT.trim.color.set(L.trim);
-  MAT.light.color.setRGB(3.4,LV===2?3.05:3.32,LV===2 ? 2.55:2.9); // Level 2: dim, slightly warm tubes over grey concrete
+  MAT.light.color.setRGB(LV===2?3.8:3.4,LV===2?1.63:3.32,LV===2 ? .69:2.9); // Level 2: hot orange lamps over rusted steel
   if (L.run) MAT.light.color.setRGB(3.0, 3.15, 3.4); else if (LID === 5) MAT.light.color.setRGB(3.6, 2.5, 1.35); else if (LID === 6) MAT.light.color.setRGB(3.5, 3.2, 3.25); else if (L.office) MAT.light.color.setRGB(3.2, 3.35, 3.5); // level 2's bulbs hang right over your head, so they glow less
   bloom.strength = LV===3 ? .1:LV===2 ? .2:.16; bloom.radius=.45; bloom.threshold=1.1;
   setGrade(grade, L.grade ?? LV);
