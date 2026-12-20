@@ -197,3 +197,5 @@ body .tc-b.on{background:#ffd04e;color:#17140a}
 body .tc-b::before{content:none}
 body .tc-joy{border:2px solid #ffffff38;background:#0000004d}
 body .tc-joy i{background:#ffd04ec0}
+#journalList>.jh{margin:22px 0 0;font:600 15px var(--mono);letter-spacing:.18em;text-transform:uppercase;opacity:.75}
+#journalList>div>.dim{font-size:.8em;letter-spacing:.06em;margin-left:6px}

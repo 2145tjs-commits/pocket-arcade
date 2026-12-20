@@ -15,13 +15,12 @@ import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import { createWater } from './water.js';
 import { createCRT } from './crt.js';
 import { createRunLevel } from './runlevel.js';
-import { createMotion } from './motion.js';
+import { createMotion, fieldLoaded } from './motion.js';
 import { GradeShader, createDust, setGrade, beamGeometry, beamMaterial, flashlightCookie, AOShader } from './fx.js';
-// Level 1's monster: a loaded model, all black
 import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
 import { createCanvasRenderer } from './fallback.js';
 const loadingStatus=document.getElementById('status');
-const assets=['partygoer.glb', 'soda.glb', 'ration.glb', 'monstr_black.glb', 'spider.glb', 'hazmat.glb', 'skinstealer.glb', 'almond_water.glb', 'flashlight.glb', 'bloop.glb', 'anim_idle.glb', 'anim_walk.glb', 'anim_run.glb', 'anim_cidle.glb', 'anim_cwalk.glb', 'anim_jump.glb'];
+const assets=['partygoer.glb', 'soda.glb', 'ration.glb', 'monstr_black.glb', 'spider.glb', 'hazmat.glb', 'skinstealer.glb', 'almond_water.glb', 'flashlight.glb', 'anim_idle.glb', 'anim_walk.glb', 'anim_run.glb', 'anim_cidle.glb', 'anim_cwalk.glb', 'anim_jump.glb', 'l94_house.glb'];
 let loaded=0;
 const files = new Map(assets.map(name=>[name,new GLTFLoader().loadAsync('models/'+name).catch(err=>{
   console.warn('Skipping unavailable model',name,err);return null;
@@ -38,10 +37,13 @@ const hazmatScene = await model('hazmat.glb'); // the player model
   const [idle, walk, run, cidle, cwalk, jump] = await Promise.all([ld('anim_idle.glb'), ld('anim_walk.glb'), ld('anim_run.glb'), ld('anim_cidle.glb'), ld('anim_cwalk.glb'), ld('anim_jump.glb')]);
   if (hazmatScene) setSuitClips({ idle, walk, run, cidle, cwalk, jump }, hazmatScene);
 }
-// the Level 1 monster: the Skin Stealer, with the Mixamo moves copied onto its skeleton
+// Level 1's monster: the Skin-Stealer (Entity 10), with the Mixamo moves copied onto its skeleton
 const skinScene = await model('skinstealer.glb');
 let skinClips = null;
 if (skinScene && hazmatScene && getSuitClips()) { const c = getSuitClips(); skinClips = retargetClips(skinScene, hazmatScene, { idle: c.idle, walk: c.walk, run: c.run, cidle: c.cidle }); }
+// Level 94's hills: the field Theo and Emery sent (heightmap and house placements, then its house model)
+await fieldLoaded;
+const fieldHouse = await model('l94_house.glb');
 // Level 94's monster: the spider Theo made
 const spiderScene = await model('spider.glb');
 const bottleScene = await model('almond_water.glb');
@@ -62,7 +64,7 @@ const bottleTex = (() => {
 const flashScene = await model('flashlight.glb');
 // the new levels' models: the Partygoer (Level Fun), six soda cans and a Royal Ration (Object 16)
 const partyScene = await model('partygoer.glb'), sodaScene = await model('soda.glb'), rationScene = await model('ration.glb');
-const bloopScene = await model('bloop.glb');
+const bloopScene = null; // Level 37 has no creature (the archive lists none)
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -608,48 +610,73 @@ function buildTextures(images) {
 const NOTES = [
   'Day... I stopped counting. The lights never turn off. I walked four thousand steps in one direction and the hum never changed pitch. Someone painted red arrows on the walls. I\'m going to trust them.',
   'The bottles of almond water are the only thing here that tastes real. Drink one when your thoughts start to slide. You\'ll know what I mean when it happens.',
-  'There is something tall that walks where the lights flicker. It doesn\'t run unless it sees you. Break its line of sight. Never stare at it for long. The rooms that won\'t stay solid lead down.',
-  'Below the yellow there\'s a garage with no cars, and puddles that never dry. I found batteries in the old crates. Save your light for when you really need it.',
+  'There is something tall that walks where the lights flicker. The people who filmed it call it Bacteria. Others call it the Howler. It doesn\'t run unless it sees you. Break its line of sight. Never stare at it for long. The rooms that won\'t stay solid lead down.',
+  'Below the yellow there\'s a garage with no cars, and puddles that never dry. Something tall sits down here in the dark and listens, sandy-skinned, with one pale eye. A Skin-Stealer. It doesn\'t care about your light, only your noise. I found batteries in the old crates. Save your light for when you really need it.',
   'Look for the green sign. I\'ve seen it twice. Both times I was too scared to walk through.',
-  'The pipes knock when it\'s close. Some say turn your light off and stay still. Some say run. I still don\'t know which is right.',
+  'The pipes knock when it\'s close. It\'s a Faceling: a person in a hooded coat, except there is no face inside the hood. It only moves when you look away. Some say turn your light off and stay still. Some say run. I still don\'t know which is right.',
   'Every level, the way out is UP or THROUGH. There\'s a ladder somewhere in this maze. Follow the old arrows, they haven\'t lied yet.',
-  'The pools here are warm and shallow, except one. There is a hall where the water has no bottom and the ceiling is lost in the light. Stay on the walkways. Something enormous lives down there and it cannot climb out. The door home is in the light on the far side. Don\'t look down for long.',,
-  'The yellow rooms go soft here. Moss on the floor, ivy over the wallpaper, bulbs instead of tubes. Every so often every light dies at once. Don\'t stop walking when it happens. The arrows are under the leaves.',
-  'Someone is throwing a party and everyone is invited. Balloons, streamers, a music box playing somewhere. If you see a yellow face smiling at you, it is not a guest. Do not let it give you the balloon.',
+  'The pools here are warm and shallow, except one. There is a hall where the water has no bottom and the ceiling is lost in the light. Stay on the walkways. Nothing lives here, which is somehow worse. If you fall in, swim for the edge fast: the deep water pulls you under. The door home is in the light on the far side.',,
+  'It looks like the yellow rooms, but the tubes are gone: bare bulbs and lanterns instead. Every so often every light dies at once, and that is when people die here. Don\'t stop walking when it happens.',
+  'Someone is throwing a party and everyone is invited. Balloons, streamers, a music box playing somewhere. If you see a yellow face smiling at you, it is not a guest. It is a Partygoer. Do not let it give you the balloon.',
   'It is a hospital hallway and it does not end for a long time. The lights went red and something came through the door behind me. Do not stop. Do not look back. Drink every can you pass, they keep your legs going.',
-  'Everyone left in the middle of a workday. Coffee still in the mugs, monitors still on. The water coolers pour almond water if you stand at them. Something walks the aisles between the cubicles at night, and it is always night here.',
-  'No lights on this level. None. Only the exit glows. There are faces in the dark, just a grin and two eyes, and they come for you the moment your torch touches them. The camcorder sees in the dark without light: NightShot. Use it. Keep your beam on the floor.'
+  'Everyone left in the middle of a workday. Coffee still in the mugs, monitors still on. The water coolers pour almond water if you stand at them. Nothing hunts here. This is the safest place I have found. Rest, drink, then keep going.',
+  'No lights on this level. None. My torch died the moment I came through, and the camera\'s lamp with it. Nothing lives down here, I think, but you hear things anyway. Feel along the walls. Somewhere there is a door that smells of the sea. Walk toward the waves.'
 ];
+// The things that hunt you, under the names the Backrooms archives give them (Wikidot entity numbers where there is one).
+// Level 0's Bacteria is Kane Pixels' creature; Level 1's is the Skin-Stealer; Level 2's hooded one is a Faceling (no face);
+// Level 4, Level 6 and the Poolrooms have none, as the archive says; Level 94's giant spider is one of the Animations, which take many shapes.
+const ENTITIES = {
+  bacteria: { name: 'Bacteria', tag: 'Level 0  ·  also called the Howler', line: 'Tall, thin and black. It walks where the lights flicker, and only runs once it has seen you.' },
+  skinstealer: { name: 'Skin-Stealer', tag: 'Entity 10', line: 'Tall and sandy-skinned, with one pale staring eye. It sits in the dark of Level 1 and listens for you, and wears the skin of the people it catches.' },
+  faceling: { name: 'Faceling', tag: 'Entity 9', line: 'A person in a long hooded coat, until you see there is no face inside the hood. It only moves while you are not looking.' },
+  smiler: { name: 'Smiler', tag: 'Entity 3', line: 'A grin and two eyes in the dark. It comes for you the moment your light touches it.' },
+  partygoer: { name: 'Partygoer', tag: 'Entity 67', line: 'Yellow skin and a carved smile. It wants you to join the party =)' },
+  animation: { name: 'Animation', tag: 'Entity 32', line: 'Level 94\'s night shift. They take many shapes, and hunt anything that isn\'t animated.' },
+  horde: { name: 'The Horde', tag: 'Level !', line: 'Everything in Level ! runs. Nobody who turned around to count them came back.' },
+};
+// which of them a death belongs to ('caught' is whatever this level's creature is)
+function entityOfMesh(m) { const u = m && m.userData; if (!u) return null; return u.party ? 'partygoer' : u.spider ? 'animation' : u.skin ? 'skinstealer' : u.kind === 'hood' ? 'faceling' : u.kind === 'sitter' ? null : 'bacteria'; }
+function entityOf(reason) {
+  if (reason === 'caught') return entityOfMesh((DEATH && state === 'dying' && DEATH.m) || creatureMesh);
+  return { smiler: 'smiler', animation: 'animation', horde: 'horde' }[reason] || null;
+}
+let metCard = null; // the first time something hunts you, its name comes up on the tape like a caption
+function meet(id, quiet = false) {
+  if (!id || !ENTITIES[id] || online()) return;
+  if (!Array.isArray(save.met)) save.met = [];
+  if (save.met.includes(id)) return;
+  save.met.push(id); if (!quiet) metCard = { id, t0: 0 }; persist(false);
+}
 const LEVELS = [
   { name: 'LEVEL 0', sub: 'The Lobby', cs: 3.6, wh: 2.85, fog: 0xcdbd78, fogD: 0.017, hemi: [0xfff4cf, 0x8a7a45, 1.1], amb: 0.38, light: 0xfff1c8, lightI: 3.6, lightD: 10,
     bake: { amb: 0.05, I: 3.05, r0: 1.63, R: 8.65, col: [1, 0.904, 0.68] }, darkT: 0.63, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x6b5330, exitDist: 20, spawn: 55, speed: 3.7, notes: [0, 1, 2], surface: 'carpet', hum: 1, water: 0.012, battery: 0.004, dark: false },
   { name: 'LEVEL 1', sub: 'Habitable Zone', cs: 5, wh: 4.2, fog: 0x2a2f35, fogD: 0.026, hemi: [0xb0c0d0, 0x3a3f46, 0.85], amb: 0.24, light: 0xdfe8ff, lightI: 10, lightD: 22,
     bake: { amb: 0.008, I: 2.4, r0: 2.6, R: 15, col: [0.93, 0.96, 1] }, darkT: 0.58, wall: 'concrete', floor: 'floorConcrete', ceil: 'concrete', trim: 0x3a3c40, exitDist: 15, spawn: 40, speed: 4.1, notes: [3, 4], surface: 'concrete', hum: 0.6, water: 0.01, battery: 0.016, dark: false },
-  // a low crawlspace ceiling with pipes crossing under it (overhead: how far the lowest of them hangs below the ceiling).
-  // the lamps hang close over your head, so they are a little weaker than the other levels' to keep the dark
-  { name: 'LEVEL 2', sub: 'Pipe Dreams', cs: 2.5, wh: 1.6, overhead: 0.165, fog: 0x4a3322, fogD: 0.042, hemi: [0xb07a55, 0x4a321e, 1.15], amb: 0.32, light: 0xff9a4a, lightI: 3.1, lightD: 12,
-    bake: { amb: 0.004, I: 1.8, r0: 1.5, R: 9, col: [1, 0.62, 0.32] }, darkT: 0.54, wall: 'metal', floor: 'grate', ceil: 'metal', trim: 0x2a1c12, exitDist: 22, spawn: 28, speed: 4.3, notes: [5, 6], surface: 'metal', hum: 0.25, water: 0.012, battery: 0.02, dark: true },
+  // the archive's Level 2: long, dim concrete maintenance tunnels, pipes running along the ceiling (overhead: how far the
+  // lowest of them hangs below it), hot in places
+  { name: 'LEVEL 2', sub: 'Pipe Dreams', cs: 2.5, wh: 2.7, overhead: 0.3, fog: 0x2b2824, fogD: 0.042, hemi: [0xa8a096, 0x2e2a26, 1.0], amb: 0.32, light: 0xffe4c4, lightI: 4.2, lightD: 15,
+    bake: { amb: 0.004, I: 1.8, r0: 1.5, R: 9, col: [1, 0.88, 0.72] }, darkT: 0.54, wall: 'concrete', floor: 'floorConcrete', ceil: 'concrete', trim: 0x2a1c12, exitDist: 22, spawn: 28, speed: 4.3, notes: [5, 6], surface: 'concrete', hum: 0.25, water: 0.012, battery: 0.02, dark: true },
   { name: 'LEVEL 37', sub: 'The Poolrooms', cs: 4, wh: 3.4, fog: 0xd8f0f4, fogD: 0.022, hemi: [0xe8fbff, 0xa8dce6, 0.7], amb: 0.18, light: 0xf2fbff, lightI: 1.5, lightD: 10,
     bake: { amb: 0.04, I: 0.42, r0: 3, R: 9, col: [0.9, 1, 1] }, darkT: 0.8, wall: 'tile', floor: 'tile', ceil: 'tile', trim: 0xd0dde0, exitDist: 16, spawn: 1e9, speed: 0, notes: [7], surface: 'tile', hum: 0, water: 0, battery: 0, dark: false },
   // Level 94: outdoors. Grass hills and a little clay town under a blue sky, a castle floating over the way out.
   // Everything looks hand-made and moves on twos, like stop motion. Safe by day; after sunset an Animation comes out.
   { name: 'LEVEL 94', sub: 'Motion', cs: 6, wh: 3.0, fog: 0xcfe6ff, fogD: 0.0062, hemi: [0xdff0ff, 0x6f9a52, 18], amb: 0.5, light: 0xfff4d6, lightI: 0, lightD: 10,
-    bake: { amb: 0.42, I: 0, r0: 1, R: 1, col: [1, 0.97, 0.92] }, darkT: 9, wall: 'clay', floor: 'grass', ceil: 'clay', trim: 0x8a5a36, exitDist: 15, spawn: 1e9, hint: 'Climb the glass mountain to the castle. After dark, hide indoors.', speed: 4.6, notes: [], surface: 'grass', hum: 0, water: 0.012, battery: 0.008, dark: false, outdoor: true },
-  // Level 0.1: the yellow rooms gone to seed. Moss underfoot, grass and ivy up the walls, warm bulbs instead of tubes, and now and then every light dies at once
-  { name: 'LEVEL 0.1', sub: 'Overgrowth', base: 0, cs: 3.6, wh: 2.85, fog: 0xa9b06a, fogD: 0.028, hemi: [0xfff0c8, 0x6a7a3a, 1.05], amb: 0.34, light: 0xffc98a, lightI: 3.8, lightD: 11,
-    bake: { amb: 0.07, I: 3.3, r0: 1.4, R: 8.8, col: [1, 0.84, 0.58] }, darkT: 0.62, wall: 'wallpaper', floor: 'moss', ceil: 'ceiling', trim: 0x5a4a28, exitDist: 20, spawn: 60, speed: 3.7, notes: [8], surface: 'grass', hum: 0.55, water: 0.016, battery: 0.014, soda: 0.008, ration: 0.002, dark: false, words: 5, grade: 5, hint: 'The lights go out. Keep moving.' },
+    bake: { amb: 0.42, I: 0, r0: 1, R: 1, col: [1, 0.97, 0.92] }, darkT: 9, wall: 'clay', floor: 'grass', ceil: 'clay', trim: 0x8a5a36, exitDist: 15, spawn: 1e9, hint: 'One of the houses on the hills leads out: its door stands open on light. After dark, hide indoors.', speed: 4.6, notes: [], surface: 'grass', hum: 0, water: 0.012, battery: 0.008, dark: false, outdoor: true },
+  // Level 0.1, the "Danger Zone": Level 0 with bare bulbs and lanterns instead of tubes, and now and then every light dies at once (that's when people die here)
+  { name: 'LEVEL 0.1', sub: 'Danger Zone', base: 0, cs: 3.6, wh: 2.85, fog: 0xc9b46e, fogD: 0.028, hemi: [0xfff0c8, 0x7a6a3a, 1.05], amb: 0.34, light: 0xffc98a, lightI: 3.8, lightD: 11,
+    bake: { amb: 0.07, I: 3.3, r0: 1.4, R: 8.8, col: [1, 0.84, 0.58] }, darkT: 0.62, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x6b5330, exitDist: 20, spawn: 60, speed: 3.7, notes: [8], surface: 'carpet', hum: 0.55, water: 0.016, battery: 0.014, soda: 0.008, ration: 0.002, dark: false, words: 5, grade: 5, hint: 'The lights go out. Keep moving.' },
   // Level Fun =): party rooms. Streamers, balloons, confetti in the carpet, a music box somewhere, and a Partygoer who wants you to join in
   { name: 'LEVEL FUN', sub: 'Fun =)', base: 0, cs: 3.8, wh: 3.0, fog: 0xd9a9c2, fogD: 0.024, hemi: [0xfff0f6, 0x8a5070, 1.1], amb: 0.38, light: 0xfff2ea, lightI: 3.6, lightD: 10,
     bake: { amb: 0.06, I: 3.1, r0: 1.6, R: 8.8, col: [1, 0.93, 0.96] }, darkT: 0.66, wall: 'partyWall', floor: 'partyCarpet', ceil: 'ceiling', trim: 0x7a3a5a, exitDist: 20, spawn: 22, speed: 3.95, notes: [9], surface: 'carpet', hum: 0.7, water: 0.012, battery: 0.012, soda: 0.016, ration: 0.002, dark: false, words: 6, grade: 6, hint: "Don't join the party." },
   // Level ! (Run For Your Life!): one endless hospital hallway under red lights, and something right behind you. Sodas keep you running
   { name: 'LEVEL !', sub: 'Run For Your Life!', base: 0, cs: 3.4, wh: 3.0, fog: 0x4a0a08, fogD: 0.03, hemi: [0xff8a7a, 0x3a0a08, 0.9], amb: 0.3, light: 0xff3a24, lightI: 4.2, lightD: 11,
-    bake: { amb: 0.05, I: 3.2, r0: 1.5, R: 8.5, col: [1, 0.22, 0.16] }, darkT: 9, wall: 'hospital', floor: 'hospitalFloor', ceil: 'ceiling', trim: 0x8a8f8a, exitDist: 56, spawn: 3.5, speed: 4.25, notes: [10], surface: 'concrete', hum: 0.4, water: 0, battery: 0, soda: 0, ration: 0, dark: false, words: 7, grade: 7, run: true, hint: "RUN. Jump, slide (crouch at a sprint), weave. Grab what you can." },
+    bake: { amb: 0.05, I: 3.2, r0: 1.5, R: 8.5, col: [1, 0.22, 0.16] }, darkT: 9, wall: 'hospital', floor: 'hospitalFloor', ceil: 'ceiling', trim: 0x8a8f8a, exitDist: 56, spawn: 1e9, speed: 4.25, notes: [10], surface: 'concrete', hum: 0.4, water: 0, battery: 0, soda: 0, ration: 0, dark: false, words: 7, grade: 7, run: true, hint: "RUN. Jump, slide (crouch at a sprint), weave. Grab what you can." },
   // Level 4: the Abandoned Office. Cubicles under dead fluorescent panels, monitors still on, water coolers that pour almond water
   { name: 'LEVEL 4', sub: 'Abandoned Office', base: 0, office: true, cs: 3.8, wh: 2.9, fog: 0xb7bdb0, fogD: 0.025, hemi: [0xf2f6ff, 0x6c7064, 1.05], amb: 0.34, light: 0xf2f6ff, lightI: 3.4, lightD: 10,
-    bake: { amb: 0.05, I: 2.95, r0: 1.6, R: 8.6, col: [0.94, 0.97, 1] }, darkT: 0.6, wall: 'officeWall', floor: 'officeCarpet', ceil: 'ceiling', trim: 0x4a4c50, exitDist: 20, spawn: 48, speed: 3.8, notes: [11], surface: 'carpet', hum: 0.85, water: 0.008, battery: 0.008, soda: 0.01, ration: 0.002, dark: false, words: 8, grade: 8, smilers: 0.35, hint: 'Clock out. The coolers still work.' },
+    bake: { amb: 0.05, I: 2.95, r0: 1.6, R: 8.6, col: [0.94, 0.97, 1] }, darkT: 0.6, wall: 'officeWall', floor: 'officeCarpet', ceil: 'ceiling', trim: 0x4a4c50, exitDist: 20, spawn: 1e9, speed: 3.8, notes: [11], surface: 'carpet', hum: 0.85, water: 0.008, battery: 0.008, soda: 0.01, ration: 0.002, dark: false, words: 8, grade: 8, smilers: 0, hint: 'The safest place in the Backrooms. Find the elevator. The coolers pour almond water.' },
   // Level 6: Lights Out. Nothing is lit but the way out. Smilers live in the dark: never put your light on a grin
   { name: 'LEVEL 6', sub: 'Lights Out', base: 0, lightsOut: true, cs: 3.6, wh: 2.85, fog: 0x0a0907, fogD: 0.05, hemi: [0x40382a, 0x0a0806, 0.6], amb: 0.05, light: 0xfff1c8, lightI: 3.6, lightD: 10,
-    bake: { amb: 0.004, I: 3.05, r0: 1.63, R: 8.65, col: [1, 0.904, 0.68] }, darkT: -9, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x3a2e1c, exitDist: 16, spawn: 1e9, speed: 3.7, notes: [12], surface: 'carpet', hum: 0, water: 0.016, battery: 0.03, soda: 0.006, ration: 0.002, dark: true, words: 9, grade: 9, smilers: 1, darkDrain: 0.3, hint: 'Never shine your light on a smile. N: NightShot.' },
+    bake: { amb: 0.004, I: 3.05, r0: 1.63, R: 8.65, col: [1, 0.904, 0.68] }, darkT: -9, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x3a2e1c, exitDist: 16, spawn: 1e9, speed: 3.7, notes: [12], surface: 'carpet', hum: 0, water: 0.016, battery: 0.03, soda: 0.006, ration: 0.002, dark: true, words: 9, grade: 9, smilers: 0, darkDrain: 0.3, hint: 'No light works here. Follow the sound of the sea to a door.' },
 ];
 // the order you play them in: 0, 0.1, 1, 2, 3 (the Poolrooms), 4 (the Office), 6 (Lights Out), Fun, Run, and 94
 const ORDER = [0, 5, 1, 2, 3, 8, 9, 6, 7, 4];
@@ -851,7 +878,7 @@ function rebuildCells(cells) {
   refreshLists();
 }
 function lightInRaw(i, j) {
-  if (L.lightsOut) return nearExit(i, j) ? { off: false, flicker: chash(33, i, j) < 0.5 } : (i === 0 && j === 0) ? { off: false, flicker: true } : null; // only the way out (and where you woke) is lit
+  if (L.lightsOut) return null; // the archive: no light source works on Level 6, not even the way out
   if (darkZone(i, j)) return null;
   if (L.office) return chash(31, i, j) < (nearStart(i, j) ? 0.85 : 0.62) ? { off: chash(32, i, j) < 0.13, flicker: chash(33, i, j) < 0.14 } : null; // a lot of dead and dying panels
   if (LV === 4) return null; // daylight, no lamps
@@ -1297,7 +1324,7 @@ function partyDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh) {
     const x = x0 + cs * (0.2 + h(111) * 0.6), z = z0 + cs * (0.2 + h(112) * 0.6), r = 0.18; balloon(col(113), x, r * 1.25, z, r);
   }
 }
-// Level 4: the office. Some rooms hold a cubicle in one corner (partitions, a desk, a monitor, a chair), others a water cooler
+// Level 4: the office, mostly empty (white walls, blue-grey carpet). The odd room holds a cubicle in one corner (partitions, a desk, a monitor, a chair), more hold a water cooler
 // or a filing cabinet against a wall. Everything stays out of the middle of the room and away from the crawl holes,
 // so the routes between rooms (and the thing that walks them) are never blocked.
 const officeCache = new Map();
@@ -1310,11 +1337,11 @@ function officeLayout(i, j) {
     const X = (l) => (sx ? x1 - l : x0 + l), Z = (l) => (sz ? z1 - l : z0 + l);
     const box = (a, b, c, d) => [Math.min(X(a), X(c)), Math.min(Z(b), Z(d)), Math.max(X(a), X(c)), Math.max(Z(b), Z(d))];
     const r = chash(400, i, j);
-    if (r < 0.5) {
+    if (r < 0.12) { // the archive's Level 4 is mostly empty offices: only the odd cubicle is left
       const S = 1.3, n = 0.14, pt = 0.05;
       o.cube = { X, Z, box, S, n, pt, sx, sz };
       o.boxes.push(box(n, n, n + pt, n + S), box(n, n, n + S, n + pt), box(n + S - pt, n, n + S, n + S * 0.5), box(n + pt, n + pt, n + pt + 0.64, n + S - 0.04));
-    } else if (r < 0.58) {
+    } else if (r < 0.36) {
       o.cooler = { x: X(0.36), z: Z(0.36) };
       o.boxes.push([o.cooler.x - 0.2, o.cooler.z - 0.2, o.cooler.x + 0.2, o.cooler.z + 0.2]);
     } else if (r < 0.72) {
@@ -1438,7 +1465,7 @@ function utilityWall(B,axis,i,j,cs,t,wh,items){
   const u=cs*(.29+h(167)*.07)*(h(166)>.5?1:-1),r=h(168);
   if(LV===0 && r<.49)plate('outlet',u,.34,.104,.161,.012);
   if((LV===0&&r>.938)||(LV===1&&r>.68)||(LV===2&&r>.88)){
-    const y=LV===2 ? .75:1.37,sz=LV===0 ? .34:LV===2 ? .38:.57;
+    const y=1.37,sz=LV===0 ? .34:LV===2 ? .46:.57;
     plate('cabinet',u,y,sz,sz*1.24,.079);
     if(items){const c=pt(u+sz*.32,y,.079);items.push(makeItem('breaker',c[0],y,c[2],'brk'+axis+'_'+i+'_'+j,Math.atan2(nx,nz)));} // the breaker can be thrown (E)
     const end=wh-.04;
@@ -1843,7 +1870,6 @@ function* buildChunkGen(cx, cz) {
       if(wE)utilityWall(B,0,i,j,cs,t,wh,items);
       if(wN)utilityWall(B,1,i,j,cs,t,wh,items);
     }
-    if (LID === 5) overgrow(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
     if (LID === 6) partyDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
     if (L.office) officeDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh, items);
     if (L.run) { const ri = []; RUNL.decor(B, i, j, lights, ri, picked, grp); for (const d of ri) items.push(makeItem(d.type, d.x, 0, d.z, d.key)); }
@@ -2064,11 +2090,16 @@ function makeItem(type, x, y, z, key, note) {
 }
 function buildExit() {
   if (L.run) { const g = RUNL.buildExit(); exitObj = g; return g; } // Level !: double doors open on daylight at the end of the last stretch
-  if (LV === 4) { // Level 94: behind the King's throne, a door standing open on white light
-    const e = MOTION.exitPos(), g = new THREE.Group(); g.position.set(e.x, e.y, e.z);
-    const gl = new THREE.Mesh(new THREE.SphereGeometry(0.4, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.9, 2.6), toneMapped: false })); gl.position.y = 1.4; g.add(gl);
-    const pl = new THREE.PointLight(0xfff2dc, 8, 9, 1.6); pl.position.y = 1.6; g.add(pl); exitObj = g; return g; }
+  if (LV === 4) { // Level 94: the open door of a house on the hills (the house and its light are built by motion.js)
+    const e = MOTION.exitPos(), g = new THREE.Group(); g.position.set(e.x, e.y, e.z); exitObj = g; return g; }
   const cs = L.cs, x = (exitCell.i + 0.5) * cs, z = (exitCell.j + 0.5) * cs, g = new THREE.Group(); g.position.set(x, 0, z);
+  if (L.lightsOut) { // Level 6: a door you find by the sound of the sea behind it (the archive: Level 6's doors open on Level 7)
+    const wood = new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.8 }), frame = new THREE.MeshStandardMaterial({ color: 0x1e1812, roughness: 0.9 });
+    const d = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.1, 0.08), wood); d.position.y = 1.05; g.add(d);
+    for (const sx of [-0.56, 0.56]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.2, 0.16), frame); f.position.set(sx, 1.1, 0); g.add(f); }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.1, 0.16), frame); top.position.y = 2.2; g.add(top);
+    g.userData.sea = true; exitObj = g; return g;
+  }
   if (LV === 0) {
     // a piece of wall that won't stay solid
     const m = new THREE.MeshBasicMaterial({ map: TX.static, color: 0xd8c878, transparent: true, opacity: 0.85 });
@@ -2299,11 +2330,18 @@ function resetGiant() {
   const [mi, mj] = hallCenterCell(), cx = (mi + 0.5) * L.cs, cz = (mj + 0.5) * L.cs;
   giant.head.set(cx + 20, -8, cz); giant.vel.set(0, 0, 5); giant.t = 0; giant.mode = 'drift'; giant.wetT = 0;
   giant.segs.forEach((s, k) => s.pos.set(cx + 20, -8, cz - k * SEG));
-  giant.group.visible = LV === 3;
+  giant.group.visible = false; // the archive: Level 37 has no entities
 }
 const _gd = new THREE.Vector3(), _gt = new THREE.Vector3();
 function updateGiant(dt) {
   if (LV !== 3 || !giant.group) return;
+  { // the pits have no bottom: stay in the deep water too long and it takes you down (no creature down there)
+    const [pi, pj] = cellOf(player.x, player.z), deep = abyss(pi, pj) && !onBridge(player.x, player.z) && player.y < -0.5;
+    giant.wetT = deep ? (giant.wetT || 0) + dt : 0;
+    if (deep && giant.wetT > 0.4 && giant.wetT - dt <= 0.4) toast('The water has no bottom. Get out.', 2.2);
+    if (deep && giant.wetT > 3.2 && state === 'play') die('deep');
+    return;
+  }
   const [mi, mj] = hallCenterCell(), cx = (mi + 0.5) * L.cs, cz = (mj + 0.5) * L.cs, R = 7.5 * L.cs;
   const [pi, pj] = cellOf(player.x, player.z), inHall = abyss(pi, pj), inWater = inHall && !onBridge(player.x, player.z) && player.y < -0.5;
   giant.t -= dt;
@@ -2362,6 +2400,7 @@ const camMode = () => (save.camMode ?? (save.camcorder ? 3 : 1)); // 0 Clean, 1 
 
 /* ================= the creature ================= */
 const creature = { mesh: null, x: 0, z: 0, active: false, state: 'idle', path: [], repath: 0, lastSeen: null, lostT: 0, spawnT: 0, walkT: 0, seen: false, footT: 0 };
+let catcher = null; // the creature that reached you
 /* ================= the tall one ================= */
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const wrapPi = (a) => ((((a + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
@@ -2752,7 +2791,9 @@ function buildHooded() {
   const neck = new THREE.Group(); neck.name = 'hneck'; neck.position.set(0, 1.66, 0.01); body.add(neck);
   const head = new THREE.Group(); head.name = 'head'; head.position.set(0, 0.12, 0.02); neck.add(head);
   const shell = new THREE.Mesh(hoodShellGeo(), hoodM); shell.position.set(0, 0.06, -0.02); head.add(shell);
-  const face = new THREE.Mesh(hoodFaceGeo(), faceM); face.position.set(0, -0.01, 0.05); face.scale.setScalar(1.2); head.add(face);
+  // a Faceling (the archive's Entity 9): a person-shaped thing in clothes for the level, with no face at all, just smooth pale skin
+  const blank = new THREE.SphereGeometry(0.1, 48, 32); blank.scale(0.72, 1.45, 0.86);
+  const face = new THREE.Mesh(blank, new THREE.MeshStandardMaterial({ color: 0xd9c9b8, roughness: 0.7, emissive: 0xffe6c8, emissiveIntensity: 0.16 })); face.position.set(0, -0.01, 0.05); face.scale.setScalar(1.2); head.add(face);
   const box = new THREE.Box3().setFromObject(g);
   g.userData = { kind: 'hood', height: box.max.y, pad: 0.05 }; // it stands with its hood almost scraping the low ceiling
   g.rig = hoodRigOf(g); g.visible = false; scene.add(g);
@@ -2915,7 +2956,7 @@ function poseMonster(m, o) {
   else poseTall(m.rig || (m.rig = rigOf(m)), o);
 }
 const GIANT = 7.8; // Level 94's spider is massive: about 16 m tall, it steps over the houses
-const monsterScale = (m) => L.outdoor ? (m.userData.spider ? GIANT : 1.12) : Math.min(1, (L.wh - (L.overhead || 0) - (m.userData.pad || 0.25)) / (m.userData.height || 2.72)); // fits under the ceiling and anything hanging from it
+const monsterScale = (m) => L.outdoor ? (m.userData.spider ? GIANT : 1.12) : Math.min(1, (L.wh - (L.overhead || 0) - (m.userData.pad || 0.25)) / (m.userData.height || 2.72), (m.userData.maxH || 1e9) / (m.userData.height || 2.72)); // fits under the ceiling and anything hanging from it
 const cellOf = (x, z) => [Math.floor(x / L.cs), Math.floor(z / L.cs)];
 function losFast(ax, az, bx, bz) {
   const cs = L.cs; let i = Math.floor(ax / cs), j = Math.floor(az / cs); const ti = Math.floor(bx / cs), tj = Math.floor(bz / cs);
@@ -2982,18 +3023,17 @@ function bfs(si, sj, ti, tj, R = 30) {
   while (c && !(c[0] === si && c[1] === sj)) { path.unshift(c); c = prev.get(key(c[0], c[1])); }
   return path;
 }
-function spawnCreature() {
+function spawnCreature(c = creature) {
   for (let tries = 0; tries < 40; tries++) {
-    const giant = creature.mesh && creature.mesh.userData.spider && L.outdoor;
+    const giant = c.mesh && c.mesh.userData.spider && L.outdoor;
     const a = Math.random() * Math.PI * 2, d = giant ? 70 + Math.random() * 20 : 28 + Math.random() * 16, x = player.x + Math.cos(a) * d, z = player.z + Math.sin(a) * d;
     const [i, j] = cellOf(x, z);
     if (poolCell(i, j) || (!giant && los(player.x, player.z, (i + 0.5) * L.cs, (j + 0.5) * L.cs))) continue;
-    creature.x = (i + 0.5) * L.cs; creature.z = (j + 0.5) * L.cs; creature.active = true; creature.state = 'wander'; creature.path = []; creature.mesh.visible = true;
+    c.x = (i + 0.5) * L.cs; c.z = (j + 0.5) * L.cs; c.active = true; c.state = 'wander'; c.path = []; c.mesh.visible = true;
     return;
   }
 }
-function updateCreature(dt) {
-  const c = creature;
+function updateCreature(dt, c = creature) {
   if (online()) { c.active = false; c.mesh.visible = false; c.seen = false; return; }
   if (!c.active) {
     if (L.run && levelTime > c.spawnT) { // through the back wall, right behind you
@@ -3001,7 +3041,7 @@ function updateCreature(dt) {
       c.mesh.visible = true; c.mesh.rotation.y = Math.PI / 2; sfxChase(); burstNoise(0.8, 260, 0.7, 'lowpass', 1); camShake = Math.max(camShake, 0.6); toast('RUN');
       return;
     }
-    if (L.spawn < 1e8 && levelTime > c.spawnT) spawnCreature(); return;
+    if (L.spawn < 1e8 && levelTime > c.spawnT) spawnCreature(c); return;
   }
   const dx = player.x - c.x, dz = player.z - c.z, dist = Math.hypot(dx, dz);
   const hooded = c.mesh.userData.kind === 'hood', listens = c.mesh.userData.kind === 'sitter', giant = !!c.mesh.userData.spider && !!L.outdoor;
@@ -3018,7 +3058,7 @@ function updateCreature(dt) {
     } else {
       c.riseT += dt; c.sit = 1 - sstep(0, 2.4, c.riseT);
       c.mesh.rotation.y = lerpAngle(c.mesh.rotation.y, Math.atan2(dx, dz), 1 - Math.exp(-1.5 * dt));
-      if (c.riseT >= 2.4) { c.state = 'chase'; c.sit = 0; c.lastSeen = { x: player.x, z: player.z }; c.lostT = 0; c.repath = 0; }
+      if (c.riseT >= 2.4) { meet(entityOfMesh(c.mesh)); c.state = 'chase'; c.sit = 0; c.lastSeen = { x: player.x, z: player.z }; c.lostT = 0; c.repath = 0; }
     }
     poseMonster(c.mesh, { phase: 0, amp: 0, t: levelTime, dt, lookYaw: ly, lookPitch: lp, sit: c.sit });
     const toC = new THREE.Vector3(c.x - camera.position.x, 0.9 - camera.position.y, c.z - camera.position.z), fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
@@ -3028,11 +3068,11 @@ function updateCreature(dt) {
   // the long-legged one doesn't care about your light: it hears you (walls muffle you a little)
   // the giant looks down over the rooftops: hiding behind a house doesn't help, only distance and crouching do
   const sees = L.run ? true : giant ? dist < (lit ? 75 : 55) * (player.crouch ? 0.6 : 1) : listens ? dist < (player.noise || 0) * (los(c.x, c.z, player.x, player.z) ? 1 : 0.65) : dist < range && los(c.x, c.z, player.x, player.z);
-  if (sees) { if (c.state !== 'chase') { c.state = 'chase'; sfxChase(); } c.lastSeen = { x: player.x, z: player.z }; c.lostT = 0; }
+  if (sees) { if (c.state !== 'chase') { c.state = 'chase'; sfxChase(); meet(entityOfMesh(c.mesh)); } c.lastSeen = { x: player.x, z: player.z }; c.lostT = 0; }
   else if (c.state === 'chase') { c.lostT += dt; if (c.lostT > 6) { c.state = 'search'; } }
   if (c.state === 'search' && c.lastSeen && Math.hypot(c.lastSeen.x - c.x, c.lastSeen.z - c.z) < 1) { c.state = 'wander'; c.lastSeen = null; }
   // too far away: quietly reposition somewhere closer, out of sight
-  if (dist > (giant ? 120 : 48) && c.state === 'wander') { spawnCreature(); return; }
+  if (dist > (giant ? 120 : 48) && c.state === 'wander') { spawnCreature(c); return; }
   c.repath -= dt;
   if (giant) c.repath = 1; // it walks straight over everything, so it never needs a path
   else if (c.repath <= 0) {
@@ -3043,7 +3083,7 @@ function updateCreature(dt) {
     else if (!c.path.length) { const spread = dist > 22 ? 0.9 : 2.2, a = Math.atan2(dz, dx) + (Math.random() - 0.5) * spread, r = 4 + Math.floor(Math.random() * 6); target = [ci + Math.round(Math.cos(a) * r), cj + Math.round(Math.sin(a) * r)]; }
     if (target) { const p = bfs(ci, cj, target[0], target[1]); if (p) c.path = p; else if (c.state !== 'chase') c.path = []; }
   }
-  const speed = c.state === 'chase' ? L.speed * (giant ? 1.08 : 1) : c.state === 'search' ? L.speed * 0.8 : giant ? 2.4 : 1.3;
+  const speed = (c.state === 'chase' ? L.speed * (giant ? 1.08 : 1) : c.state === 'search' ? L.speed * 0.8 : giant ? 2.4 : 1.3) * (c.mesh.userData.speedK || 1);
   const ox = c.x, oz = c.z; // to measure how fast it really moved this frame
   let tx, tz;
   if (giant) { // straight at you when it has seen you; otherwise it prowls in wide circles that close in
@@ -3076,18 +3116,18 @@ function updateCreature(dt) {
   // does the player see it? (it unsettles you to look)
   const toC = new THREE.Vector3(c.x - camera.position.x, (giant ? 9 : 1.6) - camera.position.y, c.z - camera.position.z), fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
   c.seen = giant ? dist < 110 && toC.normalize().dot(fwd) > 0.55 : dist < 40 && toC.normalize().dot(fwd) > 0.75 && los(player.x, player.z, c.x, c.z);
-  if (giant && dist < 3.4) die('caught');
-  else if (!giant && dist < 0.85 && Math.abs(player.y - floorAt(c.x, c.z)) < 1.6) die('caught');
+  if (giant && dist < 3.4) { catcher = c.mesh; die('caught'); }
+  else if (!giant && dist < 0.85 && Math.abs(player.y - floorAt(c.x, c.z)) < 1.6) { catcher = c.mesh; die('caught'); }
 }
 const lerpAngle = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
 
 /* ================= player ================= */
 // Level 94: hills, town, fields, castle and the Animations (motion.js)
-const MOTION = createMotion({ THREE, get scene() { return scene; }, get TX() { return TX; }, chash, box3, cylinder, quadN: (b, P, n, uv, c) => quadN(b, P, n, uv || FULL_UV, c || [1, 1, 1, 1]), nearExit: (i, j) => nearExit(i, j),
-  seed: () => seed, get player() { return player; }, mobile: TIER.mobile, time: () => levelTime, toast: (t, d) => toast(t, d), die: (r) => die(r), rec: (g, o) => rec(g, o), los: (a, b, c, d) => losFast(a, b, c, d), bfs: (a, b, c, d, R) => bfs(a, b, c, d, R),
+const MOTION = createMotion({ THREE, get scene() { return scene; }, get TX() { return TX; }, get fieldHouse() { return fieldHouse; }, chash, box3, cylinder, quadN: (b, P, n, uv, c) => quadN(b, P, n, uv || FULL_UV, c || [1, 1, 1, 1]), nearExit: (i, j) => nearExit(i, j),
+  seed: () => seed, get player() { return player; }, mobile: TIER.mobile, time: () => levelTime, toast: (t, d) => toast(t, d), die: (r) => die(r), meet: (id) => meet(id), rec: (g, o) => rec(g, o), los: (a, b, c, d) => losFast(a, b, c, d), bfs: (a, b, c, d, R) => bfs(a, b, c, d, R),
   audio: () => (AC && master && acoustics && noiseBuf ? { AC, master, send: acoustics.send, noiseBuf } : null) });
 // Level !: the route, its obstacles and the horde (runlevel.js, horde.js)
-const RUNL = createRunLevel({ THREE, scene, MAT, L: () => L, chash, box3, cylinder, quadN, ceilHole, toast: (t, d) => toast(t, d), die: (r) => die(r), rec: (g, o) => rec(g, o), play: (n, o) => play(n, o),
+const RUNL = createRunLevel({ THREE, scene, MAT, L: () => L, chash, box3, cylinder, quadN, ceilHole, toast: (t, d) => toast(t, d), die: (r) => die(r), meet: (id) => meet(id), rec: (g, o) => rec(g, o), play: (n, o) => play(n, o),
   shake: (v) => { camShake = Math.max(camShake, v); }, time: () => levelTime, graceOver: () => levelTime >= graceT, get player() { return player; }, mobile: TIER.mobile,
   audio: () => (AC && master && acoustics && noiseBuf ? { AC, master, send: acoustics.send, noiseBuf } : null) });
 // the solid round Level !'s route: only the wall faces that look into the corridor are built
@@ -3297,7 +3337,7 @@ function updatePlayer(dt) {
     p.jumpCd = Math.max(0, (p.jumpCd || 0) - dt);
     if (p.jumping) { p.jumpT += dt; p.jv -= 11 * dt; p.jy = (p.jy || 0) + p.jv * dt; if (p.jy <= 0) { p.jy = 0; p.jumping = false; p.jumpCd = 0.25; p.heel=.066; sfxStep(L.surface, true, false); p.noise = Math.max(p.noise, 12); } }
   } else p.jy = 0;
-  const standing=LV===2 ? .95:1.57;
+  const standing=1.57;
   p.h=lerp(p.h,mon?2.3:p.crouch?standing*(L.run&&p.slideT>0?.52:.613):standing,1-Math.exp(-(L.run&&p.slideT>0?16:10)*dt));
   // head bob and footsteps
   p.bobT += moving * dt * (wantSprint ? 2.7 : 3.45);
@@ -3351,7 +3391,7 @@ function updatePlayer(dt) {
   if (third) {
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rxs = Math.cos(p.yaw), rzs = -Math.sin(p.yaw), cp = Math.cos(p.pitch);
     const hx = p.x + rxs * 0.34, hz = p.z + rzs * 0.34, hy = p.y + (p.jy || 0) + p.h + 0.08;
-    let dist = LV===2?1.45:2.23;
+    let dist = 2.23;
     for (let k = 0; k < 12 && dist > 0.2; k++) { const tx = hx - fx * cp * (dist + 0.15), tz = hz - fz * cp * (dist + 0.15); if (losFast(p.x, p.z, tx, tz)) break; dist *= 0.82; }
     camera.position.set(hx - fx * cp * dist, Math.min(LV === 4 ? 1e9 : L.wh - 0.12, hy - Math.sin(p.pitch) * dist), hz - fz * cp * dist);
   }
@@ -3376,6 +3416,7 @@ function updatePlayer(dt) {
   camera.fov = lerp(camera.fov, targetFov, 1 - Math.exp(-6 * dt)); camera.updateProjectionMatrix();
   // flashlight battery
   if (mon) p.light = false;
+  if (L.lightsOut && (p.light || nightshot)) { p.light = false; nightshot = false; } // nothing makes light on Level 6
   if (DEV.on) { p.battery = 100; p.mind = 100; }
   if (p.light && !DEV.on) { p.battery = Math.max(0, p.battery - 1.1 * dt); if (p.battery === 0) { p.light = false; sfxClick(); } }
   if (nightshot && !DEV.on) { p.battery = Math.max(0, p.battery - 0.45 * dt); if (p.battery === 0) { nightshot = false; sfxClick(); toast('NightShot: battery dead'); } }
@@ -3400,7 +3441,7 @@ function updatePlayer(dt) {
     if ((it.type === 'soda' || (L.run && (it.type === 'water' || it.type === 'bar'))) && d < 0.8 && !mon) { interactTarget = it; interact(); interactTarget = null; continue; } // run over a can to grab it
     if (d > best) continue;
     const to = new THREE.Vector3(it.x - camera.position.x, it.y + 0.1 - camera.position.y, it.z - camera.position.z).normalize();
-    if (to.dot(fwd) > (LV===2 ? .82:.71) && losFast(p.x,p.z,it.x,it.z)) { best = d; interactTarget = it; }
+    if (to.dot(fwd) > .71 && losFast(p.x,p.z,it.x,it.z)) { best = d; interactTarget = it; }
   }
   // reached the way out?
   if (exitObj && Math.hypot(exitObj.position.x - p.x, exitObj.position.z - p.z) < (LV === 1 ? 1.1 : LV === 4 ? 1.3 : 0.9) && (LV !== 4 || Math.abs(p.y - exitObj.position.y) < 2.5) && state === 'play') nextLevel();
@@ -3546,6 +3587,10 @@ function ensureAudio() {
   const eg = AC.createGain(); eg.gain.value = 0; const ep = AC.createStereoPanner(); eg.connect(ep).connect(master);
   for (const f of [220, 330.5]) { const o = AC.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.connect(eg); o.start(); }
   exitTone = { eg, ep };
+  // Level 6: waves breaking somewhere behind a door (filtered noise, swelling and falling every few seconds)
+  { const src = AC.createBufferSource(); src.buffer = noiseBuf; src.loop = true; const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.3;
+    const swell = AC.createGain(); swell.gain.value = 0.55; const lfo = AC.createOscillator(); lfo.frequency.value = 0.11; const depth = AC.createGain(); depth.gain.value = 0.45; lfo.connect(depth).connect(swell.gain);
+    const sg = AC.createGain(); sg.gain.value = 0; const sp = AC.createStereoPanner(); src.connect(lp).connect(swell).connect(sg).connect(sp).connect(master); src.start(); lfo.start(); exitTone.sea = { sg, sp }; }
 }
 let llBus = null; // one input that feeds both the dry mix and the room acoustics
 function bus() { if (!llBus) { llBus = AC.createGain(); llBus.connect(master); llBus.connect(acoustics.send); } return llBus; }
@@ -3716,7 +3761,7 @@ function smileTexture() {
   g.beginPath(); g.moveTo(24, 92); g.quadraticCurveTo(128, 178, 232, 92); g.stroke();
   const t = tex(c); return t;
 }
-function smilerRate() { return online() || state !== 'play' ? 0 : L.smilers ?? (LV === 0 || LV === 1 || LV === 2 ? 0.22 : 0); }
+function smilerRate() { return online() || state !== 'play' ? 0 : L.smilers ?? (LV === 1 || LV === 2 ? 0.22 : 0); }
 function clearSmilers() { for (const sm of SMILE.list) scene.remove(sm.mesh); SMILE.list.length = 0; SMILE.t = 6 + Math.random() * 6; }
 function spawnSmiler() {
   if (!SMILE.tex) { SMILE.tex = smileTexture(); SMILE.geo = new THREE.PlaneGeometry(1.45, 0.9); }
@@ -3738,6 +3783,7 @@ function spawnSmiler() {
   return false;
 }
 function toggleNightshot() {
+  if (L.lightsOut) { sfxClick(); toast('NightShot won\'t work down here', 1.6); return; }
   if (!nightshot && player.battery <= 0) { sfxClick(); toast('No battery for NightShot'); return; }
   nightshot = !nightshot; if (AC) { tone(nightshot ? 2900 : 1600, 0.08, 'square', 0.03); burstNoise(0.3, 5200, 0.05, 'highpass', 1); }
   toast(nightshot ? 'NightShot on (N)' : 'NightShot off', 1.4);
@@ -3765,7 +3811,7 @@ function updateSmilers(dt, t) {
       sm.anger = clamp(sm.anger + (lit ? dt * 1.5 : looking ? dt * 0.25 : -dt * 0.3), 0, 2);
       if (looking && !DEV.on) p.mind = Math.max(0, p.mind - dt * 1.4);
       sm.unseen = looking ? 0 : sm.unseen + dt;
-      if (sm.anger >= 1 || dist < 3.2) { sm.state = 'rush'; sm.t = 0; sfxSmilerRush(clamp(-Math.sin(Math.atan2(dx, dz) - p.yaw), -1, 1)); camShake = Math.max(camShake, 0.35); }
+      if (sm.anger >= 1 || dist < 3.2) { meet('smiler'); sm.state = 'rush'; sm.t = 0; sfxSmilerRush(clamp(-Math.sin(Math.atan2(dx, dz) - p.yaw), -1, 1)); camShake = Math.max(camShake, 0.35); }
       else if ((sm.unseen > 14 && dist > 9) || nearestLight(sm.x, sm.z) < 4 || dist > 34) sm.state = 'fade';
       sm.mesh.position.y = sm.y + Math.sin(t * 0.7 + sm.phase) * 0.03;
     } else if (sm.state === 'rush') {
@@ -3804,6 +3850,8 @@ function updateAudio(dt) {
   droneNodes.dg.gain.setTargetAtTime(state === 'play' ? clamp(1 - cd / 30, 0, 1) * 0.12 + (c.state === 'chase' ? 0.05 : 0) : 0, t, 0.3);
   droneNodes.pan.pan.setTargetAtTime(c.active ? clamp(-Math.sin(Math.atan2(c.z - player.z, c.x - player.x) + player.yaw + Math.PI / 2), -1, 1) * 0.8 : 0, t, 0.2);
   if (!exitObj) exitTone.eg.gain.setTargetAtTime(0,t,.18);
+  if (exitTone.sea) { const sea = exitObj && exitObj.userData.sea, ed = sea ? Math.hypot(exitObj.position.x - player.x, exitObj.position.z - player.z) : 99, k = sea && state === 'play' ? 0.012 + Math.pow(clamp(1 - ed / 60, 0, 1), 1.6) * 0.16 : 0;
+    exitTone.sea.sg.gain.setTargetAtTime(k, t, 0.4); if (sea) exitTone.sea.sp.pan.setTargetAtTime(clamp(-Math.sin(Math.atan2(exitObj.position.z - player.z, exitObj.position.x - player.x) + player.yaw + Math.PI / 2), -1, 1) * 0.85, t, 0.2); }
   if (exitObj) { const ed = Math.hypot(exitObj.position.x - player.x, exitObj.position.z - player.z); exitTone.eg.gain.setTargetAtTime(state === 'play' ? clamp(1 - ed / 40, 0, 1) * 0.02 : 0, t, 0.5); exitTone.ep.pan.setTargetAtTime(clamp(-Math.sin(Math.atan2(exitObj.position.z - player.z, exitObj.position.x - player.x) + player.yaw + Math.PI / 2), -1, 1), t, 0.3); }
   if (camNodes) { const on = save.camcorder ? 1 : 0; camNodes.cam.gain.setTargetAtTime(on * 0.95, t, 0.08); camNodes.dry.gain.setTargetAtTime(1 - on, t, 0.08); camNodes.hiss.gain.setTargetAtTime(on * 0.011 * save.volume, t, 0.2); }
   if (sirenNode) sirenNode.gain.setTargetAtTime(state === 'play' && L.run ? RUNL.sirenLevel() : 0, t, 0.3);
@@ -3903,7 +3951,7 @@ function updateOutdoors(dt) {
   MAT.glow.color.setRGB(lerp(0.95, 2.8, n), lerp(0.92, 2.2, n), lerp(0.82, 1.1, n));
   for (const cl of OUT.clouds) cl.material.opacity = lerp(0.95, 0.18, n);
   OUT.sunSprite.material.opacity = 1 - n;
-  if (n > 0.04 && !OUT.told) { OUT.told = true; toast('The sun is going down. Something comes out at night.', 4); }
+  if (n > 0.04 && !OUT.told) { OUT.told = true; toast('The sun is going down. The Animations come out at night.', 4); }
   if (OUT.castle) OUT.castle.visible = false; // the castle you can walk into replaces the old one
   if (LV === 4) MOTION.update(dt, n, state);
   // stop motion: the clay "boils" and things move 12 times a second
@@ -3934,7 +3982,7 @@ function buildGrass() {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
   const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, GRASS.U);
+    Object.assign(sh.uniforms, GRASS.U, MOTION.U);
     sh.vertexShader = 'uniform float gTime, gNight; uniform vec3 gPlayer, gCam; varying float vT; varying vec3 vGC;\n' + MOTION.GLSL + '\n' + sh.vertexShader
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
       .replace('#include <project_vertex>', `
@@ -4042,7 +4090,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2] * 0.05; ambient.intensity = 0.01; ambient.color.set(L.light);
   for (const pl of lightPool) { pl.color.set(L.light); pl.distance = L.lightD * 0.6; }
   MAT.trim.color.set(L.trim);
-  MAT.light.color.setRGB(LV===2?3.8:3.4,LV===2?1.63:3.32,LV===2 ? .69:2.9);
+  MAT.light.color.setRGB(3.4,LV===2?3.05:3.32,LV===2 ? 2.55:2.9); // Level 2: dim, slightly warm tubes over grey concrete
   if (L.run) MAT.light.color.setRGB(3.0, 3.15, 3.4); else if (LID === 5) MAT.light.color.setRGB(3.6, 2.5, 1.35); else if (LID === 6) MAT.light.color.setRGB(3.5, 3.2, 3.25); else if (L.office) MAT.light.color.setRGB(3.2, 3.35, 3.5); // level 2's bulbs hang right over your head, so they glow less
   bloom.strength = LV===3 ? .1:LV===2 ? .2:.16; bloom.radius=.45; bloom.threshold=1.1;
   setGrade(grade, L.grade ?? LV);
@@ -4050,7 +4098,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   renderer.toneMappingExposure = LV === 3 ? 0.72 : LV === 0 || L.outdoor ? 1.0 : 1.15; // the Poolrooms' white tile washed everything out
   Object.assign(player, { x: L.cs / 2, z: L.cs / 2, y: 0, vx: 0, vz: 0, yaw: Math.random() * 6.28, pitch: 0, stamina: 100, mind: keepInventory ? Math.max(player.mind, 70) : 100, light: false, dead: false });
   if (LV === 3) player.mind = Math.max(player.mind, 80);
-  Object.assign(player,{jumping:false,jy:0,jumpCd:0,h:LV===2 ? .95:1.57,crouch:false,fall:null}); pitFade = 0;
+  Object.assign(player,{jumping:false,jy:0,jumpCd:0,h:1.57,crouch:false,fall:null}); pitFade = 0;
   if(cp && !cp.retry) {
     for (const k of ['x','z','yaw','pitch','battery','mind','stamina']) if(Number.isFinite(cp[k]))player[k]=cp[k];
     player.y=floorAt(player.x,player.z);player.light=!!cp.light && player.battery>0;
@@ -4077,7 +4125,9 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   seatTheSitter = LV === 1 && !online();
   if (!tallMesh) tallMesh = monstrGeo ? buildMonstr('tall') : buildCreature();
   if (LV === 2 && !hoodMesh) hoodMesh = buildHooded();
-  if (LV === 1 && !sitterMesh) sitterMesh = buildCreature({ kind: 'sitter', legScale: 1.4, armScale: 1.2, thick: 1.22, head: 'cone', tilt: 0.6 }); // the Underlot's cone-headed listener
+  if (LV === 1 && !sitterMesh) { // Level 1's entity: the Skin-Stealer, sitting in the dark and listening (the cone-head is only a fallback if its model can't load)
+    if (skinScene && skinClips) { sitterMesh = buildSkinStealer(skinScene, skinClips, { kind: 'sitter', pad: 0.1 }); sitterMesh.userData.maxH = 2.55; sitterMesh.visible = false; scene.add(sitterMesh); }
+    else sitterMesh = buildCreature({ kind: 'sitter', legScale: 1.4, armScale: 1.2, thick: 1.22, head: 'cone', tilt: 0.6 }); }
   if (LV === 4 && !spiderMesh && spiderScene) { spiderMesh = buildSpider(spiderScene); scene.add(spiderMesh); }
   if (LID === 6 && !partyMesh && partyScene) { partyMesh = buildPartygoer(partyScene); scene.add(partyMesh); }
   for (const mm of [tallMesh, hoodMesh, sitterMesh, spiderMesh, partyMesh]) if (mm) mm.visible = false;
@@ -4138,7 +4188,7 @@ function devSpawnMonster() {
   c.x = (spot[0] + 0.5) * L.cs; c.z = (spot[1] + 0.5) * L.cs;
   Object.assign(c, { active: true, state: 'wander', path: [], repath: 0, sit: 0, lastSeen: null, lostT: 0, amp: 0, chaseK: 0 });
   c.mesh.visible = true; c.mesh.rotation.y = Math.atan2(player.x - c.x, player.z - c.z);
-  sfxClick(); toast('Spawned the ' + (c.mesh.userData.party ? 'Partygoer' : c.mesh.userData.kind === 'hood' ? 'hooded one' : c.mesh.userData.kind === 'sitter' ? (c.mesh.userData.skin ? 'skin stealer' : 'long-legged one') : 'tall one'));
+  sfxClick(); { const e = ENTITIES[entityOf('caught')]; toast('Spawned: ' + (e ? e.name : 'the monster')); }
 }
 function drawDevPad() { [...$('devDigits').children].forEach((el, k) => { el.textContent = DEV.code[k] ? '•' : ''; el.classList.toggle('on', k < DEV.code.length); }); }
 function closeDevPad() { $('devPad').hidden = true; state = 'play'; DEV.code = ''; lock(); }
@@ -4178,7 +4228,7 @@ function deathCamera(dt) {
 // screams in your face and gives one last jerk at the glass. Then (deathCamera) the camera falls and the picture goes.
 const _jh = new THREE.Vector3(), _jt = new THREE.Vector3();
 function scareAnim(dt) {
-  const D = DEATH, m = creatureMesh; if (!D || !D.drop || deathReason !== 'caught' || !m || m.userData.spider) return;
+  const D = DEATH, m = DEATH && DEATH.m || creatureMesh; if (!D || !D.drop || deathReason !== 'caught' || !m || m.userData.spider) return;
   const u = transT, A = D.hold, f = D.f;
   const inK = smooth(clamp((u - 0.05) / 0.3, 0, 1)), jerk = clamp(1 - Math.abs(u - (A - 0.28)) / 0.12, 0, 1);
   const dist = lerp(1.2, m.userData.glb ? 0.62 : 0.5, inK) - 0.2 * jerk + Math.sin(u * 2.1) * 0.02;
@@ -4202,20 +4252,25 @@ function die(reason) {
   if (state !== 'play') return;
   if (levelTime < graceT) return; // just respawned: a moment to get your bearings
   state = 'dying'; transT = 0; deathReason = reason;
+  const cm = reason === 'caught' && catcher ? catcher : creatureMesh; catcher = null;
   // the scare is staged around whatever caught you; its model, pose and animation are left exactly as they are
   DEATH = { drop: (reason === 'caught' || reason === 'smiler') && !save.calm, x: camera.position.x, y: camera.position.y, z: camera.position.z,
-    yaw: camera.rotation.y, pitch: camera.rotation.x, roll: camera.rotation.z, side: Math.random() < 0.5 ? -1 : 1, landed: false, dead: false, t0: levelTime, f: new THREE.Vector3() };
+    yaw: camera.rotation.y, pitch: camera.rotation.x, roll: camera.rotation.z, side: Math.random() < 0.5 ? -1 : 1, landed: false, dead: false, t0: levelTime, f: new THREE.Vector3(), m: cm };
   camera.getWorldDirection(DEATH.f); DEATH.f.y = 0; DEATH.f.normalize();
   // the whole scare plays before the camera goes: long for the things that grab you, short for a smiler's rush
-  DEATH.hold = !DEATH.drop ? 0 : reason === 'smiler' ? 0.9 : creatureMesh && creatureMesh.userData.spider ? 1.6 : 1.9;
+  DEATH.hold = !DEATH.drop ? 0 : reason === 'smiler' ? 0.9 : cm && cm.userData.spider ? 1.6 : 1.9;
   DEATH.len = DEATH.drop ? DEATH.hold + 0.62 : DIE_LEN;
+  DEATH.who = entityOf(reason); // then the tape holds on black with its name: longer the first time it gets you
+  if (DEATH.who) { const first = !(save.met || []).includes(DEATH.who) || !(save.killedBy || []).includes(DEATH.who); meet(DEATH.who, true);
+    if (!Array.isArray(save.killedBy)) save.killedBy = []; if (!save.killedBy.includes(DEATH.who)) save.killedBy.push(DEATH.who);
+    DEATH.cardAt = DEATH.len; DEATH.len += first ? 2.8 : 1.5; metCard = null; }
   duckT = 0.075; // 75 ms of nothing before it hits
-  if (reason === 'deep') { sfxJumpscare(); tone(30, 2, 'sawtooth', 0.4, 20); burstNoise(2, 300, 0.6, 'lowpass', 1); }
-  if (reason === 'caught' && creatureMesh && creatureMesh.userData.spider) { // the giant rears up right over you
-    setTimeout(scareHit, 75); sfxGiantStep(0, 0); camShake = 1.6; const m = creatureMesh, f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
+  if (reason === 'deep') { tone(38, 2.2, 'sine', 0.3, 24); burstNoise(2.4, 260, 0.5, 'lowpass', 0.8); } // going under: muffled, no scream
+  if (reason === 'caught' && cm && cm.userData.spider) { // the giant rears up right over you
+    setTimeout(scareHit, 75); sfxGiantStep(0, 0); camShake = 1.6; const m = cm, f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
     m.position.set(camera.position.x + f.x * 9, floorAt(camera.position.x, camera.position.z), camera.position.z + f.z * 9); m.rotation.y = Math.atan2(-f.x, -f.z);
     poseSpider(m, { phase: levelTime * 2, amp: 0.6, t: levelTime, lunge: 1 }); m.userData.scareY = m.position.y; m.visible = true; }
-  else if (reason === 'caught') { setTimeout(scareHit, 75); const m = creatureMesh; const f = new THREE.Vector3(); camera.getWorldDirection(f); m.position.set(camera.position.x + f.x * 0.7, camera.position.y - 2.3, camera.position.z + f.z * 0.7); m.rotation.y = Math.atan2(-f.x, -f.z);
+  else if (reason === 'caught') { setTimeout(scareHit, 75); const m = cm; const f = new THREE.Vector3(); camera.getWorldDirection(f); m.position.set(camera.position.x + f.x * 0.7, camera.position.y - 2.3, camera.position.z + f.z * 0.7); m.rotation.y = Math.atan2(-f.x, -f.z);
     poseMonster(m, { chase: 1, lunge: 1, t: levelTime, lookPitch: 0.1 }); m.updateMatrixWorld(true); const hp = new THREE.Vector3(); m.rig.head.getWorldPosition(hp); m.position.add(new THREE.Vector3(camera.position.x + f.x * 0.42, camera.position.y - 0.16, camera.position.z + f.z * 0.42).sub(hp)); m.userData.scareY = m.position.y;
     m.visible = true; }
   else { burstNoise(2, 2000, 0.4, 'bandpass', 0.5); }
@@ -4224,7 +4279,9 @@ function showNote(n) { $('noteText').textContent = NOTES[n]; $('noteNum').textCo
 function closeNote() { $('note').hidden = true; state = 'play'; lock(); }
 function showJournal() {
   $('journalList').innerHTML = save.notes.length ? [...save.notes].sort((a, b) => a - b).map((n) => `<div class="jn"><b>Note ${n + 1}</b><p>${NOTES[n]}</p></div>`).join('') : '<p class="dim">No notes found yet. Look on the floors.</p>';
-  $('journalInv').textContent = `Almond water: ${save.water}    Spare batteries: ${save.batteries}    Notes: ${save.notes.length}/${NOTES.length}`;
+  const met = (Array.isArray(save.met) ? save.met : []).filter((k) => ENTITIES[k]), esc = (t) => t.replace(/[&<>"']/g, (ch) => '&#' + ch.charCodeAt(0) + ';');
+  if (met.length) $('journalList').innerHTML += '<h3 class="jh">Entities</h3>' + met.map((k) => { const e = ENTITIES[k]; return `<div class="jn"><b>${esc(e.name)}</b> <span class="dim">${esc(e.tag)}</span><p>${esc(e.line)}</p></div>`; }).join('');
+  $('journalInv').textContent = `Almond water: ${save.water}    Spare batteries: ${save.batteries}    Notes: ${save.notes.length}/${NOTES.length}    Entities: ${met.length}`;
   $('journal').hidden = false; state = 'journal'; unlock();
 }
 function ending() {
@@ -4262,8 +4319,10 @@ document.addEventListener('pointerlockchange', () => {
   if(!locked)pauseSolo(); else freeLook=false;
 });
 addEventListener('mousemove', (e) => { if (state==='play' && (locked || window.__touchLook || freeLook)) { mouseDX += e.movementX; mouseDY += e.movementY; } });
+addEventListener('pointerdown', () => { if (state === 'dying' && DEATH && DEATH.cardAt !== undefined && transT > DEATH.cardAt + 0.4) transT = DEATH.len; }); // a tap or click skips the name card
 canvas.addEventListener('click', () => { ensureAudio(); if (state === 'play' && !locked) lock(); });
 addEventListener('keydown', (e) => {
+  if (state === 'dying' && DEATH && DEATH.cardAt !== undefined && transT > DEATH.cardAt + 0.4 && !e.repeat) { transT = DEATH.len; return; } // skip the name card
   if(state==='menu'){
     if(e.code==='Escape' && !$('online').hidden)$('onlineClose').click();
     return;
@@ -4287,6 +4346,7 @@ addEventListener('keydown', (e) => {
   }
   if (state !== 'play') return;
   if (e.code === 'KeyE') interact();
+  else if (e.code === 'KeyF' && L.lightsOut) { sfxClick(); toast('Nothing makes light down here', 1.6); }
   else if (e.code === 'KeyF') { FV.kick = 1; if (player.battery > 0) { player.light = !player.light; sfxClick(); } else { sfxClick(); toast('The flashlight is dead'); } }
   else if (e.code === 'KeyT') { save.third = !save.third; persist(); toast(save.third ? 'Third person (T)' : 'First person (T)'); }
   else if (e.code === 'KeyG') openDevPad();
@@ -4481,6 +4541,28 @@ function drawHUD() {
     g.font='bold 13px "Courier New",monospace';g.fillStyle='#ffda79';g.fillText(L.name.split('').join(' '),W/2,cy-33);
     g.font=Math.min(48,W*.11)+'px Tape,sans-serif';g.fillStyle='#fffbed';g.fillText(L.sub.toUpperCase(),W/2,cy+3);
     g.font='600 14px system-ui';g.fillText(L.hint||['Follow the red arrows.','Keep quiet. It hears you.','Find the ladder under a lit hatch.','Stay on the walkways.','Reach the castle before dark.'][LV],W/2,cy+39);
+    g.restore();
+  }
+  if (metCard && state === 'play' && !online()) { // a caption the first time something hunts you
+    if (titleT > 0) metCard.t0 = now; else if (!metCard.t0) metCard.t0 = now;
+    const e = ENTITIES[metCard.id], u = (now - metCard.t0) / 1000;
+    if (!e || u > 3.6) metCard = null;
+    else if (titleT <= 0) {
+      const cy = Math.max(window.__touch ? 111 : 75, H * .215);
+      g.save(); g.globalAlpha = clamp(Math.min(u / 0.25, (3.6 - u) / 0.6), 0, 1); g.textAlign = 'center'; g.shadowBlur = 6; g.shadowColor = '#000'; g.shadowOffsetY = 2;
+      g.font = 'bold 13px "Courier New",monospace'; g.fillStyle = '#ffda79'; g.fillText(e.tag.toUpperCase(), W / 2, cy - 28);
+      g.font = Math.min(44, W * .1) + 'px Tape,sans-serif'; g.fillStyle = '#fffbed'; g.fillText(e.name.toUpperCase(), W / 2, cy + 4, W - 32);
+      g.restore();
+    }
+  }
+  if (state === 'dying' && DEATH && DEATH.who && DEATH.cardAt !== undefined && transT > DEATH.cardAt) { // held on black: what got you
+    const e = ENTITIES[DEATH.who], u = transT - DEATH.cardAt, left = DEATH.len - transT, a = clamp(Math.min(u / 0.3, left / 0.35), 0, 1), cy = H * 0.45;
+    g.save(); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.globalAlpha = a; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = 'bold 13px "Courier New",monospace'; g.fillStyle = '#fff7e6aa'; g.fillText('CAUGHT BY'.split('').join(' '), W / 2, cy - 54);
+    g.font = Math.min(64, W * .13) + 'px Tape,sans-serif'; g.fillStyle = '#fffbed'; g.fillText(e.name.toUpperCase(), W / 2, cy - 8, W - 32);
+    g.font = 'bold 14px "Courier New",monospace'; g.fillStyle = '#ffda79'; g.fillText(e.tag.toUpperCase(), W / 2, cy + 36, W - 32);
+    g.font = `500 15px ${UI}`; g.fillStyle = '#fff7e6cc'; g.fillText(e.line, W / 2, cy + 68, W - 40);
+    if (u > 0.4) { g.font = 'bold 11px "Courier New",monospace'; g.fillStyle = '#fff7e655'; g.fillText(window.__touch ? 'TAP TO CONTINUE' : 'PRESS ANY KEY', W / 2, H - 40 - (SAFE.b || 0)); }
     g.restore();
   }
   if (!locked && !freeLook && !window.__touchLook && state==='play' && titleT<=0) {
@@ -4747,8 +4829,9 @@ function frame(now) {
     if (transT > 2.6 && state === 'transition') state = 'play';
   } else if (state === 'dying') {
     transT += dt; deathCamera(dt); scareAnim(dt);
-    if (deathReason === 'caught' && creatureMesh.userData.spider) { poseSpider(creatureMesh, { phase: (DEATH.t0 + transT) * 2, amp: 0.6, t: DEATH.t0 + transT, lunge: 1 }); }
-    if (deathReason === 'caught' && creatureMesh.userData.scareY !== undefined) creatureMesh.position.y = lerp(creatureMesh.position.y, creatureMesh.userData.scareY, 0.2);
+    const dm = DEATH && DEATH.m || creatureMesh;
+    if (deathReason === 'caught' && dm.userData.spider) { poseSpider(dm, { phase: (DEATH.t0 + transT) * 2, amp: 0.6, t: DEATH.t0 + transT, lunge: 1 }); }
+    if (deathReason === 'caught' && dm.userData.scareY !== undefined) dm.position.y = lerp(dm.position.y, dm.userData.scareY, 0.2);
     if (transT > (DEATH && DEATH.len || DIE_LEN)) respawn();
   }
   if (state === 'ending') { transT += dt; if (transT > 1.1) goToTitleRef?.(); } // the tape gives out; back at the terminal
@@ -5050,7 +5133,7 @@ function rosterText() {
   const out = [];
   for (const pl of [...NET.players.values()].sort((a, b) => a.id - b.id)) {
     const you = pl.id === NET.myId ? ' (you)' : '';
-    out.push(`${pl.name}${you}${pl.monster ? ' - THE TALL ONE' : pl.escaped ? ' - got out' : pl.dead ? ' - caught' : ''}`);
+    out.push(`${pl.name}${you}${pl.monster ? ' - BACTERIA' : pl.escaped ? ' - got out' : pl.dead ? ' - caught' : ''}`);
   }
   return out.join('\n');
 }
@@ -5224,7 +5307,7 @@ function beginOnlineRound(sd, ex) {
   NET.graceT = 2.5;
   for (const pl of NET.players.values()) { pl.got = false; pl.x = player.x; pl.y = 0; pl.z = player.z; if (pl.mesh) pl.mesh.position.set(pl.x, 0, pl.z); }
   state = 'play'; NET.spectate = false;
-  toast(iAmMonster() ? 'You are the tall one. Hunt them.' : 'Find the way out before it finds you.');
+  toast(iAmMonster() ? 'You are Bacteria. Hunt them.' : 'Find the way out before it finds you.');
   lock();
 }
 function caughtLocal() { if (NET.spectate) return; NET.spectate = true; sfxJumpscare(); camShake = 1.2; toast('It has you.'); }
@@ -5234,7 +5317,7 @@ function showRoundEnd(res) {
   const got = res.filter((r) => r.escaped).length, tot = res.filter((r) => !r.monster).length;
   $$('reTitle').textContent = me.monster ? (got ? 'THEY GOT AWAY' : 'YOU TOOK THEM ALL') : me.escaped ? 'YOU GOT OUT' : 'TAKEN';
   $$('reSub').textContent = `${got} of ${tot} found the way out.`;
-  $$('reList').textContent = res.map((r) => `${r.name}${r.id === NET.myId ? ' (you)' : ''} - ${r.monster ? 'the tall one' : r.escaped ? 'escaped' : 'caught'}`).join('\n');
+  $$('reList').textContent = res.map((r) => `${r.name}${r.id === NET.myId ? ' (you)' : ''} - ${r.monster ? 'Bacteria' : r.escaped ? 'escaped' : 'caught'}`).join('\n');
   $$('reAgain').textContent = NET.role === 'host' ? 'NEXT ROUND' : 'Waiting for the host...';
   $$('reAgain').disabled = NET.role !== 'host';
   $$('journal').hidden=$$('note').hidden=true; $$('roundEnd').hidden = false; state = 'roundend'; unlock();
@@ -5320,4 +5403,4 @@ function stirWater(dt) {
   water.update(dt, player.x, player.z, on);
 }
 // for automated checks: jump levels and poke the creature
-window.__debug = { RUNL, MOTION, poseMonster, get creatureMesh() { return creatureMesh; }, setTime: (v) => { levelTime = v; }, get levelTime() { return levelTime; }, beginLevel, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; } };
+window.__debug = { RUNL, MOTION, poseMonster, get creatureMesh() { return creatureMesh; }, setTime: (v) => { levelTime = v; }, get levelTime() { return levelTime; }, beginLevel, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; }, ENTITIES, entityOf, entityOfMesh, meet, die, get DEATH() { return DEATH; }, get transT() { return transT; }, get metCard() { return metCard; } };

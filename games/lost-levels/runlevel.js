@@ -657,7 +657,7 @@ export function createRunLevel(G) {
     }
     HD.frontS = frontS; HD.nearN = nearN; HD.nearD = nearD; HD.panS = panN ? panSum / panN : frontS;
     // the start doors burst open once the first of them reaches them
-    if (!HD.burst && (HD.press || 0) > (R.cp >= 0 ? 0.01 : 0.6)) { HD.burst = true; HD.press = 0; if (R.startDoor && R.cp < 0) R.startDoor.burstT = 0; A.boom = 1; }
+    if (!HD.burst && (HD.press || 0) > (R.cp >= 0 ? 0.01 : 0.6)) { HD.burst = true; HD.press = 0; G.meet && G.meet('horde'); if (R.startDoor && R.cp < 0) R.startDoor.burstT = 0; A.boom = 1; }
     if (door && door.state === 'shut' && (door.press || 0) > 1.6) { door.state = 'burst'; door.vel = 9; A.boom = 1; }
     if (door && door.state === 'shut' && (door.press || 0) > 0) { door.bangT = (door.bangT || 0) - dt; if (door.bangT <= 0) { door.bangT = 0.28 + Math.random() * 0.35; door.shake = 1; A.bang = 1; } }
     // catch: within reach of any of them

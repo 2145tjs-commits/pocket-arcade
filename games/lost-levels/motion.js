@@ -1,8 +1,9 @@
 // Level 94 — Motion. A stop-motion children's programme gone wrong: smooth saturated hills under a deep blue sky, a little
 // 1930s town with picket fences, lamp posts, old cars, milk vans, an Almond Water fountain and loudspeaker poles playing
-// cheerful music. Furniture sits out in the fields; rooms stand on the hills with walls missing. By day it's safe. When the
-// sun goes down the music stops, the windows light up, figures stand on the hills, and the Animations come into town.
-// Over it all floats a castle on a mountain you can see through. You can climb it, and go in.
+// cheerful music. Furniture sits out in the fields; rooms stand on the hills with walls missing; houses stand crooked all over
+// the hills. By day it's safe. When the sun goes down the music stops, the windows light up, figures stand on the hills, and the
+// Animations come into town. The way out is one of the houses out on the hills (the archive: certain houses lead to other
+// levels): its door stands open on light. There is no castle.
 import { createHorde } from './horde.js';
 import { mergeGeometries } from './vendor/utils/BufferGeometryUtils.js';
 
@@ -10,18 +11,44 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, t) => a + 
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const h2 = (x, y, s = 0) => { const v = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
 
-// the land: flat where the town is, rolling hills beyond it
-export const TOWN_R = 46, HILLS_R = 78;
+// the land: flat where the town is; beyond it, the Hills of Level 94 from the field Theo and Emery sent (its heightmap,
+// 1.3 m a sample, mirrored past its edges so the hills never end, and lowered to 60%), flattened again under the castle's mountain
+export const TOWN_R = 46, HILLS_R = 78, CAS_IN = 40, CAS_OUT = 72;
+export const FIELD = { n: 0, x0: 0, z0: 0, step: 1, data: null, houses: [], S: 0.6 };
+const CAS = { x: 1e9, z: 1e9 };
+export const fieldLoaded = fetch(new URL('./models/level94_field.json', import.meta.url)).then((r) => (r.ok ? r.json() : null)).then((j) => {
+  if (!j) return;
+  const raw = Uint8Array.from(atob(j.h16), (c) => c.charCodeAt(0)), u16 = new Uint16Array(raw.buffer, 0, j.n * j.n), d = new Float32Array(j.n * j.n);
+  for (let k = 0; k < d.length; k++) d[k] = (u16[k] / 65535) * j.hmax * FIELD.S;
+  Object.assign(FIELD, { n: j.n, x0: j.x0, z0: j.z0, step: j.step, data: d, houses: j.houses || [] });
+}).catch((e) => console.warn('Level 94 field unavailable', e));
+const fMir = (g, n) => { const p = 2 * (n - 1); g = ((g % p) + p) % p; return g > n - 1 ? p - g : g; };
+function fieldH(x, z) {
+  const F = FIELD, n = F.n, D = F.data, gx = fMir((x - F.x0) / F.step, n), gz = fMir((z - F.z0) / F.step, n);
+  const i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j, i1 = Math.min(i + 1, n - 1), j1 = Math.min(j + 1, n - 1);
+  return (D[j * n + i] * (1 - fx) + D[j * n + i1] * fx) * (1 - fz) + (D[j1 * n + i] * (1 - fx) + D[j1 * n + i1] * fx) * fz;
+}
 export function hillH(x, z) {
   const r = Math.hypot(x, z), k = sstep(TOWN_R, HILLS_R, r);
   if (k <= 0) return 0;
+  if (FIELD.data) return fieldH(x, z) * k * sstep(CAS_IN, CAS_OUT, Math.hypot(x - CAS.x, z - CAS.z));
   const h = 4.2 + 3.2 * Math.sin(x * 0.043 + 1.3) * Math.cos(z * 0.037 - 0.4) + 2.4 * Math.sin(x * 0.021 - z * 0.029 + 2.1) + 1.3 * Math.sin(x * 0.083 + z * 0.061);
   return Math.max(0, h) * k;
 }
 export const HILL_GLSL = `
+uniform sampler2D fieldTex; uniform vec4 fieldP; uniform vec3 casP;
+float fMir(float g, float n){ float p = 2.0 * (n - 1.0); g = mod(g, p); return g > n - 1.0 ? p - g : g; }
+float fAt(int i, int j){ return texelFetch(fieldTex, ivec2(i, j), 0).r; }
 float hillH(vec2 p){
   float r = length(p), k = smoothstep(${TOWN_R.toFixed(1)}, ${HILLS_R.toFixed(1)}, r);
   if (k <= 0.0) return 0.0;
+  if (fieldP.w > 1.0) { // the field's hills, sampled exactly as hillH() does it in JS
+    float n = fieldP.w, gx = fMir((p.x - fieldP.x) / fieldP.z, n), gz = fMir((p.y - fieldP.y) / fieldP.z, n);
+    int i = int(floor(gx)), j = int(floor(gz)), N1 = int(n) - 1, i1 = min(i + 1, N1), j1 = min(j + 1, N1);
+    float fx = gx - float(i), fz = gz - float(j);
+    float hf = mix(mix(fAt(i, j), fAt(i1, j), fx), mix(fAt(i, j1), fAt(i1, j1), fx), fz);
+    return hf * k * smoothstep(${CAS_IN.toFixed(1)}, ${CAS_OUT.toFixed(1)}, length(p - casP.xy));
+  }
   float h = 4.2 + 3.2 * sin(p.x * 0.043 + 1.3) * cos(p.y * 0.037 - 0.4) + 2.4 * sin(p.x * 0.021 - p.y * 0.029 + 2.1) + 1.3 * sin(p.x * 0.083 + p.y * 0.061);
   return max(0.0, h) * k;
 }
@@ -36,6 +63,10 @@ float townBlade(vec2 p){
 
 export function createMotion(G) {
   const { THREE } = G, cs = 6;
+  const U = { fieldTex: { value: null }, fieldP: { value: new THREE.Vector4(0, 0, 1, 0) }, casP: { value: new THREE.Vector3(1e9, 1e9, 0) } };
+  fieldLoaded.then(() => { const F = FIELD; if (!F.data) return;
+    const t = new THREE.DataTexture(F.data, F.n, F.n, THREE.RedFormat, THREE.FloatType); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true;
+    U.fieldTex.value = t; U.fieldP.value.set(F.x0, F.z0, F.step, F.n); });
   const M = { built: false, group: null, castle: null, C: { x: 0, z: 0, th: 0, s: 0, c: 1 }, cp: false, props: new Map(), hide: [], anims: [], king: null, robots: [], night: 0, inCastle: false, kingT: -1 };
 
   /* ================= the town plan ================= */
@@ -225,7 +256,8 @@ export function createMotion(G) {
       glass: new THREE.MeshPhysicalMaterial({ color: 0xdff2ff, transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0, depthWrite: false, side: THREE.DoubleSide }),
       path: new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.32, roughness: 0.1, emissive: 0x334455, depthWrite: false }) };
     for (const k of ['pink', 'lav', 'cream', 'red', 'blue', 'gold', 'iron', 'tin', 'black', 'yellow', 'white']) MATS[k].fog = false; // the castle is a landmark: it doesn't fade into the haze
-    MATS.ground = new THREE.MeshStandardMaterial({ color: 0x5fb43d, roughness: 1, map: G.TX.grass, normalMap: G.TX.grassN || null });
+    if (!G.l94grass) { const t = new THREE.TextureLoader().load(new URL('./textures/l94_grass.jpg', import.meta.url).href); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; G.l94grass = t; }
+    MATS.ground = new THREE.MeshStandardMaterial({ color: 0xf0fff0, roughness: 1, map: G.l94grass, normalMap: G.TX.grassN || null }); // the field's grass
     return MATS;
   }
 
@@ -263,13 +295,42 @@ export function createMotion(G) {
       p = W(0.6, -2.08); K.add(T.white, box, p[0], y + 1.6, p[1], 0, ry, 0, 1.2, 1.3, 0.06); K.add(T.glassD || T.black, box, p[0], y + 1.6, p[1], 0, ry, 0, 1.05, 1.15, 0.065);
       p = W(-1.2, -2.07); K.add(T.gold, box, p[0], y + 1.7, p[1], 0, ry, 0, 0.7, 0.5, 0.04);
       const w2 = W(0.6, 0.5); fieldThing(K, fb, ['sofa', 'bed', 'table'][q % 3], w2[0], y + 0.1, w2[1], ry); const w3 = W(-1.4, -1.2); fieldThing(K, fb, 'lamp', w3[0], y + 0.1, w3[1], ry); }
-    // small houses scattered on the hills, too far to reach before dark
-    for (let q = 0; q < 16; q++) { const [x, z] = spot(60, 230), y = hillH(x, z), ry = rnd() * TAU, w = 4 + rnd() * 2;
+    // small houses scattered on the hills (only if the field's own houses couldn't load)
+    if (!(G.fieldHouse && FIELD.houses.length)) for (let q = 0; q < 16; q++) { const [x, z] = spot(60, 230), y = hillH(x, z), ry = rnd() * TAU, w = 4 + rnd() * 2;
       K.add(T.wall, box, x, y + 1.6, z, 0, ry, 0, w, 3.4, w); K.add(T.roof, cone, x, y + 4.6, z, 0, ry + Math.PI / 4, 0, w * 0.82, 2.6, w * 0.82);
       for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) { const dx = Math.sin(ry + a) * (w / 2 + 0.01), dz = Math.cos(ry + a) * (w / 2 + 0.01); K.add(T.black, box, x + dx, y + 1.9, z + dz, 0, ry + a, 0, 0.8, 1.0, 0.04); } }
     // lollipop trees dotted over the hills
     for (let q = 0; q < 50; q++) { const [x, z] = spot(52, 240), y = hillH(x, z), s = 0.8 + rnd() * 0.7; K.add(T.wood, cyl, x, y + 1.3 * s, z, 0, 0, 0, 0.18 * s, 2.6 * s, 0.18 * s); K.add(T.green, sph, x, y + 3.2 * s, z, 0, 0, 0, 1.5 * s, 1.4 * s, 1.5 * s); }
     const g = new THREE.Group(); K.build(g); M.group.add(g); M.fields = g;
+  }
+  // the field's houses: hundreds of the same little house, set down crooked all over the hills, exactly where the field has them
+  // (not in the town or round the castle's mountain). One instanced mesh per material; each house is a round obstacle.
+  function buildFieldHouses() {
+    const src = G.fieldHouse; if (!src || !FIELD.houses.length) return;
+    const keep = FIELD.houses.filter((h, k) => Math.hypot(h[0], h[1]) > TOWN_R + 8 && Math.hypot(h[0] - M.C.x, h[1] - M.C.z) > 9 && (!G.mobile || k % 2 === 0));
+    const T = mats(), parts = []; src.updateMatrixWorld(true); src.traverse((o) => { if (o.isMesh) parts.push(o); });
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), g = new THREE.Group();
+    for (const part of parts) {
+      const c = part.material.color ? part.material.color.clone() : new THREE.Color(0xffffff), dark = c.r + c.g + c.b < 0.1;
+      const mat = dark ? new THREE.MeshStandardMaterial({ color: 0x0d0d14, roughness: 0.25 }) : new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }); // the field's own colours: pale walls, white trim, brick-red roofs
+      const geo = part.geometry.clone(); geo.applyMatrix4(part.matrixWorld);
+      const im = new THREE.InstancedMesh(geo, mat, keep.length); im.castShadow = !G.mobile; im.receiveShadow = true;
+      keep.forEach((h, k) => { p.set(h[0], hillH(h[0], h[1]) + h[2], h[1]); q.set(h[3], h[4], h[5], h[6]); sc.setScalar(h[7]); im.setMatrixAt(k, m4.compose(p, q, sc)); });
+      im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); g.add(im);
+    }
+    M.group.add(g); M.fieldHouses = g;
+    for (const h of keep) { const key = Math.floor(h[0] / cs) + ',' + Math.floor(h[1] / cs); let a = M.round.get(key); if (!a) M.round.set(key, (a = [])); a.push({ x: h[0], z: h[1], r: 1.75 * h[7] / 1.68, y1: hillH(h[0], h[1]) + h[2] + 4.5 * h[7] / 1.68 }); }
+  }
+  // the way out: one of the field's houses, standing straight, its door open on warm light and facing the town
+  function buildExitHouse() {
+    const src = G.fieldHouse, x = M.C.x, z = M.C.z, y = hillH(x, z), face = Math.atan2(-x, -z), g = new THREE.Group(); g.position.set(x, y - 0.25, z); g.rotation.y = face;
+    if (src) { const h = src.clone(true); h.scale.setScalar(1.68); h.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; const c = o.material.color, dark = c && c.r + c.g + c.b < 0.1; o.material = dark ? new THREE.MeshStandardMaterial({ color: 0x0d0d14, roughness: 0.25 }) : new THREE.MeshStandardMaterial({ color: c ? c.clone() : 0xffffff, roughness: 0.85 }); } }); g.add(h); }
+    else { const { box } = geo(); const w = new THREE.Mesh(box, mats().wall); w.scale.set(3.8, 3.6, 3.8); w.position.y = 1.8; g.add(w); }
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 2.05), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.4, 2.1), toneMapped: false })); glow.position.set(0, 1.27, 1.9); g.add(glow);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.3, 0.08), new THREE.MeshStandardMaterial({ color: 0xf4f0e6, roughness: 0.8 })); frame.position.set(0, 1.27, 1.87); g.add(frame);
+    const pl = new THREE.PointLight(0xffe8c8, 6, 10, 1.6); pl.position.set(0, 1.6, 2.6); g.add(pl);
+    M.group.add(g); M.exitHouse = g;
+    const key = Math.floor(x / cs) + ',' + Math.floor(z / cs); let a = M.round.get(key); if (!a) M.round.set(key, (a = [])); a.push({ x, z, r: 1.75, y1: y + 5 });
   }
   function fieldThing(K, fb, what, x, y, z, ry) {
     const T = mats(), c = Math.cos(ry), s = Math.sin(ry), W = (a, b) => [x + a * c + b * s, z - a * s + b * c], B = (mat, a, b, yy, w, h, d) => { const p = W(a, b); fb.box(mat, p[0], y + yy, p[1], w, h, d, ry); };
@@ -415,20 +476,23 @@ export function createMotion(G) {
 
   /* ================= setup ================= */
   function setup(exitCell) {
-    M.lamps = []; M.speakers = []; M.hide = []; M.props.clear(); M.kingT = -1; M.inCastle = false; M.music = 0;
+    M.lamps = []; M.speakers = []; M.hide = []; M.props.clear(); M.round = new Map(); M.kingT = -1; M.inCastle = false; M.music = 0;
     const cx = (exitCell.i + 0.5) * cs, cz = (exitCell.j + 0.5) * cs, th = Math.atan2(cx, cz);
-    M.C = { x: cx, z: cz, th, s: Math.sin(th), c: Math.cos(th) };
+    M.C = { x: cx, z: cz, th, s: Math.sin(th), c: Math.cos(th) }; CAS.x = CAS.z = 1e9; U.casP.value.set(1e9, 1e9, 0); // M.C: the house that leads out
     if (M.group) { G.scene.remove(M.group); M.group.traverse((o) => { o.geometry?.dispose?.(); }); }
     M.group = new THREE.Group(); G.scene.add(M.group);
-    buildTerrain(); buildFields(); buildCastle(); updateTerrain(G.player.x, G.player.z);
-    ensureAnims(); M.anims = []; M.robots = buildRobots(); M.king = { u: 12.2, v: 0, y: 0.8, face: Math.PI, stand: 0, s: 0, alive: true, ph: 0 };
+    buildTerrain(); buildFields(); buildFieldHouses(); buildExitHouse(); updateTerrain(G.player.x, G.player.z);
+    ensureAnims(); M.anims = []; M.robots = []; M.king = null; M.castle = null;
     M.built = true; M.group.visible = true;
   }
   function hide(on) { if (M.group) M.group.visible = !!on; if (HM) HM.group.visible = !!on; }
 
   /* ================= what's under you ================= */
-  function castleMode(y) { return y > PLAT_H - 4; }
-  function floor(x, z, y = G.player.y) {
+  function castleMode() { return false; } // there is no castle any more
+  function floor(x, z) {
+    return hillH(x, z);
+  }
+  function castleFloorUnused(x, z, y = G.player.y) { // kept for reference: the castle and its glass mountain were removed
     const base = hillH(x, z);
     if (!M.built) return base;
     const r = Math.hypot(x - M.C.x, z - M.C.z); if (r >= CONE_R) return base;
@@ -447,6 +511,8 @@ export function createMotion(G) {
     const i = Math.floor(x / cs), j = Math.floor(z / cs);
     for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const a = M.props.get((i + di) + ',' + (j + dj)); if (!a) continue;
       for (const b of a) if (x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r && y < b.y1) { const dl = x - (b.x0 - r), dr = b.x1 + r - x, db = z - (b.z0 - r), df = b.z1 + r - z, m = Math.min(dl, dr, db, df); if (m === dl) x = b.x0 - r; else if (m === dr) x = b.x1 + r; else if (m === db) z = b.z0 - r; else z = b.z1 + r; } }
+    if (M.round) for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const a = M.round.get((i + di) + ',' + (j + dj)); if (!a) continue; // the field's houses
+      for (const b of a) { const dx = x - b.x, dz = z - b.z, d = Math.hypot(dx, dz), m = b.r + r; if (d < m && y < b.y1 && d > 1e-4) { x = b.x + dx / d * m; z = b.z + dz / d * m; } } }
     return [x, z];
   }
   const inPit = (x, z, y) => { if (!castleMode(y)) return false; const [u, v] = toLocal(x, z); return u > -14 && u < -2 && v > -14 && v < 0; };
@@ -467,7 +533,7 @@ export function createMotion(G) {
       const step = 1 / 12;
       if (a.state === 'watch') { if (n > 0.92) a.state = 'hunt'; else continue; }
       const d = Math.hypot(p.x - a.x, p.z - a.z), high = castleMode(p.y), sees = !high && !hidden() && d < 34 && G.los(a.x, a.z, p.x, p.z);
-      if (sees) a.lastSeen = [p.x, p.z];
+      if (sees) { a.lastSeen = [p.x, p.z]; G.meet && G.meet('animation'); }
       let tx, tz;
       if (sees || (a.lastSeen && Math.hypot(a.lastSeen[0] - a.x, a.lastSeen[1] - a.z) > 1)) { [tx, tz] = sees ? [p.x, p.z] : a.lastSeen; }
       else { // they can't see you, but they know roughly where you are: each picks a spot near you and walks there; hiding makes them lose the thread
@@ -517,7 +583,7 @@ export function createMotion(G) {
     for (const R of M.robots) {
       if (!M.tick || !live) continue; const step = 1 / 12;
       const d = Math.hypot(pu - R.u, pv - R.v), inFront = Math.cos(Math.atan2(pu - R.u, pv - R.v) - R.face) > 0.2;
-      if (high && d < 6 && (inFront || d < 2.2)) { if (!R.chase) A.robot = 1; R.chase = 3; } else R.chase = Math.max(0, R.chase - step);
+      if (high && d < 6 && (inFront || d < 2.2)) { if (!R.chase) { A.robot = 1; G.meet && G.meet('robot'); } R.chase = 3; } else R.chase = Math.max(0, R.chase - step);
       let tx, tz; if (R.chase > 0 && high) [tx, tz] = [pu, pv]; else { const w = R.route[R.wi]; [tx, tz] = w; if (Math.hypot(tx - R.u, tz - R.v) < 0.4) R.wi = (R.wi + 1) % R.route.length; }
       const dx = tx - R.u, dz = tz - R.v, dl = Math.hypot(dx, dz), sp = (R.chase ? 2.6 : 1.0) * step;
       if (dl > 0.05) { [R.u, R.v] = castleCollide(R.u + (dx / dl) * Math.min(sp, dl), R.v + (dz / dl) * Math.min(sp, dl), 0.45); R.face = Math.atan2(dx, dz); R.ph += sp * 3; }
@@ -530,7 +596,7 @@ export function createMotion(G) {
   function updateKing(dt, live) {
     const K = M.king, p = G.player; if (!K || !castleMode(p.y)) return;
     const [pu, pv] = toLocal(p.x, p.z);
-    if (M.kingT < 0 && pu > 4.6 && Math.abs(pv) < 14) { M.kingT = 0; A.king = 1; G.toast('The King has noticed you. The way out is behind his throne.', 4); }
+    if (M.kingT < 0 && pu > 4.6 && Math.abs(pv) < 14) { M.kingT = 0; A.king = 1; G.meet && G.meet('king'); G.toast('The King has noticed you. The way out is behind his throne.', 4); }
     if (M.kingT < 0 || !live) return;
     M.kingT += dt; K.stand = clamp((M.kingT - 0.8) / 1.2, 0, 1);
     if (!M.tick || K.stand < 1) return;
@@ -594,8 +660,8 @@ export function createMotion(G) {
   }
   function stop() { M.anims = []; if (HM) { HM.begin(); HM.end(0); } if (A.out) { const au = G.audio(); if (au) A.out.g.gain.setTargetAtTime(0, au.AC.currentTime, 0.05); } A.stopped = true; }
   // the way out, in the castle: world position of the door behind the throne
-  function exitPos() { const [x, z] = toWorld(13.6, 0); return { x, y: CFLOOR, z }; }
+  function exitPos() { const d = Math.hypot(M.C.x, M.C.z) || 1, x = M.C.x - (M.C.x / d) * 2.05, z = M.C.z - (M.C.z / d) * 2.05; return { x, y: hillH(x, z), z, door: true }; } // just inside the open door
   function gateSpawn() { const [x, z] = toWorld(0, -12); return { x, z, y: CFLOOR, yaw: Math.atan2(-(M.C.s * 1), -(M.C.c * 1)) + 0 }; }
 
-  return { M, setup, hide, update, stop, isHouse, houseDoor, street, plaza, tree, decor, floor, collide, inPit, hidden, exitPos, gateSpawn, toLocal, toWorld, castleMode, GLSL: HILL_GLSL, hillH };
+  return { M, U, setup, hide, update, stop, isHouse, houseDoor, street, plaza, tree, decor, floor, collide, inPit, hidden, exitPos, gateSpawn, toLocal, toWorld, castleMode, GLSL: HILL_GLSL, hillH };
 }
