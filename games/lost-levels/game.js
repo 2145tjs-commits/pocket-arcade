@@ -701,7 +701,7 @@ const LEVELS = [
   { name: 'LEVEL 4', sub: 'Abandoned Office', base: 0, office: true, cs: 3.8, wh: 2.9, fog: 0xb7bdb0, fogD: 0.025, hemi: [0xf2f6ff, 0x6c7064, 1.05], amb: 0.34, light: 0xf2f6ff, lightI: 3.4, lightD: 10,
     bake: { amb: 0.05, I: 2.95, r0: 1.6, R: 8.6, col: [0.94, 0.97, 1] }, darkT: 0.6, wall: 'officeWall', floor: 'officeCarpet', ceil: 'ceiling', trim: 0x4a4c50, exitDist: 20, spawn: 1e9, speed: 3.8, notes: [11], surface: 'carpet', hum: 0.85, water: 0.008, battery: 0.008, soda: 0.01, ration: 0.002, dark: false, words: 8, grade: 8, smilers: 0, hint: 'The safest place in the Backrooms. Find the elevator. The coolers pour almond water.' },
   // Level 6: Lights Out. Nothing is lit but the way out. Smilers live in the dark: never put your light on a grin
-  { name: 'LEVEL 6', sub: 'Lights Out', base: 0, lightsOut: true, cs: 3.6, wh: 2.85, fog: 0x0a0907, fogD: 0.05, hemi: [0x40382a, 0x0a0806, 0.6], amb: 0.05, light: 0xfff1c8, lightI: 3.6, lightD: 10,
+  { name: 'LEVEL 6', sub: 'Lights Out', base: 0, lightsOut: true, cs: 2.6, wh: 2.85, fog: 0x0a0907, fogD: 0.05, hemi: [0x40382a, 0x0a0806, 0.6], amb: 0.05, light: 0xfff1c8, lightI: 3.6, lightD: 10,
     bake: { amb: 0.004, I: 3.05, r0: 1.63, R: 8.65, col: [1, 0.904, 0.68] }, darkT: -9, wall: 'wallpaper', floor: 'carpet', ceil: 'ceiling', trim: 0x3a2e1c, exitDist: 16, spawn: 1e9, speed: 3.7, notes: [12], surface: 'carpet', hum: 0, water: 0.016, battery: 0.03, soda: 0.006, ration: 0.002, dark: true, words: 9, grade: 9, smilers: 0, darkDrain: 0.3, hint: 'No light works here. Follow the sound of the sea to a door.' },
 ];
 // the order you play them in: 0, 0.1, 1, 2, 3 (the Poolrooms), 4 (the Office), 6 (Lights Out), Fun, Run, and 94
@@ -764,15 +764,70 @@ function edgeRaw(kind, i, j) {
   if (closetEdge(kind, i, j)) return true;
   { const ni = kind === 0 ? i + 1 : i, nj = kind === 1 ? j + 1 : j, A = inBig(i, j), Bb = inBig(ni, nj);
     if (A || Bb) { if (A && Bb && fdiv(i) === fdiv(ni) && fdiv(j) === fdiv(nj)) return false; return chash(90 + kind, i, j) < 0.7; } } // a hall: open inside, walled round with gaps
-  if (LV === 0) {
-    const d = 0.16 + 0.26 * smooth((cnoise(i * 0.09, j * 0.09, 1) - 0.3) * 2.5);
-    return chash(kind + 1, kind === 0 ? i : Math.floor(i / 3), kind === 0 ? Math.floor(j / 3) : j) < d * 0.7 || chash(kind + 7, i, j) < d * 0.35;
-  }
+  if (LV === 0) return lobbyEdge(kind, i, j);
+  if (LV === 1 && rackEdge(kind, i, j)) return true; // a row of warehouse racking stands along this line
+  if (LV === 2 && boilerEdge(kind, i, j) !== null) return boilerEdge(kind, i, j);
+  if (LV === 2 && zone2(i, j) === 1 && zone2(kind === 0 ? i + 1 : i, kind === 1 ? j + 1 : j) === 1) { // long tunnels with the odd junction
+    if ((kind === 1) === tunAlongX(i, j)) return chash(76 + kind, i, j) > 0.14; return chash(78 + kind, i, j) < 0.03; }
   if (LV === 1) return chash(kind + 1, kind === 0 ? i : Math.floor(i / 4), kind === 0 ? Math.floor(j / 4) : j) < 0.09 || chash(kind + 7, i, j) < 0.05;
   if (LV === 4) return house(i, j) || house(kind === 0 ? i + 1 : i, kind === 1 ? j + 1 : j);
   if (LV === 2) { const north = chash(9, i, j) < 0.5, chosen = kind === 1 ? north : !north; return !(chosen || chash(11 + kind, i, j) < 0.32); }
   if (abyss(i, j) || abyss(kind === 0 ? i + 1 : i, kind === 1 ? j + 1 : j)) return false;
   return poolEdge(kind, i, j);
+}
+// ---- the yellow levels (0, 0.1, Fun, the office, Lights Out): three kinds of place by region. Long hallways (a room wide,
+// with doorways off them), rooms (3x3 cells, 2x2 in the office, a doorway or two in each side), and the old random maze of
+// part-walls between them. The office is all rooms ("no long hallways; doors lead into other offices"); Lights Out is all
+// tight hallways. Doorways are real door-sized gaps in a wall, with a lintel over them.
+const Z0MEMO = new Map();
+function zone0(i, j) { // 1 hallways, 2 maze, 3 rooms
+  if (L.office) return 3; if (L.lightsOut) return 1;
+  const k = i * 65536 + j; let z = Z0MEMO.get(k); if (z !== undefined) return z;
+  const n = cnoise(i * 0.05, j * 0.05, 27); z = n < 0.34 ? 1 : n > 0.64 ? 3 : 2; Z0MEMO.set(k, z); return z;
+}
+const hallAlongX = (i, j) => cnoise(i * 0.04 + 11, j * 0.04 + 23, 28) > 0.5;
+const roomN = () => (L.office ? 2 : 3);
+const roomGap = (kind, line, s) => chash(62 + kind, line, s) < (L.office ? 0.06 : 0.12); // two rooms knocked into one
+function lobbyEdge(kind, i, j) {
+  const ni = kind === 0 ? i + 1 : i, nj = kind === 1 ? j + 1 : j, a = zone0(i, j), b = zone0(ni, nj);
+  if (a !== b) return chash(56 + kind, i, j) > 0.5;
+  if (a === 2) { const d = 0.16 + 0.26 * smooth((cnoise(i * 0.09, j * 0.09, 1) - 0.3) * 2.5);
+    return chash(kind + 1, kind === 0 ? i : Math.floor(i / 3), kind === 0 ? Math.floor(j / 3) : j) < d * 0.7 || chash(kind + 7, i, j) < d * 0.35; }
+  if (a === 1) { if ((kind === 1) === hallAlongX(i, j)) return chash(58 + kind, i, j) > (L.lightsOut ? 0.12 : 0.16); return chash(60 + kind, i, j) < 0.04; }
+  const R = roomN(); if (kind === 0 ? mod(i, R) !== R - 1 : mod(j, R) !== R - 1) return false;
+  const s = kind === 0 ? Math.floor(j / R) : Math.floor(i / R), line = kind === 0 ? i : j, at = kind === 0 ? mod(j, R) : mod(i, R);
+  if (roomGap(kind, line, s)) return false;
+  const d1 = Math.floor(chash(64 + kind, line, s) * R), d2 = chash(66 + kind, line, s) < 0.3 ? Math.floor(chash(68 + kind, line, s) * R) : -1;
+  return at !== d1 && at !== d2;
+}
+// a doorway: { o0, o1 } along the edge from its start, and h, the lintel's height. Near the middle of the edge, so a route
+// from room to room (cell centre to cell centre) always passes through it
+function portal(kind, i, j) {
+  if (LV !== 0 || L.run || edge(kind, i, j)) return null;
+  const ni = kind === 0 ? i + 1 : i, nj = kind === 1 ? j + 1 : j;
+  if (nearStart(i, j) || nearStart(ni, nj) || nearExit(i, j) || nearExit(ni, nj) || inBig(i, j) || inBig(ni, nj) || closet(i, j) || closet(ni, nj)) return null;
+  const a = zone0(i, j), b = zone0(ni, nj); let door = false;
+  if (a !== b) door = chash(70 + kind, i, j) < 0.5;
+  else if (a === 1) door = (kind === 1) === hallAlongX(i, j);
+  else if (a === 3) { const R = roomN(); door = (kind === 0 ? mod(i, R) === R - 1 : mod(j, R) === R - 1) && !roomGap(kind, kind === 0 ? i : j, kind === 0 ? Math.floor(j / R) : Math.floor(i / R)); }
+  if (!door) return null;
+  const cs = L.cs, w = L.office ? 1.0 : 1.15, c = cs / 2 + (chash(72 + kind, i, j) - 0.5) * 0.5;
+  return { o0: c - w / 2, o1: c + w / 2, h: L.office ? 2.1 : 2.2 };
+}
+// ---- Level 1: in places the parking levels give way to a warehouse: rows of pallet racking along x, a gap every fourth bay
+const warehouse = (i, j) => LV === 1 && !inBig(i, j) && cnoise(i * 0.06, j * 0.06, 31) > 0.58;
+const rackEdge = (kind, i, j) => LV === 1 && kind === 1 && mod(i, 4) !== 0 && warehouse(i, j) && warehouse(i, j + 1) && !nearStart(i, j) && !nearStart(i, j + 1) && !nearExit(i, j) && !nearExit(i, j + 1);
+// ---- Level 2: long tunnels in places, and now and then a boiler room: a 3x3 room round one big boiler, two ways in
+const zone2 = (i, j) => (cnoise(i * 0.07, j * 0.07, 33) < 0.4 ? 1 : 2);
+const tunAlongX = (i, j) => cnoise(i * 0.05 - 7, j * 0.05 + 31, 34) > 0.5;
+function boilerRoom(i, j) { const bi = Math.floor(i / 3), bj = Math.floor(j / 3); if (LV !== 2 || (Math.abs(bi) <= 1 && Math.abs(bj) <= 1)) return false; if (bi === Math.floor(exitCell.i / 3) && bj === Math.floor(exitCell.j / 3)) return false; return chash(80, bi, bj) < 0.11; }
+const boilerCenter = (i, j) => boilerRoom(i, j) && mod(i, 3) === 1 && mod(j, 3) === 1;
+function boilerEdge(kind, i, j) { // null where it isn't a boiler room's edge; else whether there's a wall
+  const ni = kind === 0 ? i + 1 : i, nj = kind === 1 ? j + 1 : j, A = boilerRoom(i, j), Bb = boilerRoom(ni, nj);
+  if (!A && !Bb) return null;
+  if (A && Bb && Math.floor(i / 3) === Math.floor(ni / 3) && Math.floor(j / 3) === Math.floor(nj / 3)) return false; // inside the room
+  const along = kind === 0 ? mod(j, 3) : mod(i, 3), side = kind === 0 ? (A ? 0 : 1) : (A ? 2 : 3), bi = Math.floor((A ? i : ni) / 3), bj = Math.floor((A ? j : nj) / 3);
+  return !(along === 1 && chash(82 + side, bi, bj) < 0.55) && !(along === Math.floor(chash(86 + side, bi, bj) * 3) && chash(90 + side, bi, bj) < 0.35);
 }
 // developer mode: Q opens a code pad; the right code lets you fly and pass through walls
 const DEV = { on: false, code: '', lit: false };
@@ -815,6 +870,7 @@ function pillar(i, j) {
   if (LV === 0) return chash(20, i, j) < 0.035 ? 0.32 : 0;
   if (LV === 4) return MOTION.tree(i, j); // a lollipop tree in a garden
   if (LV === 1) return ((i & 1) === 0 && (j & 1) === 0) ? 0.5 : 0;
+  if (LV === 2) return boilerCenter(i, j) ? 0.85 : 0; // a boiler
   if (LV === 3) { if (abyss(i, j)) return mod(i, 4) === 2 && mod(j, 4) === 2 ? 1.6 : 0; const z = poolZone(i, j); return z === 3 ? (mod(i, 2) === 0 && mod(j, 2) === 0 ? 0.34 : 0) : z === 2 && chash(20, i, j) < 0.03 ? 0.4 : 0; }
   return 0;
 }
@@ -969,6 +1025,7 @@ function lightInRaw(i, j) {
   if (LID === 5) return chash(31, i, j) < 0.6 ? { off: chash(32, i, j) < 0.08, flicker: chash(33, i, j) < 0.12 } : null; // fewer, warmer bulbs
   if (LV === 0) return chash(31,i,j)<(nearStart(i,j) ? .81:.59+cnoise(i*.27,j*.27,89)*.3) ? { off: chash(32, i, j) < 0.04, flicker: chash(33, i, j) < 0.07 } : null;
   if (LV === 1) return ((i & 1) || (j & 1)) && chash(31, i, j) < 0.55 ? { off: chash(32, i, j) < 0.1, flicker: chash(33, i, j) < 0.12 } : null;
+  if (LV === 2 && boilerRoom(i, j)) return mod(i, 3) !== 1 && mod(j, 3) !== 1 ? { off: false, flicker: chash(33, i, j) < 0.3 } : null; // a lamp in each corner of a boiler room
   if (LV === 2) return chash(31, i, j) < 0.3 ? { off: chash(32, i, j) < 0.08, flicker: chash(33, i, j) < 0.25 } : null;
   return { off: false, flicker: false };
 }
@@ -1178,6 +1235,51 @@ function wallBox(b, x0, z0, x1, z1, y0, y1, ts) {
   wallFace(b, x0, z1, x1, z1, 0, 1, y0, y1, ts);  // +z face
   wallFace(b, x0, z0, x0, z1, -1, 0, y0, y1, ts); // -x face
   wallFace(b, x1, z1, x1, z0, 1, 0, y0, y1, ts);  // +x face
+}
+// a doorway through a wall (see portal): wall either side, a lintel over the gap, baseboards; in the office a painted frame
+function doorWall(B, kind, line, a0, a1, t, wh, ts, P) {
+  const o0 = a0 + P.o0, o1 = a0 + P.o1, h = P.h, X = (u, o) => (kind === 0 ? [line + o, u] : [u, line + o]);
+  const box = (ua, ub, y0, y1, bucket = B.wall, th = t) => { const [p, q] = X(ua, -th), [r, w] = X(ub, th); wallBox(bucket, Math.min(p, r), Math.min(q, w), Math.max(p, r), Math.max(q, w), y0, y1, ts); };
+  box(a0 - t, o0, 0, wh); box(o1, a1 + t, 0, wh); box(o0, o1, h, wh);
+  const [ax, az] = X(o0, -t), [bx, bz] = X(o1, t); quadN(B.wall, [[ax, h, az], [bx, h, az], [bx, h, bz], [ax, h, bz]], [0, -1, 0], [[0, 0], [1, 0], [1, 0.2], [0, 0.2]], [0.5, 0.5, 0.5, 0.5]);
+  for (const [ua, ub] of [[a0 - t, o0], [o1, a1 + t]]) for (const sd of [-1, 1]) { const [p, q] = X(ua, sd * t), [r, w] = X(ub, sd * (t + 0.02)); trimBox(B.trim, Math.min(p, r), Math.min(q, w), Math.max(p, r), Math.max(q, w), 0.12); }
+  if (L.office) for (const sd of [-1, 1]) { // the door frame, both faces
+    for (const u of [o0 - 0.06, o1]) { const [p, q] = X(u, sd * t), [r, w] = X(u + 0.06, sd * (t + 0.025)); wallBox(B.off1, Math.min(p, r), Math.min(q, w), Math.max(p, r), Math.max(q, w), 0, h + 0.06, ts); }
+    const [p, q] = X(o0 - 0.06, sd * t), [r, w] = X(o1 + 0.06, sd * (t + 0.025)); wallBox(B.off1, Math.min(p, r), Math.min(q, w), Math.max(p, r), Math.max(q, w), h, h + 0.06, ts);
+  }
+}
+// Level 1: a run of pallet racking along a cell edge (the edge counts as a wall): yellow beams on teal uprights, three
+// levels of decking, and boxes, crates and shrink-wrapped pallets on them
+function rackRow(B, x0, x1, z, i, j) {
+  const d = 0.55, top = 3.6, lv = [0.12, 1.3, 2.5];
+  for (const x of [x0 + 0.06, (x0 + x1) / 2]) for (const s of [-1, 1]) box3(B.door, x - 0.045, 0, z + s * d - 0.045, x + 0.045, top, z + s * d + 0.045, 0.85);
+  for (const y of [...lv, top - 0.1]) for (const s of [-1, 1]) box3(B.yellow, x0, y, z + s * d - 0.03, x1, y + 0.11, z + s * d + 0.03, 0.9);
+  for (const y of lv) box3(B.steel, x0, y + 0.11, z - d, x1, y + 0.13, z + d, 0.7);
+  for (let b = 0; b < 2; b++) for (let k = 0; k < 3; k++) {
+    const r = chash(200 + b * 3 + k, i, j), xa = x0 + 0.2 + b * (x1 - x0) / 2, xb = xa + (x1 - x0) / 2 - 0.4, y = lv[k] + 0.13, cap = (k < 2 ? lv[k + 1] : top - 0.1) - y - 0.08;
+    if (r < 0.3) { let x = xa; while (x < xb - 0.3) { const w = 0.35 + chash(210 + Math.floor(x * 7), i, j) * 0.35, hh = Math.min(cap, 0.3 + chash(220 + Math.floor(x * 7), i, j) * 0.5); box3(B.off1, x, y, z - d + 0.1, Math.min(x + w, xb), y + hh, z + d - 0.1, 0.8); if (hh < cap - 0.35 && chash(230 + Math.floor(x * 7), i, j) < 0.5) box3(B.off1, x + 0.05, y + hh, z - d + 0.2, Math.min(x + w, xb) - 0.05, y + hh + 0.3, z + d - 0.2, 0.75); x += w + 0.04; } }
+    else if (r < 0.55) box3(B.sheet, xa + 0.15, y, z - d + 0.12, xb - 0.15, y + Math.min(cap, 1.0), z + d - 0.12, 0.85); // a shrink-wrapped pallet
+    else if (r < 0.7) for (let q = 0; q < 2; q++) box3(B.crate, xa + 0.1 + q * 1.0, y, z - 0.4, xa + 0.95 + q * 1.0, y + Math.min(cap, 0.7), z + 0.4, 0.85);
+  }
+}
+// Level 2: a boiler, floor to near the ceiling, with a domed top, a flue and pipes to the ceiling, a gauge and a valve wheel
+function boiler(B, x, z, wh, i, j) {
+  const R = 0.8, H = Math.min(2.1, wh - 0.5);
+  cylinder(B.pipe, x, 0, z, x, H, z, R, 0.75);
+  for (let k = 0; k < 9; k++) { const a = H + R * 0.55 * Math.sin((k / 9) * Math.PI / 2), b = H + R * 0.55 * Math.sin(((k + 1) / 9) * Math.PI / 2), rr = R * Math.cos(((k + 0.5) / 9) * Math.PI / 2); cylinder(B.pipe, x, a, z, x, b, z, rr, 0.72); } // the domed top
+  for (const y of [0.25, H - 0.2]) cylinder(B.steel, x, y, z, x, y + 0.06, z, R + 0.03, 0.8); // bands
+  cylinder(B.pipe, x, H + R * 0.5, z, x, wh, z, 0.16, 0.6); // flue
+  for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0]]) if (chash(96 + dx + 2 * dz, i, j) < 0.7) { cylinder(B.pipe, x + dx * R * 0.6, H * 0.7, z + dz * R * 0.6, x + dx * (R + 0.5), H * 0.7, z + dz * (R + 0.5), 0.07, 0.6); cylinder(B.pipe, x + dx * (R + 0.5), H * 0.7, z + dz * (R + 0.5), x + dx * (R + 0.5), wh, z + dz * (R + 0.5), 0.07, 0.6); }
+  cylinder(B.steel, x, 1.45, z + R, x, 1.45, z + R + 0.08, 0.13, 0.95); // the gauge
+  cylinder(B.steel, x + R + 0.05, 1.0, z, x + R + 0.12, 1.0, z, 0.2, 0.6); // the valve wheel
+}
+// Level 2: a steel door set in a tunnel wall, on one face, mostly locked (it's decoration)
+function tunnelDoor(B, kind, i, j, x0, z0, x1, z1, t) {
+  const side = chash(98 + kind, i, j) < 0.5 ? -1 : 1, c = kind === 0 ? (z0 + z1) / 2 : (x0 + x1) / 2, line = kind === 0 ? x1 : z1, f = line + side * (t + 0.02), w = 0.45;
+  const bx = (ua, ub, y0, y1, o0, o1, bucket, k) => kind === 0 ? box3(bucket, Math.min(line + side * o0, line + side * o1), y0, ua, Math.max(line + side * o0, line + side * o1), y1, ub, k) : box3(bucket, ua, y0, Math.min(line + side * o0, line + side * o1), ub, y1, Math.max(line + side * o0, line + side * o1), k);
+  bx(c - w - 0.07, c + w + 0.07, 0, 2.08, t, t + 0.03, B.pipe, 0.55); // frame
+  bx(c - w, c + w, 0.02, 2.0, t, t + 0.05, B.door, 0.8); // the door
+  bx(c + w - 0.18, c + w - 0.08, 0.98, 1.06, t + 0.05, t + 0.1, B.steel, 0.95); // handle
 }
 // Level 37: tiled steps down into a pool from side d (see PSTEP): risers facing into the pool, treads between them
 function poolStepsGeo(B, d, x0, z0, x1, z1, ts) {
@@ -1657,6 +1759,7 @@ function underlotDecor(B,i,j,x0,z0,x1,z1,wE,wW,wN,wS,t,wh){
   // floor paint: a dashed yellow line down the aisles, white bay lines off the pillar rows
   const y=.004,lane=(ax,az,bx,bz,white)=>{const v0=white?.04:.54,v1=white?.46:.96;B.lane.quad([ax,y,bz],[bx,y,bz],[bx,y,az],[ax,y,az],[0,1,0],[[0,v0],[(bx-ax+bz-az)/2.4,v0],[(bx-ax+bz-az)/2.4,v1],[0,v1]],fill4(1));};
   if(j&1){ for(let k=0;k<2;k++){const a=x0+.4+k*2.5;lane(a,mz-.06,a+1.6,mz+.06,false);} }
+  if(warehouse(i,j)) return; // the warehouse floor has no parking bays
   if(!(j&1)&&chash(141,i,j)<.8){ for(const xx of [x0+.05,mx+.05]) for(const s of [-1,1]){const za=s<0?mz-2.35:mz+.75,zb=za+1.6;lane(xx-.06,za,xx+.06,zb,true);} }
 }
 function ceilingDetails(B,i,j,x0,z0,wh,hole) {
@@ -1933,7 +2036,8 @@ function* buildChunkGen(cx, cz) {
     }
     if (!wE && archEdge(0, i, j)) archWall(B, 0, x1, z0, z1, t, wh, ts);
     if (!wN && archEdge(1, i, j)) archWall(B, 1, z1, x0, x1, t, wh, ts);
-    if (wN) {
+    if (wN && rackEdge(1, i, j)) rackRow(B, x0, x1, z1, i, j);
+    else if (wN) {
       if (crawlHole(1, i, j) && LV !== 4) ripHole(B, 1, z1, x0 - t, x1 + t, x0 + cs / 2, t, wh, ts, i, j);
       else if (crawlHole(1, i, j)) {
         const xm = x0 + cs / 2;
@@ -1972,6 +2076,7 @@ function* buildChunkGen(cx, cz) {
     const pr = pillar(i, j);
     if (LV === 4) { town94(B, i, j, x0, z0, x1, z1, t, wh, pr); MOTION.decor(B, i, j); }
     else if (pr && L.run) junkPile(B, i, x0 + cs / 2, z0 + cs / 2, pr);
+    else if (pr && LV === 2) boiler(B, x0 + cs / 2, z0 + cs / 2, wh, i, j);
     else if (pr) { const mx = x0 + cs / 2, mz = z0 + cs / 2; wallBox(B.wall, mx - pr, mz - pr, mx + pr, mz + pr, fy, wh, ts);
       if (LV === 0)trimBox(B.trim,mx-pr-.019,mz-pr-.019,mx+pr+.019,mz+pr+.019,.12);
       if (LV === 1) underlotPillar(B, i, j, mx, mz, pr, wh); }
@@ -1979,8 +2084,13 @@ function* buildChunkGen(cx, cz) {
     if(LV===0){ceilingDetails(B,i,j,x0,z0,wh,hole);ceilingGrid(B,i,j,x0,z0,wh,lightIn(i,j),cs);}
     if(LV!==3 && LV!==4 && !L.run) {
       if(wE)utilityWall(B,0,i,j,cs,t,wh,items);
-      if(wN)utilityWall(B,1,i,j,cs,t,wh,items);
+      if(wN && !rackEdge(1,i,j))utilityWall(B,1,i,j,cs,t,wh,items);
     }
+    if (LV === 0 && !L.run) { // doorways
+      if (!wE) { const P = portal(0, i, j); if (P) doorWall(B, 0, x1, z0, z1, t, wh, ts, P); }
+      if (!wN) { const P = portal(1, i, j); if (P) doorWall(B, 1, z1, x0, x1, t, wh, ts, P); }
+    }
+    if (LV === 2) for (const [kind, has] of [[0, wE], [1, wN]]) if (has && chash(94 + kind, i, j) < 0.07 && !crawlHole(kind, i, j)) tunnelDoor(B, kind, i, j, x0, z0, x1, z1, t);
     if (LID === 5) overgrow(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
     if (LID === 6) partyDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh);
     if (L.office) officeDecor(B, i, j, x0, z0, x1, z1, wE, wW, wN, wS, t, wh, items);
@@ -2020,7 +2130,7 @@ function* buildChunkGen(cx, cz) {
     // red arrows that point toward the exit, and scrawled words
     const toExit = (ax, az) => [(exitCell.i + 0.5) * cs - ax, (exitCell.j + 0.5) * cs - az];
     for (const [kind, has] of [[0, wE], [1, wN]]) {
-      if (!has || LV === 3 || crawlHole(kind, i, j)) continue;
+      if (!has || LV === 3 || crawlHole(kind, i, j) || rackEdge(kind, i, j)) continue;
       const r = chash(50 + kind, i, j);
       const dExit = Math.hypot(exitCell.i - i, exitCell.j - j);
       if (r < (LV === 2 ? 0.018 : LV === 1 ? 0.08 : 0.045) && dExit > 4) { // tighter mazes have more walls to paint on, so fewer chances each
@@ -2091,6 +2201,7 @@ function* buildChunkGen(cx, cz) {
   add(B.pipe, MAT.pipe, true); add(B.arrow, MAT.arrow); add(B.water, MAT.water); add(B.deep, MAT.deep);
   if (LV === 4) { add(B.road, MAT.road); add(B.white, MAT.white, true); add(B.iron, MAT.iron, true); add(B.chrome, MAT.chrome, true); for (let k = 0; k < 4; k++) add(B['paint' + k], MAT.paint[k], true); add(B.glass, MAT.carGlass); add(B.tyre, MAT.tyre, true); add(B.milk, MAT.milk, true); add(B.crate, MAT.crate, true);
     add(B.pole, MAT.pole, true); add(B.horn, MAT.horn, true); add(B.stone, MAT.stone, true); add(B.almond, MAT.almond); add(B.rug, MAT.rug); add(B.enamel, MAT.enamel, true); add(B.wood, MAT.wood, true); add(B.sheetW, MAT.sheetW, true); add(B.quilt, MAT.quilt, true); add(B.mirror, MAT.mirror); add(B.shade, MAT.shade); add(B.books, MAT.books); add(B.plank, MAT.plank); add(B.cloth, MAT.cloth || MAT.quilt, true); }
+  if (LV === 1) { add(B.yellow, MAT.yellow, true); add(B.crate, MAT.crate, true); }
   if (L.run) { add(B.sign, MAT.exitSign); add(B.red, MAT.redLamp); add(B.rubber, MAT.rubber, true); add(B.cloth, MAT.cloth, true); add(B.veneer, MAT.veneer, true); add(B.spill, MAT.spill); add(B.blood, MAT.blood); add(B.paintR, MAT.paintR, true); add(B.green, MAT.green, true); add(B.yellow, MAT.yellow, true); }
   const lightMesh = add(B.light, MAT.light);
   for (const w of words) grp.add(w);
@@ -3355,6 +3466,10 @@ function collide(px, pz, r, crawl = false) {
       else boxes.push([i * cs - t, Z - t, (i + 1) * cs + t, Z + t]); }
     const pr = pillar(i, j); if (pr) { const mx = (i + 0.5) * cs, mz = (j + 0.5) * cs; boxes.push([mx - pr - r, mz - pr - r, mx + pr + r, mz + pr + r]); }
     if (L.office) for (const [a, b, c, d] of officeBoxes(i, j)) boxes.push([a - r, b - r, c + r, d + r]);
+    if (LV === 0 && !L.run) for (const kind of [0, 1]) { const P = portal(kind, i, j); if (!P) continue; // the wall either side of a doorway
+      if (kind === 0) { const X = (i + 1) * cs; boxes.push([X - t, j * cs - t, X + t, j * cs + P.o0 + r], [X - t, j * cs + P.o1 - r, X + t, (j + 1) * cs + t]); }
+      else { const Z = (j + 1) * cs; boxes.push([i * cs - t, Z - t, i * cs + P.o0 + r, Z + t], [i * cs + P.o1 - r, Z - t, (i + 1) * cs + t, Z + t]); } }
+    if (LV === 1 && rackEdge(1, i, j)) { const Z = (j + 1) * cs; boxes.push([i * cs - r, Z - 0.6 - r, (i + 1) * cs + r, Z + 0.6 + r]); } // racking is deep
     if (LV === 3) { // the jambs either side of an arched doorway
       if (archEdge(0, i, j)) { const X = (i + 1) * cs; boxes.push([X - t, j * cs - t, X + t, j * cs + ARCH.side + r], [X - t, (j + 1) * cs - ARCH.side - r, X + t, (j + 1) * cs + t]); }
       if (archEdge(1, i, j)) { const Z = (j + 1) * cs; boxes.push([i * cs - t, Z - t, i * cs + ARCH.side + r, Z + t], [(i + 1) * cs - ARCH.side - r, Z - t, (i + 1) * cs + t, Z + t]); }
@@ -4193,7 +4308,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   if (L.outdoor && !GRASS.mesh && !software) buildGrass();
   acoustics?.set(LV); seed = netSeed || Math.floor(Math.random() * 1e6) + 1;
   for (const c of chunks.values()) disposeChunk(c);
-  chunks.clear(); JOBS.clear(); LSW.clear(); MAPMEMO.big.clear(); MAPMEMO.closet.clear(); POOLMEMO.zone.clear(); POOLMEMO.cell.clear(); POOLMEMO.steps.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear(); officeCache.clear();
+  chunks.clear(); JOBS.clear(); LSW.clear(); MAPMEMO.big.clear(); MAPMEMO.closet.clear(); Z0MEMO.clear(); POOLMEMO.zone.clear(); POOLMEMO.cell.clear(); POOLMEMO.steps.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear(); officeCache.clear();
   if (netExit) exitCell = { i: netExit[0], j: netExit[1] };
   else if (L.run) exitCell = { i: L.exitDist, j: 0 };
   else { const a = Math.random() * Math.PI * 2, d = L.exitDist + Math.floor(Math.random() * 5); exitCell = { i: Math.round(Math.cos(a) * d), j: Math.round(Math.sin(a) * d) }; }
@@ -5520,4 +5635,4 @@ function stirWater(dt) {
   water.update(dt, player.x, player.z, on);
 }
 // for automated checks: jump levels and poke the creature
-window.__debug = { RUNL, MOTION, poseMonster, get creatureMesh() { return creatureMesh; }, setTime: (v) => { levelTime = v; }, get levelTime() { return levelTime; }, beginLevel, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; }, ENTITIES, entityOf, entityOfMesh, meet, die, poolZone, archEdge, poolSteps, poolCell, flooded, skylight, edge, floorAt, get DEATH() { return DEATH; }, get transT() { return transT; }, get metCard() { return metCard; } };
+window.__debug = { RUNL, MOTION, poseMonster, get creatureMesh() { return creatureMesh; }, setTime: (v) => { levelTime = v; }, get levelTime() { return levelTime; }, beginLevel, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; }, ENTITIES, entityOf, entityOfMesh, meet, die, zone0, portal, rackEdge, warehouse, boilerCenter, zone2, poolZone, archEdge, poolSteps, poolCell, flooded, skylight, edge, floorAt, get DEATH() { return DEATH; }, get transT() { return transT; }, get metCard() { return metCard; } };
