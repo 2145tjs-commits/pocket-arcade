@@ -198,7 +198,7 @@ function startMatch(m) {
 // ---------- combat ----------
 function attack(b, angle, aimDist, isSuper) {
   const def = isSuper ? b.H.super : b.H.attack;
-  b.aim = angle; b.lastAttack = matchT; b.revealT = 1.2;
+  b.aim = angle; b.lastAttack = matchT; b.lastShot = matchT; b.revealT = 1.2; if (isSuper) b.lastSuper = matchT;
   const cs = Math.cos(angle), sn = Math.sin(angle), mult = b.dmgMult * b.baseDmg;
   const bullet = (a, extra = {}) => shots.push({ x: b.x + Math.cos(a) * 22, y: b.y + Math.sin(a) * 22, vx: Math.cos(a) * def.speed, vy: Math.sin(a) * def.speed,
     range: def.range, trav: 0, dmg: def.dmg * mult, owner: b, team: b.team, r: def.r || 6, color: def.color, pierce: !!def.pierce, breakWalls: !!def.breakWalls,
@@ -556,7 +556,8 @@ const msg = { text: "", sub: "", color: "#fff", t: 0 };
 function say(text, sub, color, t) { Object.assign(msg, { text, sub, color, t }); }
 
 // Hero art: drawn with shapes, facing the viewer, weapon pointing along the aim.
-function drawHero(c, id, x, y, aim, scale = 1, hop = 0) {
+function drawHero(c, id, x, y, aim, scale = 1, hop = 0, st) {
+  if (window.PRHeroArt) { PRHeroArt.draw(c, id, x, y, aim, scale, hop, st); return; } // the cel-shaded cartoon fighters (heroart.js)
   c.save(); c.translate(x, y - hop); c.scale(scale, scale);
   const left = Math.cos(aim) < 0;
   const ball = (px, py, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(px, py, r, 0, Math.PI * 2); c.fill(); };
@@ -677,7 +678,7 @@ function drawBrawler(b) {
   ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.beginPath(); ctx.ellipse(b.x, b.y + 20, 20, 8, 0, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = b === player ? "#7cf7a8" : ally ? "#4fa3ff" : "#ff5c5c"; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.ellipse(b.x, b.y + 20, 22, 9, 0, 0, Math.PI * 2); ctx.stroke();
-  drawHero(ctx, b.hero, b.x, b.y, b.aim, 1, b.hop || 0);
+  drawHero(ctx, b.hero, b.x, b.y, b.aim, 1, b.hop || 0, { t: matchT + (b.sx || 0) * 0.01, moving: Math.hypot(b.vx || 0, b.vy || 0) > 25, vx: b.vx || 0, attack: matchT - (b.lastShot ?? -9), hurt: matchT - b.lastHurt, super: matchT - (b.lastSuper ?? -9) });
   if (b.stunT > 0) { ctx.fillStyle = "#ffe14a"; for (let k = 0; k < 3; k++) { const a = matchT * 6 + k * 2.1; circle(b.x + Math.cos(a) * 16, b.y - 44 + Math.sin(a) * 4, 3); ctx.fill(); } }
   if (b.dash && b.dash.t > 0) { ctx.strokeStyle = "rgba(124,200,255,0.8)"; ctx.lineWidth = 3; circle(b.x, b.y, 26); ctx.stroke(); }
   // name, health, gems
@@ -841,7 +842,7 @@ function heroCard(id, size) {
   const g = c.getContext("2d"); g.scale(2, 2);
   const grd = g.createRadialGradient(size / 2, size * 0.45, 4, size / 2, size / 2, size * 0.7); grd.addColorStop(0, "#5b6bd6"); grd.addColorStop(1, "#1e2350");
   g.fillStyle = grd; g.fillRect(0, 0, size, size);
-  drawHero(g, id, size / 2, size * 0.58, -0.3, size / 70);
+  drawHero(g, id, size / 2, size * 0.6, -0.3, size / 70, 0, { t: 1.3, mood: "happy" });
   return c;
 }
 function renderOptions() {
