@@ -27,23 +27,28 @@ function rng(seed) {
 const HEROES = {
   rex: { name: "Rex", role: "Close-range blaster", blurb: "A punk kid with a scatter-blaster. Devastating up close.", unlock: 0,
     hp: 3800, speed: 180,
-    attack: { kind: "spread", pellets: 5, spread: 0.55, range: 300, speed: 900, dmg: 260, reload: 1.4, r: 6, color: "#ffb347" },
+    attack: { name: "Scatter Blaster", kind: "spread", pellets: 5, spread: 0.55, range: 300, speed: 900, dmg: 260, reload: 1.4, r: 6, color: "#ffb347" },
+    alt: { name: "Slug Shot", note: "One heavy slug that shoves them back", kind: "bolt", range: 380, speed: 1050, dmg: 1050, reload: 1.6, r: 9, knock: 200, color: "#ff8a3d" },
     super: { name: "Big Bang", kind: "spread", pellets: 9, spread: 0.75, range: 340, speed: 950, dmg: 340, r: 7, color: "#ff6a2b", breakWalls: true, knock: 260, cost: 4200 } },
   nova: { name: "Nova", role: "Long-range sharpshooter", blurb: "A space ranger with a laser bow. Hits hard from far away.", unlock: 0,
     hp: 2700, speed: 170,
-    attack: { kind: "bolt", range: 560, speed: 1300, dmg: 950, reload: 1.6, r: 6, color: "#5ff7ff" },
+    attack: { name: "Laser Bow", kind: "bolt", range: 560, speed: 1300, dmg: 950, reload: 1.6, r: 6, color: "#5ff7ff" },
+    alt: { name: "Volley Bow", note: "Three lighter arrows in a tight fan", kind: "spread", pellets: 3, spread: 0.2, range: 500, speed: 1350, dmg: 400, reload: 1.5, r: 5, color: "#9ffcff" },
     super: { name: "Starlance", kind: "bolt", range: 720, speed: 1800, dmg: 1700, r: 13, pierce: true, color: "#ffffff", cost: 3200 } },
   gumbo: { name: "Gumbo", role: "Heavy brawler", blurb: "A friendly stone golem. Huge health, huge punches.", unlock: 300,
     hp: 6200, speed: 165,
-    attack: { kind: "punch", range: 115, arc: 1.3, dmg: 1250, reload: 1.2 },
+    attack: { name: "Stone Fists", kind: "punch", range: 115, arc: 1.3, dmg: 1250, reload: 1.2 },
+    alt: { name: "Boulder Toss", note: "Lob a rock over walls that bursts on landing", kind: "lob", range: 320, dmg: 1050, radius: 70, reload: 1.6, color: "#a9acb6", flight: 0.55 },
     super: { name: "Rock Drop", kind: "leap", range: 380, dmg: 1500, radius: 115, stun: 0.9, breakWalls: true, cost: 4000 } },
   pippa: { name: "Pippa", role: "Bubble thrower", blurb: "A young witch whose bubble bombs fly over walls.", unlock: 500,
     hp: 2600, speed: 170,
-    attack: { kind: "lob", range: 400, dmg: 1100, radius: 65, reload: 1.5, color: "#c77dff", flight: 0.6 },
+    attack: { name: "Bubble Bombs", kind: "lob", range: 400, dmg: 1100, radius: 65, reload: 1.5, color: "#c77dff", flight: 0.6 },
+    alt: { name: "Fizz Wand", note: "Quick pairs of bubbles fired straight ahead", kind: "twin", range: 380, speed: 950, dmg: 430, reload: 1.0, r: 7, color: "#e3c8ff" },
     super: { name: "Bubble Storm", kind: "zone", range: 420, radius: 140, dps: 700, slow: 0.5, dur: 4, cost: 3600 } },
   zip: { name: "Zip", role: "Speedy skirmisher", blurb: "A zippy little robot with twin blasters and a damaging dash.", unlock: 800,
     hp: 3000, speed: 198,
-    attack: { kind: "twin", range: 420, speed: 1200, dmg: 440, reload: 1.0, r: 5, color: "#7cc8ff" },
+    attack: { name: "Twin Blasters", kind: "twin", range: 420, speed: 1200, dmg: 440, reload: 1.0, r: 5, color: "#7cc8ff" },
+    alt: { name: "Spark Scatter", note: "A short burst of four sparks, great up close", kind: "spread", pellets: 4, spread: 0.42, range: 250, speed: 1100, dmg: 330, reload: 1.1, r: 5, color: "#a8f0ff" },
     super: { name: "Overdrive", kind: "dash", range: 330, dmg: 950, cost: 3000 } },
 };
 const HERO_IDS = Object.keys(HEROES);
@@ -58,7 +63,7 @@ const DIFFS = [
 ];
 
 // ---------- save ----------
-const save = { trophies: 0, coins: 0, unlocked: ["rex", "nova"], selected: "rex", wins: 0, difficulty: 1, mapCrystal: "random", mapShowdown: "random" };
+const save = { trophies: 0, coins: 0, unlocked: ["rex", "nova"], selected: "rex", wins: 0, difficulty: 1, mapCrystal: "random", mapShowdown: "random", mapBanner: "random", mapTotem: "random", weapons: {} };
 try { Object.assign(save, JSON.parse(localStorage.getItem("pocket-rumble") || "{}")); } catch { /* storage unavailable */ }
 function persist() { try { localStorage.setItem("pocket-rumble", JSON.stringify(save)); } catch { /* ignore */ } }
 
@@ -113,10 +118,15 @@ function buildMap(mode, name) {
   for (let k = 0; k < W * H; k++) if (t[k] === CRATE) crateHp.set(k, 2400);
   map = { W, H, t, crateHp, pw: W * T, ph: H * T, mode, name, theme: THEMES[def.theme] };
 }
-function chooseMap(mode) {
-  const pickName = mode === "crystal" ? save.mapCrystal : save.mapShowdown;
-  return MAPS[mode][pickName] ? pickName : pick(Object.keys(MAPS[mode]));
+const isTeamMode = (m = mode) => m === "crystal" || m === "banner" || m === "totem";
+const layoutOf = (m) => (m === "showdown" ? "showdown" : "crystal");
+function chooseMap(m) {
+  const pickName = { crystal: save.mapCrystal, showdown: save.mapShowdown, banner: save.mapBanner, totem: save.mapTotem }[m], L = MAPS[layoutOf(m)];
+  return L[pickName] ? pickName : pick(Object.keys(L));
 }
+// Banner Run: each team has a banner at its base; carry theirs back to yours. Totem Hold: keep the totem to yourselves.
+let banners = [], caps = [0, 0], totem = { x: 0, y: 0, r: 95, meter: [0, 0], owner: -1, contested: false };
+const BANNER_CAPS = 3, TOTEM_GOAL = 100;
 const tileAt = (x, y) => {
   const tx = Math.floor(x / T), ty = Math.floor(y / T);
   if (tx < 0 || ty < 0 || tx >= map.W || ty >= map.H) return WALL;
@@ -157,20 +167,22 @@ const mouse = { x: VW / 2, y: VH / 2, down: false, right: false };
 const keys = new Set();
 
 function makeBrawler(hero, team, x, y, isPlayer, name) {
-  const H = HEROES[hero];
-  return { hero, H, team, x, y, sx: x, sy: y, hp: H.hp, maxHp: H.hp, ammo: 3, cd: 0, superCharge: 0, aim: team === 0 ? -Math.PI / 2 : Math.PI / 2,
+  const H = HEROES[hero], alt = isPlayer ? save.weapons[hero] === 1 : Math.random() < 0.5;
+  return { hero, H, atk: alt && H.alt ? H.alt : H.attack, team, x, y, sx: x, sy: y, hp: H.hp, maxHp: H.hp, ammo: 3, cd: 0, superCharge: 0, aim: team === 0 ? -Math.PI / 2 : Math.PI / 2,
     vx: 0, vy: 0, alive: true, respawnT: 0, isPlayer, name, crystals: 0, cubes: 0, dmgMult: 1, lastHurt: -9, lastAttack: -9, revealT: 0,
     stunT: 0, slow: 1, leap: null, dash: null, twinFlip: 1, think: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, kills: 0, aimErr: 0,
     spd: isPlayer ? 1 : DIFFS[save.difficulty].speed, baseDmg: isPlayer ? 1 : DIFFS[save.difficulty].dmg, seenT: 0, lastTarget: null };
 }
 
 function startMatch(m) {
-  mode = m; buildMap(m, chooseMap(m));
+  mode = m; buildMap(layoutOf(m), chooseMap(m)); map.mode = m;
+  banners = []; caps = [0, 0]; Object.assign(totem, { x: map.pw / 2, y: map.ph / 2, meter: [0, 0], owner: -1, contested: false });
+  if (m === "banner") for (const t of [0, 1]) { const hy = t === 0 ? map.ph - 1.6 * T : 1.6 * T; banners.push({ team: t, hx: map.pw / 2, hy, x: map.pw / 2, y: hy, state: "home", carrier: null, dropT: 0 }); }
   brawlers = []; shots = []; zones = []; crystals = []; cubes = []; parts = []; numbers = []; feed = []; rankOrder = [];
   matchT = 0; countdown = 0; countTeam = -1; mineT = 3; shake = 0; resultShown = false;
   const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
   const botHero = () => pick(HERO_IDS);
-  if (m === "crystal") {
+  if (isTeamMode(m)) {
     timeLeft = 150;
     const cx = map.pw / 2;
     const spots = [[-70, 0], [0, 30], [70, 0]];
@@ -191,13 +203,13 @@ function startMatch(m) {
   cam.x = player.x; cam.y = player.y;
   running = true;
   hideAll();
-  say(m === "crystal" ? "CRYSTAL RUSH" : "LAST STAND", `${map.name} · ${DIFFS[save.difficulty].name} bots`, "#ffd84f", 2.6);
+  say({ crystal: "CRYSTAL RUSH", showdown: "LAST STAND", banner: "BANNER RUN", totem: "TOTEM HOLD" }[m], `${map.name} · ${DIFFS[save.difficulty].name} bots`, "#ffd84f", 2.6);
   tone(523, 0.12, "triangle", 0.1); setTimeout(() => tone(784, 0.18, "triangle", 0.1), 120);
 }
 
 // ---------- combat ----------
 function attack(b, angle, aimDist, isSuper) {
-  const def = isSuper ? b.H.super : b.H.attack;
+  const def = isSuper ? b.H.super : b.atk;
   b.aim = angle; b.lastAttack = matchT; b.lastShot = matchT; b.revealT = 1.2; if (isSuper) b.lastSuper = matchT;
   const cs = Math.cos(angle), sn = Math.sin(angle), mult = b.dmgMult * b.baseDmg;
   const bullet = (a, extra = {}) => shots.push({ x: b.x + Math.cos(a) * 22, y: b.y + Math.sin(a) * 22, vx: Math.cos(a) * def.speed, vy: Math.sin(a) * def.speed,
@@ -258,9 +270,10 @@ function die(o, src) {
   if (src) src.kills++;
   feed.unshift({ text: `${src ? src.name : "The gas"} ⚔ ${o.name}`, t: 4, mine: src === player || o === player });
   if (feed.length > 4) feed.pop();
-  if (mode === "crystal") {
+  if (isTeamMode()) {
     for (let k = 0; k < o.crystals; k++) spawnCrystal(o.x, o.y);
     o.crystals = 0; o.respawnT = 4;
+    for (const bn of banners) if (bn.carrier === o) { bn.carrier = null; bn.state = "dropped"; bn.x = o.x; bn.y = o.y; bn.dropT = 8; say("BANNER DROPPED", "", bn.team === player.team ? "#4fa3ff" : "#ff8a5b", 1.2); }
   } else {
     for (let k = 0; k < Math.max(1, o.cubes); k++) cubes.push({ x: o.x + (Math.random() - 0.5) * 40, y: o.y + (Math.random() - 0.5) * 40 });
     rankOrder.unshift(o);
@@ -319,13 +332,26 @@ function botUpdate(b, dt) {
   const enemies = brawlers.filter((o) => o.alive && o.team !== b.team && visibleTo(b, o));
   let target = null, td = D.sight;
   for (const o of enemies) { const d = dist(o, b); if (d < td) { td = d; target = o; } }
-  const def = b.H.attack;
+  const def = b.atk;
   const range = def.kind === "punch" ? def.range : def.range * 0.9;
   let gx = b.x, gy = b.y, wantMove = true;
   b.strafeT -= dt; if (b.strafeT <= 0) { b.strafe *= -1; b.strafeT = 0.6 + Math.random() * 1.2; }
   const lowHp = b.hp < b.maxHp * 0.3;
 
-  if (mode === "crystal") {
+  if (mode === "banner") {
+    const mine = banners[b.team], theirs = banners[1 - b.team], role = brawlers.indexOf(b) % 3; // one of each team guards, two go raiding
+    if (theirs.carrier === b) { gx = mine.hx + b.strafe * 30; gy = mine.hy; }
+    else if (mine.carrier) { gx = mine.carrier.x; gy = mine.carrier.y; }
+    else if (mine.state === "dropped") { gx = mine.x; gy = mine.y; }
+    else if (target && td < 380) { gx = target.x; gy = target.y; }
+    else if (role === 0) { gx = mine.hx + b.strafe * 90; gy = mine.hy + (b.team === 0 ? -100 : 100); }
+    else if (theirs.carrier) { gx = theirs.carrier.x + b.strafe * 50; gy = theirs.carrier.y; }
+    else { gx = theirs.x; gy = theirs.y; }
+  } else if (mode === "totem") {
+    const onIt = Math.hypot(b.x - totem.x, b.y - totem.y) < totem.r * 0.8;
+    if (target && td < 420 && (onIt || td < 220)) { gx = target.x; gy = target.y; }
+    else { gx = totem.x + b.strafe * 45; gy = totem.y + (b.team === 0 ? 30 : -30); if (onIt && !target) wantMove = Math.random() < 0.3; }
+  } else if (mode === "crystal") {
     const myTeam = brawlers.filter((o) => o.team === b.team).reduce((s, o) => s + o.crystals, 0);
     const home = { x: map.pw / 2, y: b.team === 0 ? map.ph - 3 * T : 3 * T };
     if ((b.crystals >= 3 && myTeam >= 8) || (lowHp && b.crystals > 0)) { gx = home.x + b.strafe * 60; gy = home.y; }
@@ -396,11 +422,11 @@ function update(dt) {
   const wmx = mouse.x - VW / 2 + cam.x, wmy = mouse.y - VH / 2 + cam.y;
   for (const b of brawlers) {
     if (!b.alive) {
-      if (mode === "crystal") { b.respawnT -= dt; if (b.respawnT <= 0) Object.assign(b, { alive: true, hp: b.maxHp, x: b.sx, y: b.sy, ammo: 3, vx: 0, vy: 0, stunT: 0 }); }
+      if (isTeamMode()) { b.respawnT -= dt; if (b.respawnT <= 0) Object.assign(b, { alive: true, hp: b.maxHp, x: b.sx, y: b.sy, ammo: 3, vx: 0, vy: 0, stunT: 0 }); }
       continue;
     }
     b.cd -= dt; b.revealT = Math.max(0, b.revealT - dt); b.stunT = Math.max(0, b.stunT - dt);
-    b.ammo = Math.min(3, b.ammo + dt / b.H.attack.reload);
+    b.ammo = Math.min(3, b.ammo + dt / b.atk.reload);
     if (matchT - b.lastHurt > 3 && matchT - b.lastAttack > 3 && b.hp < b.maxHp) b.hp = Math.min(b.maxHp, b.hp + b.maxHp * 0.13 * dt);
     b.slow = 1;
     for (const z of zones) if (z.team !== b.team && Math.hypot(b.x - z.x, b.y - z.y) < z.r) { b.slow = z.slow; hurt(b, z.dps * dt, z.owner); if (!b.alive) break; }
@@ -440,7 +466,7 @@ function update(dt) {
       if (superPressed && b.superCharge >= 1) { b.superCharge = 0; attack(b, b.aim, aimDist, true); }
     } else [mx, my] = botUpdate(b, dt);
     superPressed = false;
-    const sp = b.H.speed * b.slow * b.spd;
+    const sp = b.H.speed * b.slow * b.spd * (banners.some((bn) => bn.carrier === b) ? 0.88 : 1);
     b.vx += (mx * sp - b.vx) * Math.min(1, 12 * dt); b.vy += (my * sp - b.vy) * Math.min(1, 12 * dt);
     b.x += b.vx * dt; resolve(b, 20); b.y += b.vy * dt; resolve(b, 20);
   }
@@ -504,7 +530,36 @@ function update(dt) {
   for (let k = numbers.length - 1; k >= 0; k--) { const n = numbers[k]; n.t -= dt; n.y -= 40 * dt; if (n.t <= 0) numbers.splice(k, 1); }
 
   // mode rules
-  if (mode === "crystal") {
+  if (mode === "banner") {
+    timeLeft -= dt;
+    for (const bn of banners) {
+      if (bn.carrier) { bn.x = bn.carrier.x; bn.y = bn.carrier.y - 4; bn.carrier.revealT = Math.max(bn.carrier.revealT, 0.3);
+        const home = banners[bn.carrier.team];
+        if (Math.hypot(bn.carrier.x - home.hx, bn.carrier.y - home.hy) < 46) { // captured
+          caps[bn.carrier.team]++; const t = bn.carrier.team; bn.carrier = null; bn.state = "home"; bn.x = bn.hx; bn.y = bn.hy;
+          say(t === player.team ? "CAPTURED!" : "THEY CAPTURED", `${caps[0]} – ${caps[1]}`, t === player.team ? "#4fa3ff" : "#ff5c5c", 1.8);
+          burst(home.hx, home.hy, t === 0 ? "#4fa3ff" : "#ff5c5c", 40); tone(t === player.team ? 880 : 260, 0.3, "triangle", 0.1);
+          if (caps[t] >= BANNER_CAPS) return endMatch(t === player.team ? "win" : "loss");
+        }
+        continue;
+      }
+      if (bn.state === "dropped") { bn.dropT -= dt; if (bn.dropT <= 0) { bn.state = "home"; bn.x = bn.hx; bn.y = bn.hy; } }
+      for (const o of brawlers) {
+        if (!o.alive || Math.hypot(o.x - bn.x, o.y - bn.y) > 28) continue;
+        if (o.team !== bn.team && !banners.some((q) => q.carrier === o)) { bn.carrier = o; bn.state = "carried"; tone(660, 0.12, "square", 0.06); if (o.team === player.team) say("YOU HAVE THEIR BANNER", "Carry it home!", "#ffd84f", 1.4); else say("THEY TOOK YOUR BANNER", "", "#ff5c5c", 1.2); break; }
+        if (o.team === bn.team && bn.state === "dropped") { bn.state = "home"; bn.x = bn.hx; bn.y = bn.hy; tone(520, 0.1, "triangle", 0.06); break; }
+      }
+    }
+    if (timeLeft <= 0) return endMatch(caps[player.team] > caps[1 - player.team] ? "win" : caps[player.team] < caps[1 - player.team] ? "loss" : "draw");
+  } else if (mode === "totem") {
+    timeLeft -= dt;
+    const n = [0, 0]; for (const b of brawlers) if (b.alive && Math.hypot(b.x - totem.x, b.y - totem.y) < totem.r) n[b.team]++;
+    totem.contested = n[0] > 0 && n[1] > 0; totem.owner = totem.contested ? -1 : n[0] ? 0 : n[1] ? 1 : -1;
+    if (totem.owner >= 0) { const before = Math.floor(totem.meter[totem.owner] / 10); totem.meter[totem.owner] = Math.min(TOTEM_GOAL, totem.meter[totem.owner] + dt * (2.3 + 0.9 * (n[totem.owner] - 1)));
+      if (Math.floor(totem.meter[totem.owner] / 10) !== before) tone(totem.owner === player.team ? 700 : 300, 0.06, "square", 0.04);
+      if (totem.meter[totem.owner] >= TOTEM_GOAL) return endMatch(totem.owner === player.team ? "win" : "loss"); }
+    if (timeLeft <= 0) { const a = totem.meter[player.team], c = totem.meter[1 - player.team]; return endMatch(a > c + 0.5 ? "win" : c > a + 0.5 ? "loss" : "draw"); }
+  } else if (mode === "crystal") {
     mineT -= dt;
     if (mineT <= 0) { mineT = 6; spawnCrystal(map.pw / 2, map.ph / 2); }
     timeLeft -= dt;
@@ -629,10 +684,21 @@ function drawMap() {
   if (!showdown) {
     ctx.fillStyle = "rgba(61,155,255,0.14)"; ctx.fillRect(0, map.ph - 4 * T, map.pw, 4 * T);
     ctx.fillStyle = "rgba(255,92,92,0.14)"; ctx.fillRect(0, 0, map.pw, 4 * T);
+    if (mode === "totem") { // the totem: a carved stone post in a glowing ring that takes the holding team's colour
+      const tc = totem.owner === 0 ? "79,163,255" : totem.owner === 1 ? "255,92,92" : totem.contested ? "255,216,79" : "255,255,255";
+      ctx.fillStyle = `rgba(${tc},0.14)`; circle(totem.x, totem.y, totem.r); ctx.fill();
+      ctx.setLineDash([12, 8]); ctx.lineDashOffset = -matchT * 30; ctx.strokeStyle = `rgba(${tc},0.85)`; ctx.lineWidth = 4; circle(totem.x, totem.y, totem.r); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (mode === "banner") for (const bn of banners) { // each base: a round pad marking where the banner stands
+      const col = bn.team === 0 ? "79,163,255" : "255,92,92";
+      ctx.fillStyle = `rgba(${col},0.22)`; circle(bn.hx, bn.hy, 46); ctx.fill(); ctx.strokeStyle = `rgba(${col},0.8)`; ctx.lineWidth = 3; circle(bn.hx, bn.hy, 46); ctx.stroke();
+    }
+    if (mode !== "crystal") { /* no crystal mine */ } else {
     // crystal mine
     const mx = map.pw / 2, my = map.ph / 2;
     ctx.fillStyle = "#5b4a6b"; circle(mx, my, 30); ctx.fill(); ctx.fillStyle = "#3a2e45"; circle(mx, my, 20); ctx.fill();
     ctx.fillStyle = "#c77dff"; for (let k = 0; k < 5; k++) { const a = k * 1.256 + matchT * 0.5; circle(mx + Math.cos(a) * 24, my + Math.sin(a) * 24, 4); ctx.fill(); }
+    }
   }
   const t = performance.now() / 1000;
   for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
@@ -768,7 +834,7 @@ function drawBrawler(b) {
 
 function drawAim() {
   if (!player.alive || player.leap) return;
-  const def = player.H.attack, a = player.aim, wmx = mouse.x - VW / 2 + cam.x, wmy = mouse.y - VH / 2 + cam.y;
+  const def = player.atk, a = player.aim, wmx = mouse.x - VW / 2 + cam.x, wmy = mouse.y - VH / 2 + cam.y;
   ctx.save(); ctx.translate(player.x, player.y); ctx.rotate(a);
   ctx.fillStyle = "rgba(255,255,255,0.14)";
   if (def.kind === "spread") { ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, def.range, -def.spread / 2, def.spread / 2); ctx.closePath(); ctx.fill(); }
@@ -799,8 +865,54 @@ function drawWorld() {
     ctx.fillStyle = "#3fbf6f"; rr(c.x - 10, c.y - 10, 20, 20, 4); ctx.fill(); ctx.fillStyle = "#9dffc2"; rr(c.x - 6, c.y - 8, 12, 6, 2); ctx.fill();
   }
   drawAim();
+  const drawTotem = () => { // a carved two-headed stone totem; its eyes and gem take the colour of whoever holds it
+    const X = totem.x, Y = totem.y, col = totem.owner === 0 ? "#4fa3ff" : totem.owner === 1 ? "#ff5c5c" : totem.contested ? "#ffd84f" : "#d8d2c4";
+    const lit = totem.owner >= 0 || (totem.contested && Math.sin(matchT * 18) > 0), ink = "#2a2230", stone = "#a39a8f", side = "#7c7369", top = "#c4bcb0";
+    ctx.fillStyle = "rgba(0,0,0,0.28)"; ctx.beginPath(); ctx.ellipse(X + 4, Y + 18, 30, 10, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = ink; ctx.lineJoin = "round";
+    ctx.fillStyle = side; ctx.beginPath(); ctx.ellipse(X, Y + 12, 27, 10, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); // plinth
+    ctx.fillStyle = top; ctx.beginPath(); ctx.ellipse(X, Y + 8, 25, 8, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    const block = (y0, y1, w, wings) => {
+      if (wings) for (const sd of [-1, 1]) { ctx.fillStyle = sd < 0 ? stone : side; ctx.beginPath(); ctx.moveTo(X + sd * w, y0 + 4); ctx.lineTo(X + sd * (w + 15), y0 - 4); ctx.lineTo(X + sd * (w + 11), y0 + 10); ctx.lineTo(X + sd * w, y0 + 16); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+      ctx.fillStyle = stone; rr(X - w, y0, w * 2, y1 - y0, 5); ctx.fill();
+      ctx.save(); rr(X - w, y0, w * 2, y1 - y0, 5); ctx.clip(); ctx.fillStyle = side; ctx.fillRect(X + w * 0.45, y0, w, y1 - y0); ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.fillRect(X - w, y0, w * 2, 3); ctx.restore();
+      rr(X - w, y0, w * 2, y1 - y0, 5); ctx.stroke();
+      const ey = y0 + (y1 - y0) * 0.36, mw = w * 0.55; // carved brow, glowing eyes and a toothy mouth
+      ctx.strokeStyle = "#5a5149"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X - w + 4, ey - 6); ctx.lineTo(X - 2, ey - 2); ctx.moveTo(X + 2, ey - 2); ctx.lineTo(X + w - 4, ey - 6); ctx.stroke();
+      ctx.save(); if (lit) { ctx.shadowColor = col; ctx.shadowBlur = 12 + Math.sin(matchT * 5) * 3; } ctx.fillStyle = lit ? col : "#3a3236";
+      for (const sd of [-1, 1]) { ctx.beginPath(); ctx.ellipse(X + sd * w * 0.42, ey + 1, 3.6, 2.6, 0, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+      const my = y0 + (y1 - y0) * 0.7; ctx.fillStyle = "#3a3236"; rr(X - mw, my - 3.5, mw * 2, 7, 2.5); ctx.fill();
+      ctx.fillStyle = "#e9e3d6"; for (let k = 0; k < 4; k++) ctx.fillRect(X - mw + 1.5 + k * (mw * 2 - 3) / 4, my - 3.5, (mw * 2 - 3) / 4 - 1.5, 3);
+      ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
+    };
+    block(Y - 22, Y + 8, 16, false);
+    block(Y - 50, Y - 22, 14, true);
+    const gy = Y - 64 + Math.sin(matchT * 2.4) * 3; // the floating gem
+    ctx.save(); if (lit) { ctx.shadowColor = col; ctx.shadowBlur = 16; }
+    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(X, gy - 9); ctx.lineTo(X + 7, gy); ctx.lineTo(X, gy + 9); ctx.lineTo(X - 7, gy); ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.beginPath(); ctx.moveTo(X, gy - 9); ctx.lineTo(X - 7, gy); ctx.lineTo(X - 1, gy); ctx.closePath(); ctx.fill();
+  };
+  const drawBanner = (bn, x, base, topY) => { // a pole with a swallow-tail banner in the team colour
+    const col = bn.team === 0 ? "#4fa3ff" : "#ff5c5c", wv = Math.sin(matchT * 6 + bn.team) * 3, y = topY + 34;
+    ctx.strokeStyle = "#2a1f18"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x, base); ctx.lineTo(x, topY); ctx.stroke();
+    ctx.strokeStyle = "#d9c7a8"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, base); ctx.lineTo(x, topY); ctx.stroke();
+    ctx.fillStyle = col; ctx.strokeStyle = "#1c1428"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x + 1, y - 33); ctx.quadraticCurveTo(x + 16, y - 33 + wv, x + 30, y - 31 + wv); ctx.lineTo(x + 22, y - 23 + wv * 0.6); ctx.lineTo(x + 30, y - 15 + wv); ctx.quadraticCurveTo(x + 16, y - 17 + wv, x + 1, y - 15); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#ffffff"; circle(x + 12, y - 24 + wv * 0.5, 3.4); ctx.fill();
+    ctx.fillStyle = "#ffd84f"; circle(x, topY - 2, 3.2); ctx.fill();
+  };
+  for (const bn of banners) { // banners standing on the ground; carried ones are drawn over their carrier below
+    if (bn.carrier) continue;
+    ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.beginPath(); ctx.ellipse(bn.x, bn.y + 16, 12, 5, 0, 0, Math.PI * 2); ctx.fill();
+    drawBanner(bn, bn.x, bn.y + 16, bn.y - 34);
+    if (bn.state === "dropped") { ctx.fillStyle = "#fff"; ctx.font = "800 11px 'Trebuchet MS', sans-serif"; ctx.textAlign = "center"; ctx.fillText(Math.ceil(bn.dropT) + "s", bn.x, bn.y + 30); }
+  }
   const order = brawlers.filter((b) => b.alive && visibleTo(player, b)).sort((a, b) => a.y - b.y);
-  for (const b of order) drawBrawler(b);
+  let totemDone = mode !== "totem"; // the post is depth-sorted with the fighters so it never hides behind whoever stands on it
+  for (const b of order) { if (!totemDone && b.y > totem.y + 4) { drawTotem(); totemDone = true; } drawBrawler(b); }
+  if (!totemDone) drawTotem();
+  for (const bn of banners) if (bn.carrier && bn.carrier.alive && visibleTo(player, bn.carrier)) { const c = bn.carrier, h = c.hop || 0; drawBanner(bn, c.x - 34, c.y + 6 - h, c.y - 94 - h); }
   for (const s of shots) {
     if (s.lob) {
       const danger = s.team !== player.team;
@@ -859,6 +971,25 @@ function drawHud() {
       const s = `${countTeam === 0 ? "YOUR TEAM" : "ENEMIES"} WIN IN ${Math.ceil(countdown)}`;
       ctx.strokeText(s, VW / 2, 86); ctx.fillStyle = countTeam === 0 ? "#4fa3ff" : "#ff5c5c"; ctx.fillText(s, VW / 2, 86);
     }
+  } else if (mode === "banner" || mode === "totem") {
+    const outlined = (txt, x, y) => { ctx.save(); ctx.lineWidth = 5; ctx.strokeStyle = "rgba(14,10,30,0.85)"; ctx.lineJoin = "round"; ctx.strokeText(txt, x, y); ctx.restore(); ctx.fillText(txt, x, y); };
+    const t = Math.max(0, Math.ceil(timeLeft)), clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+    ctx.fillStyle = "rgba(10,12,30,0.7)"; rr(VW / 2 - 170, 8, 340, 50, 14); ctx.fill();
+    if (mode === "banner") {
+      ctx.font = "900 24px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#4fa3ff"; ctx.fillText(`⚑ ${caps[0]}`, VW / 2 - 100, 33); ctx.fillStyle = "#ff5c5c"; ctx.fillText(`${caps[1]} ⚑`, VW / 2 + 100, 33);
+      ctx.fillStyle = "#fff"; ctx.font = "800 15px 'Trebuchet MS', sans-serif"; ctx.fillText(clock, VW / 2, 26); ctx.font = "700 11px 'Trebuchet MS', sans-serif"; ctx.fillText(`first to ${BANNER_CAPS}`, VW / 2, 44);
+      const carried = banners[1 - player.team].carrier;
+      if (carried && carried.team === player.team) { ctx.font = "900 18px 'Trebuchet MS', sans-serif"; ctx.fillStyle = "#ffd84f"; outlined(carried === player ? "You have their banner: get it home!" : `${carried.name} has their banner: cover them!`, VW / 2, 80); }
+      else if (banners[player.team].carrier) { ctx.font = "900 18px 'Trebuchet MS', sans-serif"; ctx.fillStyle = "#ff8a5b"; outlined("They have your banner: stop them!", VW / 2, 80); }
+    } else {
+      for (const tm of [0, 1]) { const x0 = tm === 0 ? VW / 2 - 160 : VW / 2 + 40, w = 120, k = totem.meter[tm] / TOTEM_GOAL;
+        ctx.fillStyle = "rgba(255,255,255,0.15)"; rr(x0, 22, w, 14, 7); ctx.fill(); ctx.fillStyle = tm === 0 ? "#4fa3ff" : "#ff5c5c"; rr(tm === 0 ? x0 + w * (1 - k) : x0, 22, w * k, 14, 7); ctx.fill();
+        ctx.fillStyle = "#fff"; ctx.font = "800 11px 'Trebuchet MS', sans-serif"; ctx.fillText(`${Math.floor(totem.meter[tm])}%`, x0 + w / 2, 47); }
+      ctx.fillStyle = "#fff"; ctx.font = "800 15px 'Trebuchet MS', sans-serif"; ctx.fillText(clock, VW / 2, 30);
+      const st = totem.contested ? "CONTESTED" : totem.owner === player.team ? "YOUR TEAM HOLDS IT" : totem.owner >= 0 ? "THEY HOLD IT" : "";
+      if (st) { ctx.font = "900 17px 'Trebuchet MS', sans-serif"; ctx.fillStyle = totem.contested ? "#ffd84f" : totem.owner === player.team ? "#4fa3ff" : "#ff5c5c"; outlined(st, VW / 2, 80); }
+    }
   } else {
     const alive = brawlers.filter((b) => b.alive).length;
     ctx.fillStyle = "rgba(10,12,30,0.7)"; rr(VW / 2 - 110, 8, 220, 40, 14); ctx.fill();
@@ -872,13 +1003,13 @@ function drawHud() {
   ctx.fillStyle = ch >= 1 ? "#ffd84f" : "rgba(255,255,255,0.6)"; ctx.font = "900 13px 'Trebuchet MS', sans-serif"; ctx.fillText("SUPER", sx, sy - 6);
   ctx.font = "700 10px 'Trebuchet MS', sans-serif"; ctx.fillText(ch >= 1 ? "Right click / E" : `${Math.floor(ch * 100)}%`, sx, sy + 10);
   ctx.textAlign = "left"; ctx.font = "800 13px 'Trebuchet MS', sans-serif"; ctx.fillStyle = "#fff";
-  ctx.fillText(`${player.H.name} · ${player.H.super.name}`, 14, VH - 20);
+  ctx.fillText(`${player.H.name} · ${player.atk.name} · ${player.H.super.name}`, 14, VH - 20);
   ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.font = "12px 'Trebuchet MS', sans-serif";
   ctx.fillText("WASD move · mouse aim · click attack · right click / E super · Esc menu", 14, VH - 40);
   // kill feed
   ctx.textAlign = "right"; ctx.font = "800 12px 'Trebuchet MS', sans-serif";
   feed.forEach((f, k) => { ctx.fillStyle = "rgba(10,12,30,0.65)"; const w = ctx.measureText(f.text).width + 16; rr(VW - 12 - w, 62 + k * 22, w, 18, 6); ctx.fill(); ctx.fillStyle = f.mine ? "#ffd84f" : "#fff"; ctx.fillText(f.text, VW - 20, 72 + k * 22); });
-  if (!player.alive && mode === "crystal") {
+  if (!player.alive && isTeamMode()) {
     ctx.textAlign = "center"; ctx.font = "900 28px 'Trebuchet MS', sans-serif"; ctx.lineWidth = 6; ctx.strokeStyle = "rgba(0,0,0,0.6)";
     const s = `Respawning in ${Math.ceil(player.respawnT)}…`; ctx.strokeText(s, VW / 2, VH / 2); ctx.fillStyle = "#fff"; ctx.fillText(s, VW / 2, VH / 2);
   }
@@ -918,7 +1049,7 @@ function renderOptions() {
   $("diffFill").style.width = `${((save.difficulty + 1) / DIFFS.length) * 100}%`;
   $("diffFill").style.background = ["#7cf7a8", "#ffd84f", "#ff9f1c", "#ff3b3b"][save.difficulty];
   $("diffNote").textContent = `${DIFFS[save.difficulty].name} bots · coin rewards ×${DIFFS[save.difficulty].coins}`;
-  for (const [id, m, key] of [["mapCrystal", "crystal", "mapCrystal"], ["mapShowdown", "showdown", "mapShowdown"]]) {
+  for (const [id, m, key] of [["mapCrystal", "crystal", "mapCrystal"], ["mapShowdown", "showdown", "mapShowdown"], ["mapBanner", "crystal", "mapBanner"], ["mapTotem", "crystal", "mapTotem"]]) {
     const sel = $(id);
     if (!sel.options.length) {
       sel.add(new Option("Random map", "random"));
@@ -935,7 +1066,7 @@ function showHome() {
   $("trophies").textContent = save.trophies; $("coins").textContent = save.coins;
   const H = HEROES[save.selected];
   const slot = $("homeHero"); slot.innerHTML = ""; slot.append(heroCard(save.selected, 150));
-  $("homeName").textContent = H.name; $("homeRole").textContent = `${H.role} · Super: ${H.super.name}`;
+  $("homeName").textContent = H.name; $("homeRole").textContent = `${(save.weapons[save.selected] === 1 && H.alt ? H.alt : H.attack).name} · Super: ${H.super.name}`;
   $("home").hidden = false;
 }
 function showHeroes() {
@@ -947,6 +1078,12 @@ function showHeroes() {
     card.append(heroCard(id, 96));
     const info = document.createElement("div"); info.className = "info";
     info.innerHTML = `<b>${H.name}</b><span>${H.role}</span><small>${H.blurb}</small><small>❤ ${H.hp} · ⚡ ${H.super.name}</small>`;
+    if (owned && H.alt) { // two weapons: tap to choose
+      const wr = document.createElement("div"); wr.className = "weap";
+      [H.attack, H.alt].forEach((w, i) => { const wb = document.createElement("button"); wb.textContent = w.name; wb.title = i ? w.note : "The classic"; if ((save.weapons[id] | 0) === i) wb.className = "on";
+        wb.onclick = () => { save.weapons[id] = i; persist(); tone(i ? 720 : 600, 0.08, "square", 0.05); showHeroes(); }; wr.append(wb); });
+      info.append(wr);
+    }
     const btn = document.createElement("button");
     if (owned) { btn.textContent = save.selected === id ? "Selected" : "Select"; btn.onclick = () => { save.selected = id; persist(); showHeroes(); }; }
     else { btn.textContent = `Unlock 🪙 ${H.unlock}`; btn.disabled = save.coins < H.unlock; btn.onclick = () => { if (save.coins >= H.unlock) { save.coins -= H.unlock; save.unlocked.push(id); save.selected = id; persist(); tone(880, 0.2, "triangle", 0.1); showHeroes(); } }; }
@@ -976,6 +1113,8 @@ let paused = false;
 function ensureAudio() { if (!audio) { try { audio = new AudioContext(); } catch { audio = null; } } }
 $("playCrystal").onclick = () => { ensureAudio(); startMatch("crystal"); };
 $("playShowdown").onclick = () => { ensureAudio(); startMatch("showdown"); };
+$("playBanner").onclick = () => { ensureAudio(); startMatch("banner"); };
+$("playTotem").onclick = () => { ensureAudio(); startMatch("totem"); };
 $("openHeroes").onclick = showHeroes;
 $("closeHeroes").onclick = showHome;
 $("again").onclick = () => { ensureAudio(); startMatch(mode); };

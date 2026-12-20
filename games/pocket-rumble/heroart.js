@@ -14,7 +14,7 @@
     // fill a path with its base colour, a shade crescent on the lower right, a dark outline and a soft highlight
     function shape(path, base, shade, opt = {}) {
       c.beginPath(); path(); c.fillStyle = base; c.fill();
-      if (shade && opt.flat !== true) {
+      if (shade && opt.flat !== true && !(window.ArcQuality && ArcQuality.q === 0)) { // on the lowest graphics setting the shade pass is skipped
         c.save(); c.clip(); c.fillStyle = shade; c.fillRect(-80, -90, 160, 180);
         c.translate(-(opt.d || 3), -(opt.d || 3) * 1.1); c.beginPath(); path(); c.fillStyle = base; c.fill(); c.restore();
       }
