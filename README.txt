@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.84 - Backrooms 6.25: the Poolrooms are generated properly now. Long tiled corridors with lukewarm water over the floor, rooms joined by round-arched doorways, and wide halls held up by columns with big pools, tiled steps down into the water, and skylights in the ceiling.
+
 v12.83 - Backrooms 6.24: Level 0.1 is the overgrown jungle version again (moss, grass and ivy). Pipe Dreams is rusted steel: rusty bolted walls, a rusted tread-plate floor and the hot orange lamps back.
 
 v12.82 - Backrooms 6.23: every level follows the Backrooms archive. Real entity names (Bacteria, Skin-Stealer, Faceling, Smilers, Partygoers, Animations, the Horde) with a name card when one catches you and an Entities list in the journal. Level 1's entity is the Skin-Stealer (new rigged model). Level 2 is full-height concrete tunnels with a faceless Faceling. Level 0.1 is the Danger Zone. The office, Lights Out and the Poolrooms have no entities; nothing makes light in Lights Out, so follow the sea to the door. Level 94 uses the Hills of Level 94 field with its crooked houses, has no castle, and a house on the hills leads out.

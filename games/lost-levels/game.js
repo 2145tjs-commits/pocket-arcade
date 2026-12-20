@@ -772,7 +772,7 @@ function edgeRaw(kind, i, j) {
   if (LV === 4) return house(i, j) || house(kind === 0 ? i + 1 : i, kind === 1 ? j + 1 : j);
   if (LV === 2) { const north = chash(9, i, j) < 0.5, chosen = kind === 1 ? north : !north; return !(chosen || chash(11 + kind, i, j) < 0.32); }
   if (abyss(i, j) || abyss(kind === 0 ? i + 1 : i, kind === 1 ? j + 1 : j)) return false;
-  return chash(kind + 1, i, j) < 0.1 + 0.12 * cnoise(i * 0.1, j * 0.1, 3);
+  return poolEdge(kind, i, j);
 }
 // developer mode: Q opens a code pad; the right code lets you fly and pass through walls
 const DEV = { on: false, code: '', lit: false };
@@ -815,7 +815,7 @@ function pillar(i, j) {
   if (LV === 0) return chash(20, i, j) < 0.035 ? 0.32 : 0;
   if (LV === 4) return MOTION.tree(i, j); // a lollipop tree in a garden
   if (LV === 1) return ((i & 1) === 0 && (j & 1) === 0) ? 0.5 : 0;
-  if (LV === 3) { if (abyss(i, j)) return mod(i, 4) === 2 && mod(j, 4) === 2 ? 1.6 : 0; return chash(20, i, j) < 0.05 ? 0.4 : 0; }
+  if (LV === 3) { if (abyss(i, j)) return mod(i, 4) === 2 && mod(j, 4) === 2 ? 1.6 : 0; const z = poolZone(i, j); return z === 3 ? (mod(i, 2) === 0 && mod(j, 2) === 0 ? 0.34 : 0) : z === 2 && chash(20, i, j) < 0.03 ? 0.4 : 0; }
   return 0;
 }
 // pitfalls: a hole in one corner of some rooms on Levels 0 and 1, clear of the paths through the middle of the room
@@ -890,8 +890,64 @@ function doorEdge(kind, i, j) {
   if (kind === 0) return (house(i, j) && houseDoor(i, j) === 0) || (house(i + 1, j) && houseDoor(i + 1, j) === 1);
   return (house(i, j) && houseDoor(i, j) === 2) || (house(i, j + 1) && houseDoor(i, j + 1) === 3);
 }
-function poolCell(i, j) { return LV === 3 && !nearStart(i, j) && !nearExit(i, j) && !abyss(i, j) && cnoise(i * 0.16, j * 0.16, 9) > 0.6; }
-function floorAt(x, z) { if (LV === 4) return MOTION.floor(x, z); const i = Math.floor(x / L.cs), j = Math.floor(z / L.cs); if (abyss(i, j)) return onBridge(x, z) ? 0 : -0.78; return poolCell(i, j) ? -0.9 : 0; }
+// ---- Level 37's layout. Three kinds of place, by region: long tiled corridors (a room wide, walled along both sides, with the
+// odd arched doorway through), rooms (3x3 cells each, an arched doorway in each side, now and then two run together), and
+// halls (open, held up by a grid of square columns, with big pools). Pools have tiled steps down into them; many floors carry
+// a skin of lukewarm water; some hall ceilings open onto bright light. Memoised: these are asked about every frame.
+const POOLMEMO = { zone: new Map(), cell: new Map(), steps: new Map() };
+function poolZone(i, j) { // 1 corridors, 2 rooms, 3 hall
+  const k = i * 65536 + j; let z = POOLMEMO.zone.get(k); if (z !== undefined) return z;
+  const n = cnoise(i * 0.06, j * 0.06, 21); z = n < 0.36 ? 1 : n > 0.64 ? 3 : 2; POOLMEMO.zone.set(k, z); return z;
+}
+const corrAlongX = (i, j) => cnoise(i * 0.035 + 40, j * 0.035 - 17, 22) > 0.5;
+function poolEdge(kind, i, j) {
+  const ni = kind === 0 ? i + 1 : i, nj = kind === 1 ? j + 1 : j, a = poolZone(i, j), b = poolZone(ni, nj);
+  if (a !== b) return chash(36 + kind, i, j) > 0.55; // where two kinds of place meet: a wall with plenty of ways through
+  if (a === 3) return false; // a hall is open
+  if (a === 1) { // corridors: a wall between neighbouring corridors with a doorway now and then; across a corridor, almost always open
+    if ((kind === 1) === corrAlongX(i, j)) return chash(38 + kind, i, j) > 0.17;
+    return chash(40 + kind, i, j) < 0.03;
+  }
+  if (kind === 0 ? mod(i, 3) !== 2 : mod(j, 3) !== 2) return false; // inside a room
+  const s = kind === 0 ? Math.floor(j / 3) : Math.floor(i / 3), line = kind === 0 ? i : j, at = kind === 0 ? mod(j, 3) : mod(i, 3);
+  if (chash(42 + kind, line, s) < 0.14) return false; // knocked through: two rooms as one
+  const d1 = Math.floor(chash(44 + kind, line, s) * 3), d2 = chash(46 + kind, line, s) < 0.3 ? Math.floor(chash(48 + kind, line, s) * 3) : -1;
+  return at !== d1 && at !== d2;
+}
+// a doorway in Level 37 gets an arch (square jambs either side, a round arch over it, tiled wall above to the ceiling)
+const ARCH = { side: 0.95, spring: 1.75, n: 14 }; // a 2.1 m opening whose round top peaks at 2.8 m, with tiled wall above it
+function archEdge(kind, i, j) {
+  if (LV !== 3 || edge(kind, i, j)) return false;
+  const ni = kind === 0 ? i + 1 : i, nj = kind === 1 ? j + 1 : j;
+  if (abyss(i, j) || abyss(ni, nj) || nearStart(i, j) || nearStart(ni, nj) || nearExit(i, j) || nearExit(ni, nj)) return false;
+  const a = poolZone(i, j); if (a !== poolZone(ni, nj) || a === 3) return false;
+  if (a === 1) return (kind === 1) === corrAlongX(i, j);
+  if (kind === 0 ? mod(i, 3) !== 2 : mod(j, 3) !== 2) return false;
+  return chash(42 + kind, kind === 0 ? i : j, kind === 0 ? Math.floor(j / 3) : Math.floor(i / 3)) >= 0.14; // a doorway, not a knocked-through gap
+}
+function poolCell(i, j) {
+  if (LV !== 3) return false;
+  const k = i * 65536 + j; let v = POOLMEMO.cell.get(k); if (v !== undefined) return v;
+  v = !nearStart(i, j) && !nearExit(i, j) && !abyss(i, j) && (() => { const z = poolZone(i, j), n = cnoise(i * 0.16, j * 0.16, 9); return z === 3 ? n > 0.46 && !(mod(i, 2) === 0 && mod(j, 2) === 0) : z === 2 ? n > 0.62 : false; })();
+  POOLMEMO.cell.set(k, v); return v;
+}
+// lukewarm water over the tiles, ankle deep: most of the corridors and patches elsewhere
+function flooded(i, j) { return LV === 3 && !abyss(i, j) && !poolCell(i, j) && !nearExit(i, j) && (poolZone(i, j) === 1 ? cnoise(i * 0.1, j * 0.1, 25) > 0.32 : cnoise(i * 0.09, j * 0.09, 25) > 0.6); }
+// tiled steps down into a pool, from one side that has floor (and no wall) beside it: -1, or 0 +x, 1 -x, 2 +z, 3 -z
+const PSTEP = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+function poolSteps(i, j) {
+  if (!poolCell(i, j)) return -1;
+  const k = i * 65536 + j; let v = POOLMEMO.steps.get(k); if (v !== undefined) return v;
+  v = -1; const o = Math.floor(chash(50, i, j) * 4);
+  for (let q = 0; q < 4 && v < 0; q++) { const d = (o + q) % 4, [di, dj] = PSTEP[d], ni = i + di, nj = j + dj;
+    if (poolCell(ni, nj) || abyss(ni, nj)) continue;
+    if (!edge(di !== 0 ? 0 : 1, di === -1 ? i - 1 : i, dj === -1 ? j - 1 : j)) v = d; }
+  POOLMEMO.steps.set(k, v); return v;
+}
+function stepDepth(x, z, i, j, d) { const cs = L.cs, lx = x - i * cs, lz = z - j * cs, u = d === 0 ? cs - lx : d === 1 ? lx : d === 2 ? cs - lz : lz; return u < 0.45 ? -0.3 : u < 0.9 ? -0.6 : -0.9; }
+// a skylight: some ceilings in the halls open onto a wide square of bright light
+const skylight = (i, j) => LV === 3 && !abyss(i, j) && poolZone(i, j) === 3 && mod(i, 2) === 1 && mod(j, 2) === 1 && chash(52, i, j) < 0.55;
+function floorAt(x, z) { if (LV === 4) return MOTION.floor(x, z); const i = Math.floor(x / L.cs), j = Math.floor(z / L.cs); if (abyss(i, j)) return onBridge(x, z) ? 0 : -0.78; if (!poolCell(i, j)) return 0; const d = poolSteps(i, j); return d < 0 ? -0.9 : stepDepth(x, z, i, j, d); }
 const _uw = new THREE.Color(), _df = new THREE.Color();
 function darkFog(hall) { if (L.outdoor) return _df.copy(OUT.fog).clone(); return _df.set(L.fog).multiplyScalar(hall ? 0.16 : LV === 3 ? 0.16 : 0.07).clone(); }
 function darkZone(i, j) { return Math.hypot(i, j) > 3 && cnoise(i * 0.065 + 40, j * 0.065 - 17, 77) > L.darkT; }
@@ -1122,6 +1178,28 @@ function wallBox(b, x0, z0, x1, z1, y0, y1, ts) {
   wallFace(b, x0, z1, x1, z1, 0, 1, y0, y1, ts);  // +z face
   wallFace(b, x0, z0, x0, z1, -1, 0, y0, y1, ts); // -x face
   wallFace(b, x1, z1, x1, z0, 1, 0, y0, y1, ts);  // +x face
+}
+// Level 37: tiled steps down into a pool from side d (see PSTEP): risers facing into the pool, treads between them
+function poolStepsGeo(B, d, x0, z0, x1, z1, ts) {
+  const alongZ = d < 2, E = d === 0 ? x1 : d === 1 ? x0 : d === 2 ? z1 : z0, s = d === 0 || d === 2 ? -1 : 1, A0 = alongZ ? z0 : x0, A1 = alongZ ? z1 : x1;
+  const P = (u, y, a) => (alongZ ? [E + s * u, y, a] : [a, y, E + s * u]), n = alongZ ? [s, 0, 0] : [0, 0, s];
+  const uvR = (ya, yb) => [[A0 / ts, ya / ts], [A1 / ts, ya / ts], [A1 / ts, yb / ts], [A0 / ts, yb / ts]];
+  for (const [u, ya, yb] of [[0, -0.3, 0], [0.45, -0.6, -0.3], [0.9, -0.9, -0.6]]) quadN(B.floor, [P(u, ya, A0), P(u, ya, A1), P(u, yb, A1), P(u, yb, A0)], n, uvR(ya, yb), [0.7, 0.7, 0.85, 0.85]);
+  for (const [u0, u1, y] of [[0, 0.45, -0.3], [0.45, 0.9, -0.6]]) quadN(B.floor, [P(u0, y, A0), P(u0, y, A1), P(u1, y, A1), P(u1, y, A0)], [0, 1, 0], [[u0 / ts, A0 / ts], [u0 / ts, A1 / ts], [u1 / ts, A1 / ts], [u1 / ts, A0 / ts]], [0.92, 0.92, 0.88, 0.88]);
+}
+// Level 37: an arched doorway through a tiled wall. kind 0: the wall at x = line, from z = a0 to a1; kind 1: at z = line, from x = a0 to a1
+function archWall(B, kind, line, a0, a1, t, wh, ts) {
+  const o0 = a0 + ARCH.side, o1 = a1 - ARCH.side, R = (o1 - o0) / 2, mid = (o0 + o1) / 2, sp = ARCH.spring, N = ARCH.n;
+  if (kind === 0) { wallBox(B.wall, line - t, a0 - t, line + t, o0, 0, wh, ts); wallBox(B.wall, line - t, o1, line + t, a1 + t, 0, wh, ts); }
+  else { wallBox(B.wall, a0 - t, line - t, o0, line + t, 0, wh, ts); wallBox(B.wall, o1, line - t, a1 + t, line + t, 0, wh, ts); }
+  const P = (u, y, o) => (kind === 0 ? [line + o, y, u] : [u, y, line + o]), nrm = (s) => (kind === 0 ? [s, 0, 0] : [0, 0, s]);
+  const yAt = (u) => sp + Math.sqrt(Math.max(0, R * R - (u - mid) ** 2));
+  for (let k = 0; k < N; k++) {
+    const ua = o0 + (2 * R * k) / N, ub = o0 + (2 * R * (k + 1)) / N, ya = yAt(ua), yb = yAt(ub), uv = [[ua / ts, ya / ts], [ub / ts, yb / ts], [ub / ts, wh / ts], [ua / ts, wh / ts]];
+    for (const sd of [-1, 1]) quadN(B.wall, [P(ua, ya, sd * t), P(ub, yb, sd * t), P(ub, wh, sd * t), P(ua, wh, sd * t)], nrm(sd), uv, [0.9, 0.9, 0.95, 0.95]);
+    const uc = (ua + ub) / 2, yc = yAt(uc), nu = (mid - uc) / R, ny = (sp - yc) / R; // the soffit faces the arch's centre
+    quadN(B.wall, [P(ua, ya, -t), P(ub, yb, -t), P(ub, yb, t), P(ua, ya, t)], kind === 0 ? [0, ny, nu] : [nu, ny, 0], [[ua / ts, 0], [ub / ts, 0], [ub / ts, (2 * t) / ts], [ua / ts, (2 * t) / ts]], [0.72, 0.72, 0.72, 0.72]);
+  }
 }
 function quadN(b, P, n, uv, c) {
   const ux = P[1][0] - P[0][0], uy = P[1][1] - P[0][1], uz = P[1][2] - P[0][2], vx = P[2][0] - P[0][0], vy = P[2][1] - P[0][1], vz = P[2][2] - P[0][2];
@@ -1644,7 +1722,7 @@ function lightsForBake(i, j) {
   if (abyss(i, j)) return mod(i, 3) === 0 && mod(j, 3) === 0 ? [{ x: cx, y: HIGH - 0.3, z: cz, I: 1.1, R: 32, r0: 11, noLos: true, col: P.col }] : [];
   const li = lightIn(i, j); if (!li || li.off) return [];
   const v = LV===0 ? ((i===0&&j===0)?1.21:.49+1.04*chash(37,i,j)) : .55+.9*chash(37,i,j), warm = (chash(38, i, j) - 0.5) * 0.16;
-  const lamp = { x: cx, y: (LV === 1 ? L.wh - 0.45 : L.wh - 0.05), z: cz+(LV===0 ? .3:0), I: P.I * v * (li.flicker ? 0.6 : 1), R: P.R, r0: P.r0, col: [P.col[0] * (1 + warm), P.col[1], P.col[2] * (1 - warm)] };
+  const lamp = { x: cx, y: (LV === 1 ? L.wh - 0.45 : L.wh - 0.05), z: cz+(LV===0 ? .3:0), I: P.I * v * (li.flicker ? 0.6 : 1) * (skylight(i, j) ? 1.7 : 1), R: P.R, r0: P.r0, col: [P.col[0] * (1 + warm), P.col[1], P.col[2] * (1 - warm)] };
   const fa = BOUNCE[LV].floor, bounce = { x: cx, y: 0.04, z: cz, I: lamp.I * BOUNCE[LV].k, R: P.R * 0.8, r0: P.r0 * 1.6, col: [lamp.col[0] * fa[0], lamp.col[1] * fa[1], lamp.col[2] * fa[2]], bounce: true };
   return [lamp, bounce];
 }
@@ -1814,8 +1892,10 @@ function* buildChunkGen(cx, cz) {
     }
     if (pool) {
       // pool walls and water surface
+      const sd = poolSteps(i, j);
       for (const [ni, nj, ax, az, bx, bz, nx, nz] of [[1, 0, x1, z0, x1, z1, -1, 0], [-1, 0, x0, z1, x0, z0, 1, 0], [0, 1, x1, z1, x0, z1, 0, -1], [0, -1, x0, z0, x1, z0, 0, 1]]) {
-        if (!poolCell(i + ni, j + nj)) wallFace(B.floor, ax, az, bx, bz, nx, nz, -0.9, 0, ts);
+        if (poolCell(i + ni, j + nj)) continue;
+        if ((ni === 1 ? 0 : ni === -1 ? 1 : nj === 1 ? 2 : 3) === sd) poolStepsGeo(B, sd, x0, z0, x1, z1, ts); else wallFace(B.floor, ax, az, bx, bz, nx, nz, -0.9, 0, ts);
       }
       B.water.quad([x0, -0.15, z1], [x1, -0.15, z1], [x1, -0.15, z0], [x0, -0.15, z0], [0, 1, 0], [[x0 / 6, z1 / 6], [x1 / 6, z1 / 6], [x1 / 6, z0 / 6], [x0 / 6, z0 / 6]], [1, 1, 1, 1]);
     }
@@ -1837,6 +1917,7 @@ function* buildChunkGen(cx, cz) {
       side(P0, Q0, P1, Q0, 0, 1); side(P1, Q1, P0, Q1, 0, -1); side(P0, Q1, P0, Q0, 1, 0); side(P1, Q0, P1, Q1, -1, 0);
       B.trim.quad([P0, D, Q1], [P1, D, Q1], [P1, D, Q0], [P0, D, Q0], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], [0, 0, 0, 0]);
     }
+    if (flooded(i, j)) B.water.quad([x0, 0.055, z1], [x1, 0.055, z1], [x1, 0.055, z0], [x0, 0.055, z0], [0, 1, 0], [[x0 / 6, z1 / 6], [x1 / 6, z1 / 6], [x1 / 6, z0 / 6], [x0 / 6, z0 / 6]], [1, 1, 1, 1]);
     // walls on the east and north sides; some have a crawl hole at the foot, with a lintel above it and rubble around it
     const hw = HOLE_W / 2;
     if (wE) {
@@ -1850,6 +1931,8 @@ function* buildChunkGen(cx, cz) {
         for (let k = 0; k < 4; k++) { const rx = x1 + (chash(160 + k, i, j) - 0.5) * 0.9, rz = zm + (k < 2 ? -1 : 1) * (hw + 0.05 + chash(165 + k, i, j) * 0.2), r = 0.03 + chash(170 + k, i, j) * 0.05; trimBox(B.trim, rx - r, rz - r, rx + r, rz + r, r * 1.2); }
       } else { wallBox(B.wall, x1 - t, z0 - t, x1 + t, z1 + t, 0, wh, ts); if (LV <= 1) { trimBox(B.trim, x1 - t - 0.02, z0 - t, x1 - t, z1 + t, 0.12); trimBox(B.trim, x1 + t, z0 - t, x1 + t + 0.02, z1 + t, 0.12); } }
     }
+    if (!wE && archEdge(0, i, j)) archWall(B, 0, x1, z0, z1, t, wh, ts);
+    if (!wN && archEdge(1, i, j)) archWall(B, 1, z1, x0, x1, t, wh, ts);
     if (wN) {
       if (crawlHole(1, i, j) && LV !== 4) ripHole(B, 1, z1, x0 - t, x1 + t, x0 + cs / 2, t, wh, ts, i, j);
       else if (crawlHole(1, i, j)) {
@@ -1905,7 +1988,7 @@ function* buildChunkGen(cx, cz) {
     // ceiling lights
     const li = lightIn(i, j);
     if (li) {
-      const bulb = LID === 5, mx = x0 + cs / 2, mz = z0 + cs / 2 + (LV===0 && !bulb ? .3:0), hw = bulb ? 0.09 : LV === 1 ? 1.1 : LV === 2 ? 0.12 : 0.6, hd = bulb ? 0.09 : LV === 1 ? 0.12 : LV === 2 ? 0.12 : 0.3, ly = bulb ? wh - 0.55 : LV === 1 ? wh - 0.45 : wh - 0.015;
+      const bulb = LID === 5, mx = x0 + cs / 2, mz = z0 + cs / 2 + (LV===0 && !bulb ? .3:0), hw = bulb ? 0.09 : LV === 1 ? 1.1 : LV === 2 ? 0.12 : skylight(i, j) ? 1.3 : 0.6, hd = bulb ? 0.09 : LV === 1 ? 0.12 : LV === 2 ? 0.12 : skylight(i, j) ? 1.3 : 0.3, ly = bulb ? wh - 0.55 : LV === 1 ? wh - 0.45 : wh - 0.015;
       if (bulb) { cylinder(B.pipe, mx, ly + 0.05, mz, mx, wh, mz, 0.008, 0.3); trimBox(B.pipe, mx - 0.05, mz - 0.05, mx + 0.05, mz + 0.05, 0); }
       if(LV===0 && !bulb) {
         const a=hw+.035,b=hd+.035,y=ly+.005;
@@ -3272,6 +3355,10 @@ function collide(px, pz, r, crawl = false) {
       else boxes.push([i * cs - t, Z - t, (i + 1) * cs + t, Z + t]); }
     const pr = pillar(i, j); if (pr) { const mx = (i + 0.5) * cs, mz = (j + 0.5) * cs; boxes.push([mx - pr - r, mz - pr - r, mx + pr + r, mz + pr + r]); }
     if (L.office) for (const [a, b, c, d] of officeBoxes(i, j)) boxes.push([a - r, b - r, c + r, d + r]);
+    if (LV === 3) { // the jambs either side of an arched doorway
+      if (archEdge(0, i, j)) { const X = (i + 1) * cs; boxes.push([X - t, j * cs - t, X + t, j * cs + ARCH.side + r], [X - t, (j + 1) * cs - ARCH.side - r, X + t, (j + 1) * cs + t]); }
+      if (archEdge(1, i, j)) { const Z = (j + 1) * cs; boxes.push([i * cs - t, Z - t, i * cs + ARCH.side + r, Z + t], [(i + 1) * cs - ARCH.side - r, Z - t, (i + 1) * cs + t, Z + t]); }
+    }
   }
   if (exitObj && LV === 1) { const ex = exitObj.position.x, ez = exitObj.position.z; boxes.push([ex - 1.5 - r, ez - 0.15 - r, ex + 1.5 + r, ez + 0.15 + r]); }
   for (const [x0, z0, x1, z1] of boxes) {
@@ -3371,7 +3458,7 @@ function updatePlayer(dt) {
   // head bob and footsteps
   p.bobT += moving * dt * (wantSprint ? 2.7 : 3.45);
   p.stepT += moving * dt;
-  if (!DEV.on && p.stepT > (wantSprint ? 1.16 : .91)) { p.stepT = 0; sfxStep(inWater ? 'water' : L.surface, wantSprint, p.crouch); if (inWater && LV === 3) { const fx = -Math.sin(p.yaw) * 0.35, fz = -Math.cos(p.yaw) * 0.35; water.splash(p.x + fx, -0.15, p.z + fz, wantSprint ? 60 : 30, wantSprint ? 2.4 : 1.7); water.ripple(p.x + fx, p.z + fz, wantSprint ? 0.07 : 0.045, 0.6); } }
+  if (!DEV.on && p.stepT > (wantSprint ? 1.16 : .91)) { p.stepT = 0; sfxStep(inWater || flooded(...cellOf(p.x, p.z)) ? 'water' : L.surface, wantSprint, p.crouch); if (inWater && LV === 3) { const fx = -Math.sin(p.yaw) * 0.35, fz = -Math.cos(p.yaw) * 0.35; water.splash(p.x + fx, -0.15, p.z + fz, wantSprint ? 60 : 30, wantSprint ? 2.4 : 1.7); water.ripple(p.x + fx, p.z + fz, wantSprint ? 0.07 : 0.045, 0.6); } }
   const gait=clamp(moving/3.1,0,1), bobOn=save.bob&&!DEV.on,phase=p.bobT;
   p.heel=(p.heel||0)*Math.exp(-10*dt);
   const breath=Math.sin(levelTime*1.8)*.0033+Math.sin(levelTime*3.6)*.0008;
@@ -4106,7 +4193,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   if (L.outdoor && !GRASS.mesh && !software) buildGrass();
   acoustics?.set(LV); seed = netSeed || Math.floor(Math.random() * 1e6) + 1;
   for (const c of chunks.values()) disposeChunk(c);
-  chunks.clear(); JOBS.clear(); LSW.clear(); MAPMEMO.big.clear(); MAPMEMO.closet.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear(); officeCache.clear();
+  chunks.clear(); JOBS.clear(); LSW.clear(); MAPMEMO.big.clear(); MAPMEMO.closet.clear(); POOLMEMO.zone.clear(); POOLMEMO.cell.clear(); POOLMEMO.steps.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear(); officeCache.clear();
   if (netExit) exitCell = { i: netExit[0], j: netExit[1] };
   else if (L.run) exitCell = { i: L.exitDist, j: 0 };
   else { const a = Math.random() * Math.PI * 2, d = L.exitDist + Math.floor(Math.random() * 5); exitCell = { i: Math.round(Math.cos(a) * d), j: Math.round(Math.sin(a) * d) }; }
@@ -4114,6 +4201,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   if (LV === 4) { const keepCp = !!cp?.respawn && MOTION.M.cp; MOTION.setup(exitCell); MOTION.M.cp = keepCp; } else { MOTION.hide(false); MOTION.stop(); }
   if (LV === 3 && !netExit) exitCell = { i: Math.round(exitCell.i / 4) * 4 + 1, j: Math.round(exitCell.j / 4) * 4 + 1 }; // Level 3: in open water, one cell off two walkways
   MAPMEMO.big.clear(); MAPMEMO.closet.clear(); // halls and closets depend on where the exit is
+  POOLMEMO.zone.clear(); POOLMEMO.cell.clear(); POOLMEMO.steps.clear(); // so do Level 37's pools and steps
   if (LV !== 3 && !L.run) buildExitField(); else exitField = null;
   scene.fog = new THREE.FogExp2(darkFog(), L.fogD); scene.background = darkFog();
   hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2] * 0.05; ambient.intensity = 0.01; ambient.color.set(L.light);
@@ -5432,4 +5520,4 @@ function stirWater(dt) {
   water.update(dt, player.x, player.z, on);
 }
 // for automated checks: jump levels and poke the creature
-window.__debug = { RUNL, MOTION, poseMonster, get creatureMesh() { return creatureMesh; }, setTime: (v) => { levelTime = v; }, get levelTime() { return levelTime; }, beginLevel, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; }, ENTITIES, entityOf, entityOfMesh, meet, die, get DEATH() { return DEATH; }, get transT() { return transT; }, get metCard() { return metCard; } };
+window.__debug = { RUNL, MOTION, poseMonster, get creatureMesh() { return creatureMesh; }, setTime: (v) => { levelTime = v; }, get levelTime() { return levelTime; }, beginLevel, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; }, ENTITIES, entityOf, entityOfMesh, meet, die, poolZone, archEdge, poolSteps, poolCell, flooded, skylight, edge, floorAt, get DEATH() { return DEATH; }, get transT() { return transT; }, get metCard() { return metCard; } };
