@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.79 - Pocket Rumble 1.6: no more flowers or berries on the bushes (they read as little coloured dots); each bush still has its own shape, shade and leaves, with ferns, reeds or dry twigs.
+
 v12.78 - Pocket Rumble 1.5: every bush is its own plant now, grown from its spot on the map: its own shape, shade of green and leaves, some with flowers, berries, ferns, reeds or dry twigs to suit the map, and neighbouring bushes grow into each other so a patch looks like one thicket. They sway in the breeze and rustle when someone pushes through.
 
 v12.77 - Pocket Rumble 1.4: all five fighters redrawn as chunky cel-shaded cartoon characters with clean outlines. Rex is a freckled punk kid with a taped-up triple-barrel blaster, Nova a space ranger with a glowing crescent bow and a little jetpack, Gumbo a mossy stone golem with glowing cracks and a flower on top, Pippa a witch with a bubble wand and a jar of bubbles, Zip a hover-robot with a screen face and twin arm blasters. Faces react (they blink, grit their teeth when they attack, wince with a white flash when hit, beam on the menus), and they bob when idle, bounce when they run, recoil when they shoot and glow when they use their super.

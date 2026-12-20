@@ -673,7 +673,7 @@ function bushSprite(tx, ty) {
   const isB = (x, y) => x >= 0 && y >= 0 && x < map.W && y < map.H && map.t[y * map.W + x] === BUSH;
   const nb = { l: isB(tx - 1, ty), r: isB(tx + 1, ty), u: isB(tx, ty - 1), d: isB(tx, ty + 1) };
   const dry = th === THEMES.desert || th === THEMES.canyon, wet = th === THEMES.lake || th === THEMES.river, lush = th === THEMES.jungle;
-  const kinds = dry ? ["leafy", "dry", "dry", "berry", "flower"] : lush ? ["leafy", "fern", "fern", "flower", "big"] : wet ? ["leafy", "reed", "flower", "berry", "leafy"] : ["leafy", "leafy", "flower", "berry", "fern"];
+  const kinds = dry ? ["leafy", "dry", "dry", "big"] : lush ? ["leafy", "fern", "fern", "big"] : wet ? ["leafy", "reed", "big", "leafy"] : ["leafy", "leafy", "big", "fern"];
   const kind = kinds[Math.floor(r() * kinds.length)];
   const dl = (r() - 0.5) * 0.12, dh = (r() - 0.5) * 18, ds = (r() - 0.5) * 0.15;
   const base = shadeHex(th.bush[0], dl, dh + (kind === "dry" ? 18 : 0), ds - (kind === "dry" ? 0.15 : 0));
@@ -709,17 +709,8 @@ function bushSprite(tx, ty) {
     else { g.fillStyle = r() < 0.55 ? hi : dark; g.beginPath(); g.ellipse(0, 0, 3.2 + r() * 1.5, 1.4, 0, 0, Math.PI * 2); g.fill(); }
     g.restore();
   }
-  // what makes it this bush: flowers, berries, dry twigs, tall reeds, fern fronds poking out
-  if (kind === "flower") {
-    const col = ["#ffffff", "#ffd84f", "#ff8fc8", "#c9a8ff", "#ff9f6b"][Math.floor(r() * 5)], m = 3 + Math.floor(r() * 4);
-    for (let k = 0; k < m; k++) { const [x, y, rad] = lobes[Math.floor(r() * lobes.length)], fx = x + (r() - 0.5) * rad, fy = y + (r() - 0.6) * rad;
-      g.fillStyle = col; for (let q = 0; q < 5; q++) { const a = q * 1.2566; g.beginPath(); g.arc(fx + Math.cos(a) * 2, fy + Math.sin(a) * 2, 1.6, 0, Math.PI * 2); g.fill(); }
-      g.fillStyle = "#ffcf3a"; g.beginPath(); g.arc(fx, fy, 1.2, 0, Math.PI * 2); g.fill(); }
-  } else if (kind === "berry") {
-    const col = r() < 0.5 ? "#e0463a" : "#5a6bff", m = 5 + Math.floor(r() * 6);
-    for (let k = 0; k < m; k++) { const [x, y, rad] = lobes[Math.floor(r() * lobes.length)], bx = x + (r() - 0.5) * rad * 1.2, by = y + (r() - 0.5) * rad;
-      g.fillStyle = col; g.beginPath(); g.arc(bx, by, 1.9, 0, Math.PI * 2); g.fill(); g.fillStyle = "rgba(255,255,255,0.7)"; g.beginPath(); g.arc(bx - 0.6, by - 0.6, 0.6, 0, Math.PI * 2); g.fill(); }
-  } else if (kind === "dry") {
+  // what makes it this bush: dry twigs, tall reeds or fern fronds poking out
+  if (kind === "dry") {
     g.strokeStyle = "#7a5a3a"; g.lineWidth = 1.3;
     for (let k = 0; k < 4 + Math.floor(r() * 3); k++) { const x = 8 + r() * (T - 16), y = 6 + r() * (T - 14), a = -Math.PI / 2 + (r() - 0.5) * 1.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 9, y + Math.sin(a) * 9); g.lineTo(x + Math.cos(a) * 9 + 3, y + Math.sin(a) * 9 - 3); g.stroke(); }
   } else if (kind === "reed" || kind === "fern") {
