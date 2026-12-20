@@ -657,16 +657,93 @@ function drawMap() {
     }
   }
 }
+// Bushes: every bush tile gets its own plant, grown once from a seed (its map and position) and cached as a sprite.
+// Neighbouring bushes lean their leaves into each other so a patch reads as one thicket, not a stamp.
+function shadeHex(hex, dl, dh = 0, ds = 0) { // shift a colour's lightness/hue/saturation
+  const n = parseInt(hex.slice(1), 16); let r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b); let h = 0, sat = 0, l = (mx + mn) / 2;
+  if (mx !== mn) { const d = mx - mn; sat = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h /= 6; }
+  h = (h + dh / 360 + 1) % 1; sat = clamp(sat + ds, 0, 1); l = clamp(l + dl, 0, 1);
+  return `hsl(${(h * 360).toFixed(0)},${(sat * 100).toFixed(0)}%,${(l * 100).toFixed(0)}%)`;
+}
+function bushSprite(tx, ty) {
+  const seed = ((map.name || "").split("").reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) | 0, 7) ^ (tx * 73856093) ^ (ty * 19349663)) | 0;
+  const r = rng(seed), th = map.theme, PAD = 16, S = T + PAD * 2, K = 2;
+  const cv = document.createElement("canvas"); cv.width = cv.height = S * K; const g = cv.getContext("2d"); g.scale(K, K); g.translate(PAD, PAD);
+  const isB = (x, y) => x >= 0 && y >= 0 && x < map.W && y < map.H && map.t[y * map.W + x] === BUSH;
+  const nb = { l: isB(tx - 1, ty), r: isB(tx + 1, ty), u: isB(tx, ty - 1), d: isB(tx, ty + 1) };
+  const dry = th === THEMES.desert || th === THEMES.canyon, wet = th === THEMES.lake || th === THEMES.river, lush = th === THEMES.jungle;
+  const kinds = dry ? ["leafy", "dry", "dry", "berry", "flower"] : lush ? ["leafy", "fern", "fern", "flower", "big"] : wet ? ["leafy", "reed", "flower", "berry", "leafy"] : ["leafy", "leafy", "flower", "berry", "fern"];
+  const kind = kinds[Math.floor(r() * kinds.length)];
+  const dl = (r() - 0.5) * 0.12, dh = (r() - 0.5) * 18, ds = (r() - 0.5) * 0.15;
+  const base = shadeHex(th.bush[0], dl, dh + (kind === "dry" ? 18 : 0), ds - (kind === "dry" ? 0.15 : 0));
+  const top = shadeHex(th.bush[1], dl + 0.02, dh + (kind === "dry" ? 18 : 0), ds - (kind === "dry" ? 0.15 : 0));
+  const dark = shadeHex(th.bush[0], dl - 0.16, dh, ds), hi = shadeHex(th.bush[1], dl + 0.16, dh - 6, ds);
+  // the lobes: a random clump, pushed out toward neighbouring bushes so patches join up
+  const lobes = [], n = (kind === "big" ? 4 : 5) + Math.floor(r() * 3);
+  for (let k = 0; k < n; k++) {
+    let x = 8 + r() * (T - 16), y = 10 + r() * (T - 18), rad = (kind === "big" ? 13 : 10) + r() * 6;
+    if (k === 0) { x = T / 2 + (r() - 0.5) * 6; y = T / 2 + (r() - 0.5) * 6; rad += 3; }
+    lobes.push([x, y, rad]);
+  }
+  if (nb.l) lobes.push([2 + r() * 4, T * (0.3 + r() * 0.4), 11 + r() * 4]); if (nb.r) lobes.push([T - 2 - r() * 4, T * (0.3 + r() * 0.4), 11 + r() * 4]);
+  if (nb.u) lobes.push([T * (0.3 + r() * 0.4), 2 + r() * 4, 11 + r() * 4]); if (nb.d) lobes.push([T * (0.3 + r() * 0.4), T - 4 - r() * 3, 11 + r() * 4]);
+  lobes.sort((a, b) => a[1] - b[1]);
+  // ground shadow, then an outline pass, then each lobe cel-shaded (darker underside, light cap top-left)
+  g.fillStyle = "rgba(20,30,10,0.22)"; g.beginPath(); g.ellipse(T / 2 + 3, T - 2, T * 0.55, 9, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = shadeHex(th.bush[0], dl - 0.24, dh, ds); for (const [x, y, rad] of lobes) { g.beginPath(); g.arc(x, y, rad + 1.8, 0, Math.PI * 2); g.fill(); }
+  for (const [x, y, rad] of lobes) {
+    g.fillStyle = base; g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.fill();
+    g.save(); g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.clip();
+    g.fillStyle = dark; g.beginPath(); g.arc(x + rad * 0.35, y + rad * 0.45, rad * 0.95, 0, Math.PI * 2); g.fill();
+    g.fillStyle = base; g.beginPath(); g.arc(x - rad * 0.12, y - rad * 0.12, rad * 0.86, 0, Math.PI * 2); g.fill();
+    g.fillStyle = top; g.beginPath(); g.arc(x - rad * 0.3, y - rad * 0.35, rad * 0.55, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+  // leaf marks scattered over it, each pointing its own way
+  const leaves = 10 + Math.floor(r() * 10);
+  for (let k = 0; k < leaves; k++) {
+    const [x, y, rad] = lobes[Math.floor(r() * lobes.length)], a = r() * Math.PI * 2, d = r() * rad * 0.8, lx = x + Math.cos(a) * d, ly = y + Math.sin(a) * d;
+    g.save(); g.translate(lx, ly); g.rotate(r() * Math.PI * 2);
+    if (kind === "fern" || kind === "reed") { g.strokeStyle = r() < 0.5 ? hi : dark; g.lineWidth = 1.4; g.beginPath(); g.moveTo(-5, 0); g.quadraticCurveTo(0, -2.5, 6, 0); g.stroke(); }
+    else { g.fillStyle = r() < 0.55 ? hi : dark; g.beginPath(); g.ellipse(0, 0, 3.2 + r() * 1.5, 1.4, 0, 0, Math.PI * 2); g.fill(); }
+    g.restore();
+  }
+  // what makes it this bush: flowers, berries, dry twigs, tall reeds, fern fronds poking out
+  if (kind === "flower") {
+    const col = ["#ffffff", "#ffd84f", "#ff8fc8", "#c9a8ff", "#ff9f6b"][Math.floor(r() * 5)], m = 3 + Math.floor(r() * 4);
+    for (let k = 0; k < m; k++) { const [x, y, rad] = lobes[Math.floor(r() * lobes.length)], fx = x + (r() - 0.5) * rad, fy = y + (r() - 0.6) * rad;
+      g.fillStyle = col; for (let q = 0; q < 5; q++) { const a = q * 1.2566; g.beginPath(); g.arc(fx + Math.cos(a) * 2, fy + Math.sin(a) * 2, 1.6, 0, Math.PI * 2); g.fill(); }
+      g.fillStyle = "#ffcf3a"; g.beginPath(); g.arc(fx, fy, 1.2, 0, Math.PI * 2); g.fill(); }
+  } else if (kind === "berry") {
+    const col = r() < 0.5 ? "#e0463a" : "#5a6bff", m = 5 + Math.floor(r() * 6);
+    for (let k = 0; k < m; k++) { const [x, y, rad] = lobes[Math.floor(r() * lobes.length)], bx = x + (r() - 0.5) * rad * 1.2, by = y + (r() - 0.5) * rad;
+      g.fillStyle = col; g.beginPath(); g.arc(bx, by, 1.9, 0, Math.PI * 2); g.fill(); g.fillStyle = "rgba(255,255,255,0.7)"; g.beginPath(); g.arc(bx - 0.6, by - 0.6, 0.6, 0, Math.PI * 2); g.fill(); }
+  } else if (kind === "dry") {
+    g.strokeStyle = "#7a5a3a"; g.lineWidth = 1.3;
+    for (let k = 0; k < 4 + Math.floor(r() * 3); k++) { const x = 8 + r() * (T - 16), y = 6 + r() * (T - 14), a = -Math.PI / 2 + (r() - 0.5) * 1.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 9, y + Math.sin(a) * 9); g.lineTo(x + Math.cos(a) * 9 + 3, y + Math.sin(a) * 9 - 3); g.stroke(); }
+  } else if (kind === "reed" || kind === "fern") {
+    for (let k = 0; k < 5 + Math.floor(r() * 4); k++) { const x = 6 + r() * (T - 12), y = 8 + r() * (T - 14), h = 10 + r() * 10, bend = (r() - 0.5) * 8;
+      g.strokeStyle = shadeHex(th.bush[0], dl - 0.08, dh, ds); g.lineWidth = 2.6; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + bend * 0.4, y - h * 0.6, x + bend, y - h); g.stroke();
+      g.strokeStyle = hi; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + bend * 0.4, y - h * 0.6, x + bend, y - h); g.stroke();
+      if (kind === "reed" && r() < 0.5) { g.fillStyle = "#7a5230"; g.beginPath(); g.ellipse(x + bend, y - h - 2, 1.6, 3.4, bend * 0.03, 0, Math.PI * 2); g.fill(); } }
+  }
+  return { cv, S, PAD, ph: r() * 6.28, amp: 0.02 + r() * 0.025 };
+}
 function drawBushes() {
   const x0 = Math.max(0, Math.floor((cam.x - VW / 2) / T)), x1 = Math.min(map.W - 1, Math.floor((cam.x + VW / 2) / T));
   const y0 = Math.max(0, Math.floor((cam.y - VH / 2) / T)), y1 = Math.min(map.H - 1, Math.floor((cam.y + VH / 2) / T));
-  const pin = player.alive && inBush(player);
+  const pin = player.alive && inBush(player), now = performance.now() / 1000;
+  if (!map.bushArt) map.bushArt = new Map();
   for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
-    if (map.t[ty * map.W + tx] !== BUSH) continue;
-    const x = tx * T, y = ty * T, near = pin && Math.hypot(player.x - (x + T / 2), player.y - (y + T / 2)) < 110;
+    const k = ty * map.W + tx; if (map.t[k] !== BUSH) continue;
+    let art = map.bushArt.get(k); if (!art) { art = bushSprite(tx, ty); map.bushArt.set(k, art); }
+    const x = tx * T, y = ty * T, cx = x + T / 2, near = pin && Math.hypot(player.x - cx, player.y - (y + T / 2)) < 110;
+    // it rustles harder when someone is pushing through it
+    let rustle = 0; for (const b of brawlers) if (b.alive && Math.abs(b.x - cx) < T * 0.7 && Math.abs(b.y - (y + T / 2)) < T * 0.7) rustle = Math.max(rustle, Math.min(1, Math.hypot(b.vx || 0, b.vy || 0) / 150));
+    const sway = Math.sin(now * 1.4 + art.ph) * art.amp + Math.sin(now * 14 + art.ph) * 0.07 * rustle;
     ctx.globalAlpha = near ? 0.45 : 1;
-    ctx.fillStyle = map.theme.bush[0]; circle(x + 14, y + 16, 16); ctx.fill(); circle(x + 30, y + 14, 15); ctx.fill(); circle(x + 22, y + 30, 17); ctx.fill();
-    ctx.fillStyle = map.theme.bush[1]; circle(x + 14, y + 12, 9); ctx.fill(); circle(x + 30, y + 10, 8); ctx.fill();
+    ctx.save(); ctx.translate(cx, y + T); ctx.rotate(sway); ctx.drawImage(art.cv, -T / 2 - art.PAD, -T - art.PAD, art.S, art.S); ctx.restore();
     ctx.globalAlpha = 1;
   }
 }

@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.78 - Pocket Rumble 1.5: every bush is its own plant now, grown from its spot on the map: its own shape, shade of green and leaves, some with flowers, berries, ferns, reeds or dry twigs to suit the map, and neighbouring bushes grow into each other so a patch looks like one thicket. They sway in the breeze and rustle when someone pushes through.
+
 v12.77 - Pocket Rumble 1.4: all five fighters redrawn as chunky cel-shaded cartoon characters with clean outlines. Rex is a freckled punk kid with a taped-up triple-barrel blaster, Nova a space ranger with a glowing crescent bow and a little jetpack, Gumbo a mossy stone golem with glowing cracks and a flower on top, Pippa a witch with a bubble wand and a jar of bubbles, Zip a hover-robot with a screen face and twin arm blasters. Faces react (they blink, grit their teeth when they attack, wince with a white flash when hit, beam on the menus), and they bob when idle, bounce when they run, recoil when they shoot and glow when they use their super.
 
 v12.76 - Palmetto Heat 1.1: every character now uses the same detailed townsfolk models. Police wear navy with a peaked cap and badge, the gang wear green with a yellow bandana, and drivers, shop clerks, Pearl and Crane all match. Armed police and gang members raise their guns in both hands to aim, clerks put their hands up when you rob them, and Pearl waves you over. The game fills the whole window on widescreen laptops instead of a 4:3 box, with the HUD laid out to fit.
