@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.80 - Stormfall 2.13: weapons on the ground and in your hotbar are now the same detailed models you hold. Three new guns: the Marksman Rifle (scoped, hard-hitting semi-auto), the Light Machine Gun (60-round box magazine) and the Hand Cannon (six heavy shots). Three new offline modes next to Solo: Squads (you and two bot teammates, last team standing, no friendly fire), Respawn Rush (back in 3 seconds with a fresh gun, first to 15 eliminations) and Loaded Drop (land fully armed with materials, storm twice as fast).
+
 v12.79 - Pocket Rumble 1.6: no more flowers or berries on the bushes (they read as little coloured dots); each bush still has its own shape, shade and leaves, with ferns, reeds or dry twigs.
 
 v12.78 - Pocket Rumble 1.5: every bush is its own plant now, grown from its spot on the map: its own shape, shade of green and leaves, some with flowers, berries, ferns, reeds or dry twigs to suit the map, and neighbouring bushes grow into each other so a patch looks like one thicket. They sway in the breeze and rustle when someone pushes through.

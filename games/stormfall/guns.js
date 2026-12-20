@@ -265,8 +265,44 @@ function launcher(A) {
     pts: { fore: [0.22, -0.05, 0], well: [0.62, 0.1], butt: [-0.12, 0.02], muzzle: [0.56, 0.1], sight: [0.0, 0.145, -0.075] } };
 }
 
-const BUILDERS = { ar: assaultRifle, smg, shotgun, sniper, pistol, rocket: launcher };
-const SCALE = { ar: 0.92, smg: 0.92, shotgun: 0.92, sniper: 0.92, pistol: 1, rocket: 1 };
+// Three more, built on the same parts: a long-barrelled marksman rifle with a mid-range scope, a light machine gun with
+// a box magazine and a folded bipod, and a heavy hand cannon with a ported barrel.
+function marksman(A) {
+  const spec = assaultRifle(A), P = spec.P;
+  P.add(cyl(0.012, 0.012, 0.22, 12), MAT.dark, 0.8, 0.105); // longer barrel
+  P.add(cyl(0.02, 0.02, 0.07, 12), MAT.dark, 0.93, 0.105); for (const sd of [-1, 1]) P.add(rbox(0.004, 0.012, 0.03, 0.001), MAT.rubber, 0.93, 0.105, sd * 0.019);
+  // a 4x scope on tall rings above the red dot's rail
+  for (const f of [-0.02, 0.12]) P.add(rbox(0.03, 0.05, 0.016, 0.004), MAT.dark, f, 0.17);
+  P.add(cyl(0.019, 0.019, 0.24, 16), MAT.dark, 0.05, 0.215); P.add(cyl(0.028, 0.019, 0.07, 16), MAT.dark, 0.2, 0.215); P.add(cyl(0.019, 0.024, 0.05, 16), MAT.dark, -0.09, 0.215);
+  P.add(ring(0.02, 0.004), A, 0.11, 0.215); opticLens(P, 0.235, 0.215, 0.026); opticLens(P, -0.115, 0.215, 0.022);
+  P.add(cyl(0.008, 0.008, 0.02, 10), MAT.dark, 0.05, 0.24); P.add(cyl(0.008, 0.008, 0.02, 10), MAT.dark, 0.05, 0.215, 0.026, Math.PI / 2, 0, 0);
+  return { ...spec, pts: { ...spec.pts, muzzle: [0.97, 0.105], sight: [0.05, 0.215] } };
+}
+function lightMG(A) {
+  const spec = assaultRifle(A), P = spec.P;
+  P.add(cyl(0.04, 0.04, 0.3, 10), MAT.dark, 0.34, 0.105, 0, 0, 0, Math.PI / 10); // heavy ventilated shroud over the handguard
+  for (let k = 0; k < 6; k++) P.add(rbox(0.082, 0.012, 0.018, 0.002), MAT.metal, 0.22 + k * 0.045, 0.105);
+  P.add(cyl(0.014, 0.014, 0.26, 12), MAT.dark, 0.62, 0.105); P.add(cyl(0.022, 0.018, 0.08, 12), MAT.dark, 0.78, 0.105);
+  P.add(rbox(0.012, 0.03, 0.05, 0.003), MAT.dark, 0.06, 0.15); P.add(rbox(0.016, 0.014, 0.03, 0.004), A, 0.06, 0.17); // carry handle
+  for (const sd of [-1, 1]) P.add(cyl(0.005, 0.005, 0.24, 8), MAT.dark, 0.6, 0.075, sd * 0.012); // folded bipod legs under the barrel
+  P.add(rbox(0.03, 0.02, 0.03, 0.004), MAT.dark, 0.48, 0.08);
+  // the magazine becomes a box with a coloured lid; it still drops out and goes back in when you reload
+  const MG = new Parts();
+  MG.add(rbox(0.07, 0.11, 0.1, 0.008), MAT.olive, 0.0, -0.045); MG.add(rbox(0.072, 0.012, 0.102, 0.004), A, 0.0, 0.012);
+  for (let k = 0; k < 3; k++) MG.add(rbox(0.074, 0.006, 0.006, 0.001), MAT.dark, -0.03 + k * 0.03, -0.045);
+  return { ...spec, parts: { ...spec.parts, mag: [MG, [0.135, 0.02]] }, pts: { ...spec.pts, muzzle: [0.82, 0.105] } };
+}
+function handCannon(A) {
+  const spec = pistol(A), P = spec.P;
+  P.add(cyl(0.011, 0.011, 0.12, 12), MAT.metal, 0.22, 0.047); P.add(rbox(0.024, 0.022, 0.05, 0.004), MAT.dark, 0.27, 0.047); // long barrel and a ported compensator
+  for (const sd of [-1, 1]) P.add(rbox(0.002, 0.008, 0.014, 0.001), MAT.rubber, 0.275, 0.054, sd * 0.012);
+  P.add(rbox(0.03, 0.02, 0.07, 0.004), MAT.dark, 0.08, 0.065); P.add(rbox(0.031, 0.004, 0.06, 0.001), A, 0.08, 0.076); // top rib
+  return { ...spec, pts: { ...spec.pts, muzzle: [0.3, 0.047] } };
+}
+const BUILDERS = { ar: assaultRifle, smg, shotgun, sniper, pistol, rocket: launcher, dmr: marksman, lmg: lightMG, hcannon: handCannon };
+const SCALE = { ar: 0.92, smg: 0.92, shotgun: 0.92, sniper: 0.92, pistol: 1, rocket: 1, dmr: 0.92, lmg: 0.94, hcannon: 1.08 };
+// the new guns move like the ones they're built on (reloads, recoil, cases)
+export const FAMILY = { dmr: 'ar', lmg: 'ar', hcannon: 'pistol' };
 const templates = new Map();
 // convert design coordinates (f, y, x) relative to the hand into the gun's frame
 const toGun = (p, hand, s) => [(p[2] || 0) * s, (p[1] - hand[1]) * s, -(p[0] - hand[0]) * s];
@@ -288,7 +324,7 @@ export function buildGun(id, rarityColor) {
       pts[name + 'Home'] = toGun([at[0], at[1]], hand, s);
     }
     for (const [name, parts] of Object.entries(spec.extra || {})) { const g = parts.group(name); g.visible = false; g.userData.home = [0, 0, 0]; inner.add(g); }
-    t.userData = { id, pts, scale: s };
+    t.userData = { id: FAMILY[id] || id, model: id, pts, scale: s };
     templates.set(key, t);
   }
   const g = t.clone(true);

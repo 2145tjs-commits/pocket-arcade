@@ -84,9 +84,12 @@ const WEAPONS = {
   ar: { name: 'Assault Rifle', ammo: 'medium', dmg: 30, rate: 5.5, mag: 30, reload: 2.3, spread: 0.032, range: 230, head: 1.5, auto: true, sound: 'mid', recoil: 0.011 },
   sniper: { name: 'Sniper Rifle', ammo: 'heavy', dmg: 105, rate: 0.45, mag: 1, reload: 2.4, spread: 0.06, aimSpread: 0.0015, range: 700, head: 2.5, auto: false, scope: true, sound: 'big', recoil: 0.06 },
   rocket: { name: 'Rocket Launcher', ammo: 'rockets', dmg: 95, rate: 0.75, mag: 1, reload: 2.8, spread: 0.01, range: 400, head: 1, auto: false, rocket: true, sound: 'rocket', recoil: 0.04 },
+  dmr: { name: 'Marksman Rifle', ammo: 'medium', dmg: 46, rate: 2.4, mag: 10, reload: 2.5, spread: 0.028, aimSpread: 0.004, range: 420, head: 2, auto: false, sound: 'mid', recoil: 0.03 },
+  lmg: { name: 'Light Machine Gun', ammo: 'medium', dmg: 21, rate: 9, mag: 60, reload: 4.2, spread: 0.048, range: 200, head: 1.5, auto: true, sound: 'mid', recoil: 0.009 },
+  hcannon: { name: 'Hand Cannon', ammo: 'heavy', dmg: 58, rate: 1.7, mag: 6, reload: 2.2, spread: 0.02, range: 160, head: 2, auto: false, sound: 'big', recoil: 0.06 },
 };
 // aiming down sights: each gun zooms its own amount and shows its own sight (the sniper looks through a full scope)
-const ADS = { pistol: { zoom: 0.86, ret: 'dot' }, smg: { zoom: 0.82, ret: 'holo' }, shotgun: { zoom: 0.9, ret: 'ring' }, ar: { zoom: 0.68, ret: 'red' }, sniper: { zoom: 0.25, ret: 'scope' }, rocket: { zoom: 0.8, ret: 'rocket' } };
+const ADS = { pistol: { zoom: 0.86, ret: 'dot' }, smg: { zoom: 0.82, ret: 'holo' }, shotgun: { zoom: 0.9, ret: 'ring' }, ar: { zoom: 0.68, ret: 'red' }, sniper: { zoom: 0.25, ret: 'scope' }, rocket: { zoom: 0.8, ret: 'rocket' }, dmr: { zoom: 0.42, ret: 'red' }, lmg: { zoom: 0.74, ret: 'holo' }, hcannon: { zoom: 0.84, ret: 'dot' } };
 const HEALS = {
   bandage: { name: 'Bandage', hp: 15, cap: 75, time: 3.2, stack: 15, give: 5, rar: 0 },
   medkit: { name: 'Med Kit', hp: 100, cap: 100, time: 7, stack: 3, give: 1, rar: 1 },
@@ -120,7 +123,16 @@ const PHASES = [
 ];
 
 const SAVE_KEY = 'stormfall_v1';
-const save = { wins: 0, games: 0, kills: 0, best: 0, diff: 1, count: 1, outfit: 0, sens: 1, name: 'Player', fov: 72, quality: 'pretty', showFps: false, assist: 3, aimToggle: 0, input: '' };
+// game modes (offline): the classic solo drop, squads of three, a respawn race to 15, and a fully armed fast drop
+const MODES = [
+  { id: 'solo', name: 'Solo', note: 'The classic drop: last one standing wins.' },
+  { id: 'squads', name: 'Squads', note: 'Teams of three (you and two bot teammates). Last team standing wins. No friendly fire.' },
+  { id: 'rush', name: 'Respawn Rush', note: 'Get taken out and you drop back in 3 seconds with a fresh gun. First to 15 eliminations wins, or the most after 6 minutes.' },
+  { id: 'loaded', name: 'Loaded Drop', note: 'Everyone lands fully armed with materials to build. The storm moves twice as fast.' },
+];
+let matchMode = 'solo';
+const RUSH_TARGET = 15, RUSH_TIME = 360;
+const save = { mode: 0, wins: 0, games: 0, kills: 0, best: 0, diff: 1, count: 1, outfit: 0, sens: 1, name: 'Player', fov: 72, quality: 'pretty', showFps: false, assist: 3, aimToggle: 0, input: '' };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh save */ }
 if (save.assistV !== 2) { save.assist = 3; save.assistV = 2; } // 3 = Auto (the new default)
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* storage blocked */ } };
@@ -1284,14 +1296,13 @@ function charMesh(L) {
   g.userData = { hips, spine, chest, head, legs, knees, ankles, arms, elbows, hold, glider, shadow, heldKey: '' };
   return g;
 }
+// Every weapon you see (on the ground, in hand, in the hotbar) is the same detailed model from guns.js.
+// This wraps it so it's centred on itself, for loot that spins in place.
 function weaponMesh(id, rarity) {
-  const g = new THREE.Group(), dark = M('#2a2d33', { roughness: 0.5, metalness: 0.4 }), acc = M(RAR[rarity].color, { emissive: RAR[rarity].color, emissiveIntensity: 0.25 });
-  if (id === 'pistol') { part(g, 0.1, 0.14, 0.36, dark, 0, 0, -0.12); part(g, 0.09, 0.2, 0.1, dark, 0, -0.14, 0.02); part(g, 0.11, 0.04, 0.2, acc, 0, 0.08, -0.1); }
-  else if (id === 'smg') { part(g, 0.11, 0.16, 0.6, dark, 0, 0, -0.2); part(g, 0.08, 0.26, 0.09, dark, 0, -0.18, -0.15); part(g, 0.08, 0.18, 0.08, dark, 0, -0.14, 0.05); part(g, 0.12, 0.05, 0.3, acc, 0, 0.1, -0.2); }
-  else if (id === 'shotgun') { part(g, 0.1, 0.12, 0.95, dark, 0, 0.02, -0.32); part(g, 0.13, 0.1, 0.3, M('#7a4a26'), 0, -0.06, -0.45); part(g, 0.1, 0.18, 0.3, M('#7a4a26'), 0, -0.05, 0.2); part(g, 0.12, 0.04, 0.4, acc, 0, 0.1, -0.2); }
-  else if (id === 'ar') { part(g, 0.11, 0.18, 1.0, dark, 0, 0, -0.3); part(g, 0.08, 0.28, 0.1, dark, 0, -0.2, -0.25); part(g, 0.1, 0.2, 0.32, dark, 0, -0.04, 0.32); part(g, 0.12, 0.06, 0.5, acc, 0, 0.12, -0.3); }
-  else if (id === 'sniper') { part(g, 0.09, 0.14, 1.35, dark, 0, 0, -0.45); part(g, 0.1, 0.16, 0.36, M('#4a3a2a'), 0, -0.04, 0.32); const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.45, 10), acc); sc.rotation.x = Math.PI / 2; sc.position.set(0, 0.15, -0.25); g.add(sc); }
-  else { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.2, 12), M('#5a6b30')); t.rotation.x = Math.PI / 2; t.position.z = -0.3; g.add(t); part(g, 0.08, 0.22, 0.1, dark, 0, -0.18, -0.1); const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.08, 12), acc); ring.rotation.x = Math.PI / 2; ring.position.z = -0.85; g.add(ring); }
+  const gun = buildGun(id, RAR[rarity].color), g = new THREE.Group(); g.add(gun);
+  gun.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(gun), c = b.getCenter(new THREE.Vector3());
+  gun.position.sub(c);
+  gun.traverse((m) => { if (m.isMesh) { m.castShadow = true; if (m.name === 'flash' || (m.material && m.material.blending === THREE.AdditiveBlending)) m.visible = false; } });
   return g;
 }
 function pickaxeMesh() { return buildPickaxe(); }
@@ -1359,7 +1370,7 @@ let loot = [], lootId = 0, chests = [];
 const RAR_TABLES = { floor: [0.5, 0.3, 0.14, 0.05, 0.01], chest: [0.38, 0.34, 0.2, 0.065, 0.015], rare: [0, 0, 0.7, 0.24, 0.06] };
 const rollRarity = (r, table = 'floor') => { let v = r(); const w = RAR_TABLES[table]; for (let i = 0; i < 5; i++) if ((v -= w[i]) < 0) return i; return 4; };
 function rollWeapon(r, table = 'floor') {
-  const id = pick(['pistol', 'pistol', 'smg', 'smg', 'shotgun', 'shotgun', 'ar', 'ar', 'ar', 'sniper', 'sniper', 'rocket'], r);
+  const id = pick(['pistol', 'pistol', 'smg', 'smg', 'shotgun', 'shotgun', 'ar', 'ar', 'ar', 'sniper', 'sniper', 'rocket', 'dmr', 'dmr', 'lmg', 'lmg', 'hcannon', 'hcannon'], r);
   let rarity = rollRarity(r, table);
   if (id === 'rocket') rarity = Math.max(2, rarity);
   return { kind: 'weapon', id, rarity, mag: WEAPONS[id].mag };
@@ -1376,7 +1387,7 @@ const itemColor = (it) => (it.kind === 'weapon' ? RAR[it.rarity].color : it.kind
 function lootMesh(it) {
   const g = new THREE.Group(), inner = new THREE.Group(); g.add(inner);
   let beam = null;
-  if (it.kind === 'weapon') { const w = weaponMesh(it.id, it.rarity); w.rotation.y = Math.PI / 2; w.scale.setScalar(1.2); inner.add(w); beam = it.rarity; }
+  if (it.kind === 'weapon') { const w = weaponMesh(it.id, it.rarity); w.scale.setScalar(1.25); inner.add(w); beam = it.rarity; }
   else if (it.kind === 'heal') { inner.add(healMesh(it.id)); beam = HEALS[it.id].rar; }
   else if (it.kind === 'ammo') { part(inner, 0.42, 0.26, 0.3, M(AMMO[it.type].color), 0, 0, 0); part(inner, 0.44, 0.06, 0.32, M('#222222'), 0, 0.1, 0); }
   else { const m = new THREE.Mesh(bx(0.55, 0.32, 0.55), PMAT[it.mat]); inner.add(m); }
@@ -1639,6 +1650,7 @@ function gainMats(c, mat, n) {
 }
 function damageChar(t, dmg, by, head, how) {
   if (!t.alive || dmg <= 0) return;
+  if (matchMode === 'squads' && by && by !== t && by.team === t.team) return; // no friendly fire
   const sh = Math.min(t.shield, dmg); t.shield -= sh; t.hp -= dmg - sh;
   t.lastHitBy = by; t.lastHitT = time;
   if (by) {
@@ -1660,6 +1672,7 @@ function hurtLocal(by) {
 function aliveCount() { let n = 0; for (const c of chars) if (c.alive) n++; return n; }
 function eliminate(t, by, how) {
   if (!t.alive) return;
+  if (matchMode === 'rush') return rushOut(t, by, how);
   const place = aliveCount();
   t.alive = false; t.hp = 0; t.shield = 0; t.deadT = 0; t.using = null;
   t.place = place;
@@ -1677,6 +1690,32 @@ function eliminate(t, by, how) {
   checkEnd();
 }
 
+/* ---------- Respawn Rush ---------- */
+function rushOut(t, by, how) { // taken out: keep your score, drop your gun, back in 3 seconds
+  t.alive = false; t.hp = 0; t.shield = 0; t.deadT = 0; t.using = null; t.respawnAt = time + 3;
+  const g = t.inv.find((i) => i && i.kind === 'weapon'); if (g) dropNear(g, t.x, t.y, t.z);
+  t.inv = [null, null, null, null, null];
+  if (by && by !== t) { by.kills++; if (by.ctl === 'bot' && Math.random() < 0.35) { by.emote = true; by.emoteT = 2.5; } }
+  const text = by && by !== t ? `${by.name} eliminated ${t.name} (${how})` : `${t.name} is out`;
+  pushFeed(text); emit(['kf', text]);
+  if (by && by.ctl === 'local' && by !== t) { SFX.elim(); notify(`Eliminated ${t.name}  (${by.kills}/${RUSH_TARGET})`); }
+  if (t.ctl === 'local') { notify('Back in 3…', 3); specTarget = by && by !== t ? by : null; }
+  if (by && by.kills >= RUSH_TARGET) rushEnd(by);
+}
+function rushRespawn(c) { // drop back in from the sky somewhere inside the circle, with a fresh gun
+  const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * storm.r * 0.7, x = storm.cx + Math.cos(a) * r, z = storm.cz + Math.sin(a) * r;
+  Object.assign(c, { alive: true, hp: 100, shield: 25, x, z, y: groundAt(x, z, 200) + 45, vx: 0, vy: 0, vz: 0, state: 'sky', grounded: false, deadT: 0, respawnAt: 0, using: null, reloadT: 0, slot: 0 });
+  const w = rollWeapon(Math.random, 'chest'); c.inv = [w, null, null, null, null]; c.ammo[WEAPONS[w.id].ammo] += 90; c.ammo.shells += 15;
+  if (c.ai) { c.ai.target = null; c.ai.goal = null; }
+  if (c.ctl === 'local') { specTarget = null; notify('Back in! Glide to the fight', 2); }
+}
+function rushEnd(winner) {
+  if (matchOver) return; matchOver = true;
+  const rank = [...chars].sort((p, q) => q.kills - p.kills), place = rank.indexOf(player) + 1;
+  save.games++; save.kills += player.kills; if (place === 1) save.wins++; if (!save.best || place < save.best) save.best = place; persist();
+  if (place === 1) SFX.win(); notify(place === 1 ? 'RUSH CHAMPION!' : `${winner.name} wins the rush`, 5);
+  setTimeout(() => showEnd(place === 1, place, place === 1 ? null : winner.name), 2500);
+}
 /* ---------- rockets ---------- */
 let rockets = [], rocketId = 0;
 function rocketMesh() {
@@ -1726,9 +1765,16 @@ function pickNext() {
   const lim = Math.max(0, ISLAND - tr * 0.5 - 20), l = Math.hypot(tx, tz); if (l > lim) { tx *= lim / l; tz *= lim / l; }
   Object.assign(storm, { tx, tz, tr });
 }
+function giveKit(c) { // Loaded Drop: three good guns, heals, ammo and a stack of each building material
+  c.kitted = true; const r = Math.random, pk = (a) => a[Math.floor(r() * a.length)];
+  const guns = [pk(['ar', 'lmg', 'ar']), pk(['shotgun', 'smg']), pk(['sniper', 'dmr', 'hcannon'])].map((id) => ({ kind: 'weapon', id, rarity: 2 + Math.floor(r() * 3), mag: WEAPONS[id].mag }));
+  c.inv = [...guns, { kind: 'heal', id: 'medkit', count: 2 }, { kind: 'heal', id: 'can', count: 2 }];
+  for (const k of Object.keys(c.ammo)) c.ammo[k] += k === 'rockets' ? 2 : 90; for (const k of MAT_KEYS) c.mats[k] += 300;
+  c.shield = 50; c.slot = 0;
+}
 function updateStorm(dt) {
   if (storm.mode === 'final') return;
-  storm.t -= dt;
+  storm.t -= dt * (matchMode === 'loaded' ? 2 : 1);
   const P = PHASES[storm.phase];
   if (storm.mode === 'wait' && storm.t <= 0) { storm.mode = 'shrink'; storm.t = P.shrink; storm.fx = storm.cx; storm.fz = storm.cz; storm.fr = storm.r; }
   else if (storm.mode === 'shrink') {
@@ -1830,7 +1876,7 @@ function physics(c, dt) {
     c.x += c.vx * dt; c.z += c.vz * dt; c.y += c.vy * dt; bound();
     const g = groundAt(c.x, c.z, c.y);
     if (c.state === 'sky' && c.y - g < 36) { c.state = 'glide'; if (c.ctl === 'local') SFX.glide(); }
-    if (c.y <= g) { c.y = g; c.vy = 0; c.state = 'ground'; c.grounded = true; }
+    if (c.y <= g) { c.y = g; c.vy = 0; c.state = 'ground'; c.grounded = true; if (matchMode === 'loaded' && !c.kitted) giveKit(c); }
     return;
   }
   let s = c.sprint ? 7.8 : 5.6; if (c.aiming) s = 4; if (c.crouch) s = c.aiming ? 2.4 : 3.1; if (c.using) s = 2.4;
@@ -2006,12 +2052,12 @@ function botCover(b, by) {
 function botThink(b) {
   const A = b.ai, D = DIFFS[save.diff];
   const cands = [];
-  for (const o of chars) { if (o === b || !o.alive || o.state === 'ship') continue; const d = Math.hypot(o.x - b.x, o.z - b.z, o.y - b.y); if (d < D.sight) cands.push([d, o]); }
+  for (const o of chars) { if (o === b || !o.alive || o.state === 'ship' || (matchMode === 'squads' && o.team === b.team)) continue; const d = Math.hypot(o.x - b.x, o.z - b.z, o.y - b.y); if (d < D.sight) cands.push([d, o]); }
   cands.sort((p, q) => p[0] - q[0]);
   let best = null, kind = null, checks = 0;
   const armed = b.inv.some((i) => i && i.kind === 'weapon');
   for (const [d, o] of cands) { if (checks++ >= 3) break; if (!armed && d > 7) continue; const k = seeKind(b, o); if (k === 'clear' || (k === 'piece' && d < 30 && o === A.target)) { best = o; kind = k; break; } }
-  if (!best && b.lastHitBy && b.lastHitBy.alive && time - b.lastHitT < 4) { best = b.lastHitBy; kind = seeKind(b, best); }
+  if (!best && b.lastHitBy && b.lastHitBy.alive && time - b.lastHitT < 4 && !(matchMode === 'squads' && b.lastHitBy.team === b.team)) { best = b.lastHitBy; kind = seeKind(b, best); }
   if (best && best.state !== 'ground') best = null;
   if (best !== A.target) A.reactT = D.react * (0.7 + Math.random() * 0.6);
   A.target = best; A.see = kind === 'clear'; A.seeKind = kind;
@@ -2023,6 +2069,7 @@ function botThink(b) {
   }
   if (A.target) return;
   if (tryBotHeal(b)) return;
+  if (A.squadFollow && player && player.alive && player.state === 'ground' && b.state === 'ground' && !danger) { const d = Math.hypot(player.x - b.x, player.z - b.z); if (d > 14 && (!A.goal || !A.goal.loot || d > 40)) { const a = Math.random() * Math.PI * 2; A.goal = { x: player.x + Math.cos(a) * 5, z: player.z + Math.sin(a) * 5, follow: true }; return; } }
   if (!A.goal || A.goal.roam) {
     const guns = b.inv.filter((i) => i && i.kind === 'weapon').length;
     if (!danger && guns < 3) {
@@ -2550,12 +2597,36 @@ const ICONS = {
   sniper: [[-0.48, -0.06, 0.96, 0.1], [-0.1, -0.17, 0.3, 0.08], [-0.48, 0.02, 0.18, 0.14], [0, 0.04, 0.08, 0.18]],
   rocket: [[-0.45, -0.1, 0.9, 0.2], [-0.05, 0.1, 0.08, 0.16]],
 };
+const GUN_ICONS = new Map(); let iconR = null, iconScene = null, iconCam = null;
+function gunIcon(id, rarity) { // side view of the real gun model, barrel to the right, lit like a product shot
+  const key = id + ':' + rarity; if (GUN_ICONS.has(key)) return GUN_ICONS.get(key);
+  let out = null;
+  try {
+    const W = 256, H = 128;
+    if (!iconR) {
+      iconR = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); iconR.setSize(W, H, false); iconR.setClearColor(0x000000, 0);
+      iconR.toneMapping = THREE.ACESFilmicToneMapping; iconR.toneMappingExposure = 1.15;
+      iconScene = new THREE.Scene(); iconScene.add(new THREE.HemisphereLight(0xffffff, 0x404858, 1.6));
+      const key1 = new THREE.DirectionalLight(0xffffff, 2.4); key1.position.set(3, 4, 2); iconScene.add(key1);
+      const rim = new THREE.DirectionalLight(0x9fc8ff, 1.4); rim.position.set(-2, 1, -3); iconScene.add(rim);
+      iconCam = new THREE.OrthographicCamera(-1, 1, 0.5, -0.5, 0.01, 20);
+    }
+    const m = weaponMesh(id, rarity); iconScene.add(m);
+    m.rotation.set(0.08, 0, 0.06); m.updateMatrixWorld(true);
+    iconCam.position.set(5, 0, 0); iconCam.lookAt(0, 0, 0); iconCam.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(m), sz = b.getSize(new THREE.Vector3()), half = Math.max(sz.z / 2, sz.y) * 1.08;
+    iconCam.left = -half; iconCam.right = half; iconCam.top = half / 2; iconCam.bottom = -half / 2; iconCam.updateProjectionMatrix();
+    iconR.render(iconScene, iconCam); iconScene.remove(m);
+    out = document.createElement('canvas'); out.width = W; out.height = H; out.getContext('2d').drawImage(iconR.domElement, 0, 0);
+  } catch (e) { out = null; }
+  GUN_ICONS.set(key, out); return out;
+}
 function drawIcon(g, it, x, y, s) {
   g.save(); g.translate(x, y);
   if (!it) {
     g.strokeStyle = '#d8b48a'; g.lineWidth = s * 0.07; g.beginPath(); g.moveTo(-s * 0.25, s * 0.3); g.lineTo(s * 0.2, -s * 0.25); g.stroke();
     g.strokeStyle = '#e8eef6'; g.lineWidth = s * 0.09; g.beginPath(); g.arc(s * 0.2, -s * 0.05, s * 0.3, -2.6, -1.0); g.stroke();
-  } else if (it.kind === 'weapon') { g.fillStyle = '#eef3f8'; for (const [a, b, w, h] of ICONS[it.id]) g.fillRect(a * s, b * s, w * s, h * s); }
+  } else if (it.kind === 'weapon') { const ic = gunIcon(it.id, it.rarity); if (ic) g.drawImage(ic, -s * 0.62, -s * 0.31, s * 1.24, s * 0.62); else { g.fillStyle = '#eef3f8'; for (const [a, b, w, h] of ICONS[it.id] || []) g.fillRect(a * s, b * s, w * s, h * s); } }
   else if (it.id === 'bandage') { g.fillStyle = '#f4f1ea'; g.fillRect(-s * 0.25, -s * 0.12, s * 0.5, s * 0.24); g.fillStyle = '#d63031'; g.fillRect(-s * 0.05, -s * 0.12, s * 0.1, s * 0.24); }
   else if (it.id === 'medkit') { g.fillStyle = '#d63031'; g.fillRect(-s * 0.28, -s * 0.2, s * 0.56, s * 0.4); g.fillStyle = '#fff'; g.fillRect(-s * 0.05, -s * 0.15, s * 0.1, s * 0.3); g.fillRect(-s * 0.15, -s * 0.05, s * 0.3, s * 0.1); }
   else { const w = it.id === 'can' ? 0.3 : 0.18, h = it.id === 'can' ? 0.48 : 0.36; g.fillStyle = '#3fa9ff'; g.fillRect(-s * w / 2, -s * h / 2, s * w, s * h); g.fillStyle = '#bfe3ff'; g.fillRect(-s * w / 2, -s * 0.05, s * w, s * 0.06); }
@@ -2786,6 +2857,7 @@ function buildRoster() {
   return roster;
 }
 function startMatch(seed, roster, shipP) {
+  matchMode = NET.role === 'off' && pendingMode ? pendingMode : 'solo'; pendingMode = null;
   resetWorld(seed);
   for (const r of roster) {
     let ctl;
@@ -2801,26 +2873,46 @@ function startMatch(seed, roster, shipP) {
     chars.push(c);
   }
   player = chars.find((c) => c.ctl === 'local');
+  if (matchMode === 'squads') { // you and two bots, then everyone else in threes
+    const rest = chars.filter((c) => c !== player).sort(() => Math.random() - 0.5); player.team = 0;
+    rest.forEach((c, k) => { c.team = k < 2 ? 0 : 1 + Math.floor((k - 2) / 3); });
+    for (const c of rest) if (c.team === 0 && c.ai) { c.jumpAt = rand(0.3, 0.6); c.ai.squadFollow = true; }
+  } else for (const c of chars) c.team = c.id; // everyone for themselves
   initShip(shipP); initStorm();
+  if (matchMode === 'rush') Object.assign(storm, { r: ISLAND * 0.62, tr: ISLAND * 0.62, tx: 0, tz: 0, cx: 0, cz: 0, mode: 'final' }); // one big, still circle
   camYaw = yawTo(ship.dx, ship.dz); camPitch = -0.15;
   phase = 'play'; paused = false; time = 0; matchOver = false; endShown = false; specTarget = null;
   buildMode = null; mapOpen = false; killFeed = []; dmgNums = []; hurtDirs = [];
   for (const id of ['menu', 'end', 'pause']) $(id).classList.add('hidden');
-  notify(NET.role === 'off' ? 'Welcome to Stormfall! Press SPACE to jump from the airship' : 'Online match! Press SPACE to jump from the airship', 4);
+  notify(NET.role !== 'off' ? 'Online match! Press SPACE to jump from the airship' : matchMode === 'squads' ? 'Squads! Your teammates are marked in blue. Press SPACE to jump' : matchMode === 'rush' ? `Respawn Rush: first to ${RUSH_TARGET} eliminations. Press SPACE to jump` : matchMode === 'loaded' ? 'Loaded Drop: you land fully armed. Press SPACE to jump' : 'Welcome to Stormfall! Press SPACE to jump from the airship', 4);
   lastStormMode = storm.mode;
 }
+let pendingMode = null;
 function startSolo() {
-  NET.role = 'off';
+  NET.role = 'off'; pendingMode = MODES[save.mode | 0].id;
   startMatch(Math.floor(Math.random() * 1e9), buildRoster(), randomShipPath());
   requestLock();
 }
 function onLocalDeath(place, by) {
   specTarget = by && by !== player ? by : null;
+  if (matchMode === 'squads') { const mate = chars.find((c) => c.alive && c.team === player.team); if (mate) { specTarget = mate; notify(`You're down. Watching ${mate.name}: if your squad wins, you win`, 4); return; } }
   save.games++; save.kills += player.kills; if (!save.best || place < save.best) save.best = place; persist();
   setTimeout(() => showEnd(false, place, by ? by.name : null), 2200);
 }
 function checkEnd() {
   if (!isSim() || matchOver || phase !== 'play') return;
+  if (matchMode === 'squads') {
+    const teams = new Set(chars.filter((c) => c.alive).map((c) => c.team));
+    if (teams.size <= 1) {
+      matchOver = true; const wt = [...teams][0];
+      if (wt === player.team) { save.games++; save.wins++; save.kills += player.kills; save.best = 1; persist(); SFX.win(); notify('YOUR SQUAD WINS!', 6); setTimeout(() => showEnd(true, 1, null), 2500); }
+      else if (!endShown) setTimeout(() => showEnd(false, 2, null), 1500);
+    } else if (!player.alive && !chars.some((c) => c.alive && c.team === player.team) && !endShown && !player.squadOut) {
+      player.squadOut = true; save.games++; save.kills += player.kills; persist(); const place = teams.size + 1;
+      setTimeout(() => showEnd(false, place, null), 1800);
+    }
+    return;
+  }
   const alive = chars.filter((c) => c.alive);
   if (alive.length <= 1) {
     matchOver = true;
@@ -3091,6 +3183,10 @@ function update(dt) {
   updateShip(dt);
   if (isSim()) {
     updateStorm(dt);
+    if (matchMode === 'rush' && !matchOver) {
+      for (const c of chars) if (!c.alive && c.respawnAt && time >= c.respawnAt) rushRespawn(c);
+      if (time >= RUSH_TIME) rushEnd([...chars].sort((p, q) => q.kills - p.kills)[0]);
+    }
     for (const c of chars) {
       if (!c.alive) continue;
       if (c.ctl === 'local') { c.yaw = camYaw; c.pitch = camPitch; readLocalInput(c, dt); humanActions(c, c.inp); }
@@ -3202,6 +3298,8 @@ function setupMenu() {
   seg('outfits', OUTFITS.map((o) => `<span class="sw" style="background:linear-gradient(135deg,${o.shirt} 50%,${o.accent} 50%)"></span>${o.name}`), () => save.outfit, (i) => (save.outfit = i));
   seg('diffs', DIFFS.map((d) => d.name), () => save.diff, (i) => (save.diff = i));
   seg('counts', COUNTS.map((n) => n + ' players'), () => save.count, (i) => (save.count = i));
+  const showModeNote = () => { $('modeNote').textContent = MODES[save.mode | 0].note; };
+  seg('modes', MODES.map((m) => m.name), () => save.mode | 0, (i) => { save.mode = i; showModeNote(); }); showModeNote();
   seg('assist', ['Auto', 'Off', 'Light', 'Strong'], () => [3, 0, 1, 2].indexOf(save.assist | 0), (i) => { save.assist = [3, 0, 1, 2][i]; showAssistNote(); });
   showAssistNote();
   seg('aimMode', ['Hold', 'Tap on / off'], () => save.aimToggle | 0, (i) => (save.aimToggle = i));
@@ -3238,7 +3336,7 @@ window.__debug = { hitShapes: (c) => hitShapes(c), rayCapsule: (O, D, q, m) => r
   step: (n, dt = 1 / 60) => { for (let k = 0; k < n; k++) update(dt); },
   get player() { return player; }, get chars() { return chars; }, get bots() { return bots; }, storm, ship, pieces, get loot() { return loot; }, get chests() { return chests; },
   POIS, houseSpecs, buildTarget, placeBuild, rayCast, props, rollWeapon, findLedge, ceilingAt, damagePiece, camera, startSolo, setCam: (y, p) => { camYaw = y; camPitch = p; }, setBuild: (m) => { buildMode = m; },
-  get phase() { return phase; }, NET, leaveShip, groundAt, eliminate, aliveCount, hostOnMsg, guestOnMsg, startMatch, buildRoster, randomShipPath,
+  get phase() { return phase; }, spawnLoot, gunIcon, NET, leaveShip, groundAt, eliminate, aliveCount, hostOnMsg, guestOnMsg, startMatch, buildRoster, randomShipPath,
   editPiece, startEdit, confirmEdit, get editing() { return editing; }, collideWalls, pieceBoxes,
   press: (code) => { keys[code] = true; }, release: (code) => { keys[code] = false; }, mouse: (down) => { mouseDown = down; if (down) clickEdge = true; },
 };
