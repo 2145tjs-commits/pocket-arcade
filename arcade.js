@@ -11,7 +11,7 @@
   const norm = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
   // One question (refreshed weekly). Answering it opens the code box; the code itself is never given away.
   const PUZZLES = [
-    { q: "In Fortnite&rsquo;s record-breaking &ldquo;Out of Time&rdquo; finale this December, the pirate boss <b class=\"mono\">Captain X</b> finally pulled off his mask. Which real-life rapper was underneath?", a: [{"h":"54444aa7bc07ccec734fddb6f35b9918f914123ad2a0a6e5223d2cda95568de5"},{"h":"e0ddff81b6d058c3fbdfeb3e35504c9bbfa839cc2dcf7acd498605e0e0105f7f"},{"h":"c438b64c15e2dcd58d68594688cf3cfa66ca446acbb7047670370b1e4e663f48"},{"h":"141f53a6c01861a971a666b717ac7031e6450ee26762ef47a0eaeafb7fd378d1"},{"h":"a3dbe29f1bb15c00138e10b3d440f7506002a5d753e9f3669c905a314b737142"},{"h":"2dbea44b247c83cb63dc72896a0b316673735d21fe0059c284bcd9570281632a"}] },
+    { q: "Fortnite Infinite dropped on December 5 with a brand-new battle royale island: a coastal map sealed off by a giant wall on one side. What is the new map called?", a: [{"h":"5828f03d3971d94e83234da1dd0add9ea8fbca9ad5ba6151f7040b206b6654fe"},{"h":"f0dc3075f012ecffa9225a29f5dda815bb4aac0c0f97edfb894152c1e7e0ec1d"},{"h":"c80ce67ff29aa1d8b4b75886b374b66a0fcb40e5ae71899183a76334058c9d34"},{"h":"bd83774ba794d32a75b9d66ca35c164e78ea830f6578454c2346ed90ce05ab3c"},{"h":"a2f1e6e6910ccc9cec396cea605c00959872709799083d68e68c5044a5c0333e"}] },
   ];
   let box, term, mode = 'down', rain = null, busy = false, solvedCount = 0;
   // Phones have no G/O/Esc keys: an Enter button on the down page (touch screens only) and tappable hints in the terminal.
