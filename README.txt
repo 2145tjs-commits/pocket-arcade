@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.86 - Backrooms 6.27: light now bounces for real. Rays are traced through each level's walls, doorways and lamps while you play, so rooms fill with soft colored light and corners fall into shadow. New Poly Haven rust, plaster and tile. Theo and Emery's models furnish the levels: crates, drums, a forklift, desks, loungers, pool ladders, slides, balloons and more. The office's way out is its elevator. The Hound (Entity 8) hunts Level 1: stare it down, but not for long. Deathmoths (Entity 4) circle the lamps in Pipe Dreams and come to your torch.
+
 v12.85 - Backrooms 6.26: better layouts everywhere. The yellow levels mix long hallways, rooms with real doorways, and the old maze. The office is rooms joined by framed doors. Lights Out is tight hallways. Level 1 has warehouse areas with pallet racking full of boxes and crates. Pipe Dreams has long tunnels, boiler rooms and locked steel doors.
 
 v12.84 - Backrooms 6.25: the Poolrooms are generated properly now. Long tiled corridors with lukewarm water over the floor, rooms joined by round-arched doorways, and wide halls held up by columns with big pools, tiled steps down into the water, and skylights in the ceiling.

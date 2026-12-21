@@ -17,3 +17,6 @@ Terminal font: VT323 by Peter Hull, SIL Open Font License 1.1 (fonts/VT323-OFL.t
 The title screen's room (title/*.webp) is rendered offline in Blender (Cycles) from these same models plus the
 game's own keyboard, cables and room, in three light layers that the game mixes live. The figure in the doorway is
 one of Level !'s procedural creatures (horde.js).
+
+models/props/* and models/hound.glb (Backrooms 6.27): models sent by Theo and Emery, cut down for the web. The archives held no
+author or license details; add each author here when known.

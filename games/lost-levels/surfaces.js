@@ -1,7 +1,8 @@
 // Real scanned PBR maps (CC0, ambientCG and Poly Haven; see pbr/CREDITS.txt): relief, roughness, height and occlusion
 // under the photographed Backrooms surfaces, and full scanned concrete for Level 1. c = color, n = normal (OpenGL),
 // r = roughness, h = height, ao = ambient occlusion.
-const PBR_SETS={wallpaper:['n','r','h'],carpet:['n','r','h','ao'],ceiling:['n','r','h','ao'],concrete:['c','n','r','h','ao'],floorConcrete:['c','n','r','h','ao'],metal:['c','n','r','h','ao'],tile:['c','n','r','h']};
+const PBR_SETS={wallpaper:['n','r','h'],carpet:['n','r','h','ao'],ceiling:['n','r','h','ao'],concrete:['c','n','r','h','ao'],floorConcrete:['c','n','r','h','ao'],metal:['c','n','r','h','ao'],tile:['c','n','r','h','ao'],
+ rust:['c','n','r','h','ao'],rustCeil:['c','n','r','h','ao'],rustPlate:['c','n','r','h','ao'],officeWall:['c','n','r','h','ao']}; // Poly Haven scans: Pipe Dreams, the Poolrooms tile, office plaster
 const loadImg=async url=>{const a=new Image();a.src=url;try{await a.decode();return a}catch{return null}};
 export const plates=Promise.all([...['materials.png','hardware.png'].map(loadImg),(async()=>{
  const out={};await Promise.all(Object.entries(PBR_SETS).flatMap(([k,ms])=>ms.map(async m=>{const im=await loadImg('pbr/'+k+'_'+m+'.webp');if(im)(out[k]=out[k]||{})[m]=im})));return out;
@@ -19,7 +20,7 @@ export function surfaceMaps(TX,[atlas,hardware,pbr={}],{cnv,tex,normalMap,ihash,
   const H=gray(Q?.h,s),RO=gray(Q?.r,s),AO=gray(Q?.ao,s);
   // the photo's brightness, with its large shapes (stains, print) taken out: only fine detail may become relief
   const lb=cnv(s,s),lg=lb.getContext('2d');lg.filter='blur('+Math.max(2,s/110)+'px)';lg.drawImage(c,0,0);const blur=lg.getImageData(0,0,s,s).data;
-  const metal=['louver','cabinet','metal','grate'].includes(name);
+  const metal=['louver','cabinet','metal','grate','rust','rustCeil','rustPlate'].includes(name);
   for(let y=0,i=0;y<s;y++)for(let x=0;x<s;x++,i+=4){
    const grit=ihash(x,y,724)-.5;
    let a=1,r=.87,emboss=0;
@@ -66,6 +67,7 @@ export function surfaceMaps(TX,[atlas,hardware,pbr={}],{cnv,tex,normalMap,ihash,
   }
  }
  if(pbr.tile?.c&&TX.tile)finish('tile',draw(pbr.tile.c,size)); // the Poolrooms: scanned white tile with real grout depth
+ for(const k of ['rust','rustCeil','rustPlate','officeWall'])if(pbr[k]?.c)finish(k,null); // fully scanned Poly Haven surfaces replace the painted ones
  if(pbr.floorConcrete?.c&&!software){
   const Q=pbr.floorConcrete,n=size,col=draw(Q.c,n);TX.floorConcrete=tex(col);if(Q.n)TX.floorConcreteN=tex(draw(Q.n,n),false);
   if(Q.r&&TX.floorConcreteR?.image){const r=draw(Q.r,n),g=r.getContext('2d');g.globalCompositeOperation='multiply';g.drawImage(TX.floorConcreteR.image,0,0,n,n);TX.floorConcreteR=tex(r,false)}

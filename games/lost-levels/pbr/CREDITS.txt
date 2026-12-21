@@ -9,3 +9,10 @@ tile_*           ambientCG  Tiles107          https://ambientcg.com/a/Tiles107
 floorConcrete_*  Poly Haven concrete_floor_damaged_01   https://polyhaven.com/a/concrete_floor_damaged_01
 
 Maps were resized to 1024 px and saved as WebP. _c colour, _n normal (OpenGL), _r roughness, _h height, _ao occlusion.
+
+Poly Haven (CC0) scans added in Backrooms 6.27:
+rust_*        Poly Haven rusty_metal_04             https://polyhaven.com/a/rusty_metal_04
+rustCeil_*    Poly Haven rust_coarse_01             https://polyhaven.com/a/rust_coarse_01
+rustPlate_*   Poly Haven metal_grate_rusty          https://polyhaven.com/a/metal_grate_rusty
+officeWall_*  Poly Haven plastered_wall_04          https://polyhaven.com/a/plastered_wall_04
+tile_*        Poly Haven rounded_square_tiled_wall  https://polyhaven.com/a/rounded_square_tiled_wall (recoloured white; replaces ambientCG Tiles107)
