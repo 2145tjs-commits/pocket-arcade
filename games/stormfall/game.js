@@ -11,7 +11,7 @@ import { EffectComposer } from './vendor/postprocessing/EffectComposer.js';
 import { RenderPass } from './vendor/postprocessing/RenderPass.js';
 import { ShaderPass } from './vendor/postprocessing/ShaderPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
-import { GradeShader, AOShader } from '../lost-levels/fx.js';
+import { GradeShader, AOShader, shareLight } from '../lost-levels/fx.js';
 import { buildGun, buildPickaxe } from './guns.js';
 import { prepClips, buildSoldier, poseSoldier, setHeld, updateDebris, clearDebris, BOT_SKINS } from './soldier.js';
 // the soldier: a rigged character with motion-capture moves, holding detailed guns with both hands
@@ -220,7 +220,7 @@ Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, n
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.depthTexture = new THREE.DepthTexture(); rt.depthTexture.type = THREE.UnsignedIntType; }
-const aoPass = new ShaderPass(AOShader);
+const aoPass = new ShaderPass(AOShader); shareLight(aoPass); // binds every sampler the shared AO shader declares
 aoPass.render = function (rdr, writeBuffer, readBuffer) {
   this.uniforms.tDiffuse.value = readBuffer.texture; this.uniforms.tDepth.value = readBuffer.depthTexture;
   this.uniforms.proj.value.copy(camera.projectionMatrix); this.uniforms.projInv.value.copy(camera.projectionMatrixInverse);

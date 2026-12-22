@@ -9,7 +9,7 @@ import { OutputPass } from "./vendor/postprocessing/OutputPass.js";
 import { ShaderPass } from "./vendor/postprocessing/ShaderPass.js";
 import { RoomEnvironment } from "../nitro-pitch/vendor/environments/RoomEnvironment.js";
 import { mergeGeometries } from "../stormfall/vendor/utils/BufferGeometryUtils.js";
-import { GradeShader, AOShader } from "../lost-levels/fx.js";
+import { GradeShader, AOShader, shareLight } from "../lost-levels/fx.js";
 import { loadMocap, addClip, newAcc, solve } from "./mocap.js";
 import { loadPeople } from "./people.js";
 import { buildGun, casingMesh } from "../stormfall/guns.js";
@@ -284,7 +284,7 @@ const SUN_DIR = new THREE.Vector3(-120, 200, 80).normalize();
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.depthTexture = new THREE.DepthTexture(); rt.depthTexture.type = THREE.UnsignedIntType; }
-const aoPass = new ShaderPass(AOShader);
+const aoPass = new ShaderPass(AOShader); shareLight(aoPass); // binds every sampler the shared AO shader declares
 aoPass.render = function (rdr, writeBuffer, readBuffer) {
   this.uniforms.tDiffuse.value = readBuffer.texture; this.uniforms.tDepth.value = readBuffer.depthTexture;
   this.uniforms.proj.value.copy(camera.projectionMatrix); this.uniforms.projInv.value.copy(camera.projectionMatrixInverse);

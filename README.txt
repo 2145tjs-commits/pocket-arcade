@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.90 - Palmetto Heat 1.2: a more realistic Port Solace. Drifting clouds that light up at dusk, stars and a moon at night, mountains across the water, wind-blown grass on every lawn and park that bends away when you walk or drive through it, tall marsh grass in the Glades, new palms with real fronds and coconuts, bald cypress hung with moss, and water in the ponds. Trees are solid now: you can't walk or drive through them. Also fixes a black screen on High graphics in Palmetto Heat, Neon Bay 3D and Stormfall.
+
 v12.89 - Backrooms 6.29: Level 94 is now only the field, its grass and its own crooked houses, from the first step. The town, cars and trucks made for it, fountain, loose furniture and speaker music are gone. Wind and recorded footsteps instead. Houses hide you from the Animations at night.
 
 v12.88 - Backrooms 6.28: every level now has No Diving's look. Peeling paper, damp, mould and rust stains, puddles that reflect, haze lit by the lamps, sun through the Poolrooms' skylights, new pool tiles, and a body camera picture with deeper contrast. Low graphics leaves the grime out.

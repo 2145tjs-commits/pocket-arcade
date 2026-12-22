@@ -10,9 +10,10 @@ import { OutputPass } from "./vendor/postprocessing/OutputPass.js";
 import { ShaderPass } from "./vendor/postprocessing/ShaderPass.js";
 import { RoomEnvironment } from "../nitro-pitch/vendor/environments/RoomEnvironment.js";
 import { mergeGeometries } from "../stormfall/vendor/utils/BufferGeometryUtils.js";
-import { GradeShader, AOShader } from "../lost-levels/fx.js";
+import { GradeShader, AOShader, shareLight } from "../lost-levels/fx.js";
 import { loadMocap, addClip, newAcc, solve } from "./mocap.js";
 import { loadPeople } from "./people.js";
+import { makeSky, makeGrass, makeTrees, wind } from "./nature.js";
 import { buildGun, casingMesh } from "../stormfall/guns.js";
 import { spawnDebris, updateDebris, makeFlash, reloadScript, shotScript, KICK, CASE } from "../stormfall/soldier.js";
 // motion capture for everyone's walk, run, idle and jump (recorded once from the Mixamo clips)
@@ -235,8 +236,21 @@ function clearLine(ax, az, bx, bz) {
   for (let k = 1; k < n; k++) if (solidAt(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n)) return false;
   return true;
 }
+// tree trunks are round colliders, bucketed by city block
+const TREE_GRID = new Map();
+let forest = null, grass = null, sky = null;
+function treesNear(x, z) { const out = [], i = Math.floor(x / B), j = Math.floor(z / B); for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const l = TREE_GRID.get((i + di) + "," + (j + dj)); if (l) out.push(...l); } return out; }
 function collide(o, r, e) {
   let hit = 0;
+  for (const t of treesNear(o.x, o.z)) {
+    if ((o.y || 0) > 6) continue;
+    let dx = o.x - t.x, dz = o.z - t.z; const d = Math.hypot(dx, dz), m = r + t.r;
+    if (d >= m) continue;
+    if (d < 1e-4) { dx = 1; dz = 0; } else { dx /= d; dz /= d; }
+    o.x = t.x + dx * m; o.z = t.z + dz * m;
+    const vn = o.vx * dx + o.vz * dz;
+    if (vn < 0) { o.vx -= (1 + e) * vn * dx; o.vz -= (1 + e) * vn * dz; hit = Math.max(hit, -vn); }
+  }
   for (const s of solidsNear(o.x, o.z)) {
     let px = clamp(o.x, s.x, s.x + s.w), pz = clamp(o.z, s.z, s.z + s.d);
     let dx = o.x - px, dz = o.z - pz, d = Math.hypot(dx, dz);
@@ -274,6 +288,7 @@ const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4a3a50, 1.2);
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
 sun.position.set(-120, 200, 80);
 scene.add(hemi, sun);
+sky = makeSky(scene, new THREE.Vector3(-120, 200, 80).normalize());
 // the HUD is laid out 600 units tall and as wide as the window's shape, so it fills any screen without stretching
 let HUD_W = 800; const HUD_H = 600, hdpr = Math.min(window.devicePixelRatio || 1, 2);
 hud.width = HUD_W * hdpr; hud.height = HUD_H * hdpr;
@@ -286,7 +301,7 @@ const SUN_DIR = new THREE.Vector3(-120, 200, 80).normalize();
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.depthTexture = new THREE.DepthTexture(); rt.depthTexture.type = THREE.UnsignedIntType; }
-const aoPass = new ShaderPass(AOShader);
+const aoPass = new ShaderPass(AOShader); shareLight(aoPass); // binds every sampler the shared AO shader declares
 aoPass.render = function (rdr, writeBuffer, readBuffer) {
   this.uniforms.tDiffuse.value = readBuffer.texture; this.uniforms.tDepth.value = readBuffer.depthTexture;
   this.uniforms.proj.value.copy(camera.projectionMatrix); this.uniforms.projInv.value.copy(camera.projectionMatrixInverse);
@@ -304,6 +319,8 @@ const grade = new ShaderPass(GradeShader); composer.addPass(grade);
 let gfx = (() => { try { const v = +localStorage.getItem("neonbay3d-gfx"); return Number.isFinite(v) && localStorage.getItem("neonbay3d-gfx") !== null ? v : 2; } catch { return 2; } })();
 let glowOn = gfx > 0;
 function applyGfx() {
+  if (grass) grass.setLevel(renderer.software ? 0 : gfx);
+  if (sky && sky.low !== (gfx < 2)) { sky.low = gfx < 2; sky.lowDetail = gfx < 2; }
   glowOn = gfx > 0; aoPass.enabled = gfx > 1; blobMat.visible = gfx <= 1; renderer.shadowMap.enabled = gfx > 1; sun.castShadow = gfx > 1;
   try { localStorage.setItem("neonbay3d-gfx", String(gfx)); } catch { /* storage off */ }
   scene.traverse((o) => { if (o.isMaterial) o.needsUpdate = true; if (o.material) for (const mm of [].concat(o.material)) mm.needsUpdate = true; });
@@ -328,18 +345,8 @@ groundCanvas.width = Math.round(GW * GK); groundCanvas.height = Math.round(GH * 
   g.fillStyle = "#c9b07a"; shapeLand(g, 0); g.fill();
   g.fillStyle = "#e9cf96"; shapeLand(g, -3); g.fill();
   g.fillStyle = "#f2d59b"; shapeLand(g, -7); g.fill();
-  g.fillStyle = "#5aa86a"; g.beginPath(); for (const l of LOBES) if (l.grass) { g.moveTo(l.x + (l.rx - 4) * Math.cos(l.rot), l.z + (l.rx - 4) * Math.sin(l.rot)); g.ellipse(l.x, l.z, Math.max(1, l.rx - 4), Math.max(1, l.rz - 4), l.rot, 0, Math.PI * 2); } g.fill();
-  g.fillStyle = "#68b878"; for (const l of LOBES) if (l.grass) for (let k = 0; k < 14; k++) { const a = k * 2.4, rr2 = (k % 5) / 6; g.fillRect(l.x + Math.cos(a) * l.rx * rr2 * 0.8, l.z + Math.sin(a) * l.rz * rr2 * 0.8, 1.2, 1.2); }
-  // the Glades: marshy ground with dark standing water, reeds and mud in place of lawns
-  { const r = rng(919);
-    for (const b of LAND_LIST) if (b.district === "glades") {
-      const x0 = b.i * B - R / 2 - 6, z0 = b.j * B - R / 2 - 6, s = B + R + 12;
-      g.fillStyle = "#566b3c"; g.fillRect(x0, z0, s, s);
-      for (let k = 0; k < 60; k++) { g.fillStyle = r() < 0.5 ? "rgba(70,90,50,0.55)" : "rgba(120,110,70,0.35)"; g.beginPath(); g.ellipse(x0 + r() * s, z0 + r() * s, 2 + r() * 7, 1.5 + r() * 5, r() * 3, 0, 7); g.fill(); }
-      for (let k = 0; k < 14; k++) { g.fillStyle = "rgba(38,62,58,0.9)"; g.beginPath(); g.ellipse(x0 + 6 + r() * (s - 12), z0 + 6 + r() * (s - 12), 3 + r() * 6, 2 + r() * 4, r() * 3, 0, 7); g.fill(); }
-      g.strokeStyle = "rgba(150,160,80,0.7)"; g.lineWidth = 0.15; for (let k = 0; k < 900; k++) { const x = x0 + r() * s, z = z0 + r() * s; g.beginPath(); g.moveTo(x, z); g.lineTo(x + (r() - 0.5) * 0.8, z - 0.6 - r() * 0.8); g.stroke(); }
-    }
-  }
+  g.fillStyle = "#5b9446"; g.beginPath(); for (const l of LOBES) if (l.grass) { g.moveTo(l.x + (l.rx - 4) * Math.cos(l.rot), l.z + (l.rx - 4) * Math.sin(l.rot)); g.ellipse(l.x, l.z, Math.max(1, l.rx - 4), Math.max(1, l.rz - 4), l.rot, 0, Math.PI * 2); } g.fill();
+  g.fillStyle = "#66a04c"; for (const l of LOBES) if (l.grass) for (let k = 0; k < 14; k++) { const a = k * 2.4, rr2 = (k % 5) / 6; g.fillRect(l.x + Math.cos(a) * l.rx * rr2 * 0.8, l.z + Math.sin(a) * l.rz * rr2 * 0.8, 1.2, 1.2); }
   // surf: a white line round every shore (strokes drawn on their own layer, with the land's inside cut away)
   const foam = document.createElement("canvas"); foam.width = groundCanvas.width; foam.height = groundCanvas.height;
   const f = foam.getContext("2d"); f.scale(GK, GK); f.translate(-LAND.x0, -LAND.z0);
@@ -379,16 +386,28 @@ groundCanvas.width = Math.round(GW * GK); groundCanvas.height = Math.round(GH * 
     g.fillStyle = "rgba(240,240,240,0.7)";
     for (let k = 0; k < 5; k++) { if (segH(b.i, b.j)) g.fillRect(b.x0 + 6 + k * 2.2, b.z0 - 3.4, 1.1, 2.6); if (segV(b.i, b.j)) g.fillRect(b.x0 - 3.4, b.z0 + 6 + k * 2.2, 2.6, 1.1); }
     const L = b.lot;
-    g.fillStyle = b.type === "park" ? "#4aa866" : b.type === "estate" ? "#5fb67a" : "#55505e"; g.fillRect(L.x, L.z, L.w, L.d);
-    if (b.type === "park" || b.type === "estate") { g.fillStyle = "#5bb874"; for (let k = 0; k < 40; k++) g.fillRect(L.x + ((k * 37) % L.w), L.z + ((k * 53) % L.d), 0.6, 0.6); }
+    g.fillStyle = b.type === "park" ? "#4f8a3c" : b.type === "estate" ? "#5a9442" : "#55505e"; g.fillRect(L.x, L.z, L.w, L.d);
+    if (b.type === "park" || b.type === "estate") { g.fillStyle = "#5f9a48"; for (let k = 0; k < 40; k++) g.fillRect(L.x + ((k * 37) % L.w), L.z + ((k * 53) % L.d), 0.6, 0.6); }
     if (b.pond) {
       if (b.pond.pool) { g.fillStyle = "#e9e4da"; g.fillRect(b.pond.x - b.pond.rx - 1.5, b.pond.z - b.pond.rz - 1.5, b.pond.rx * 2 + 3, b.pond.rz * 2 + 3); g.fillStyle = "#38c6e8"; g.fillRect(b.pond.x - b.pond.rx, b.pond.z - b.pond.rz, b.pond.rx * 2, b.pond.rz * 2); }
-      else { g.fillStyle = "#3aa7d6"; g.beginPath(); g.ellipse(b.pond.x, b.pond.z, b.pond.rx, b.pond.rz, 0, 0, Math.PI * 2); g.fill(); }
+      else { g.fillStyle = "#4d5f4a"; g.beginPath(); g.ellipse(b.pond.x, b.pond.z, b.pond.rx, b.pond.rz, 0, 0, Math.PI * 2); g.fill(); }
     }
     if (b.pad) {
       const c = b.type === "spray" ? "#ff4fd8" : "#ffd84f";
       g.fillStyle = c + "44"; g.fillRect(b.pad.x, b.pad.z, b.pad.w, b.pad.d);
       g.strokeStyle = c; g.lineWidth = 0.5; g.strokeRect(b.pad.x, b.pad.z, b.pad.w, b.pad.d);
+    }
+  }
+  // the Glades: park lots become marsh with mud, dark standing water and reeds
+  { const r = rng(919);
+    for (const b of LAND_LIST) if (b.district === "glades" && b.type === "park") {
+      const L = b.lot;
+      g.save(); g.beginPath(); g.rect(L.x, L.z, L.w, L.d); g.clip();
+      g.fillStyle = "#5d7440"; g.fillRect(L.x, L.z, L.w, L.d);
+      for (let k = 0; k < 70; k++) { g.fillStyle = r() < 0.55 ? "rgba(74,96,52,0.6)" : "rgba(122,108,70,0.45)"; g.beginPath(); g.ellipse(L.x + r() * L.w, L.z + r() * L.d, 2 + r() * 6, 1.5 + r() * 4, r() * 3, 0, 7); g.fill(); }
+      for (let k = 0; k < 10; k++) { g.fillStyle = "rgba(36,58,54,0.92)"; g.beginPath(); g.ellipse(L.x + 4 + r() * (L.w - 8), L.z + 4 + r() * (L.d - 8), 2 + r() * 5, 1.5 + r() * 3, r() * 3, 0, 7); g.fill(); }
+      if (b.pond && !b.pond.pool) { g.fillStyle = "#2f5a5e"; g.beginPath(); g.ellipse(b.pond.x, b.pond.z, b.pond.rx, b.pond.rz, 0, 0, Math.PI * 2); g.fill(); }
+      g.restore();
     }
   }
   for (const st of STORES) { g.fillStyle = st.color + "30"; g.fillRect(st.cx - 7, st.front - 8, 14, 8); g.strokeStyle = st.color; g.lineWidth = 0.35; g.strokeRect(st.cx - 7, st.front - 8, 14, 8); }
@@ -397,12 +416,33 @@ groundCanvas.width = Math.round(GW * GK); groundCanvas.height = Math.round(GH * 
 // a smaller copy for the minimap and the big map
 const mapCanvas = document.createElement("canvas");
 { const k = 1600 / Math.max(GW, GH); mapCanvas.width = Math.round(GW * k); mapCanvas.height = Math.round(GH * k); mapCanvas.getContext("2d").drawImage(groundCanvas, 0, 0, mapCanvas.width, mapCanvas.height); }
+// what grows where: a 1 px per metre copy of the ground paint (green = lawn grass, Glades = tall marsh grass)
+const GRASS = (() => {
+  const W = Math.round(GW), H = Math.round(GH), c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(groundCanvas, 0, 0, W, H);
+  return { W, H, d: g.getImageData(0, 0, W, H).data };
+})();
+const lin = (v) => Math.pow(v / 255, 2.2);
+function grassKind(x, z) {
+  const ix = Math.floor(x - LAND.x0), iz = Math.floor(z - LAND.z0);
+  if (ix < 0 || iz < 0 || ix >= GRASS.W || iz >= GRASS.H) return 0;
+  const k = (iz * GRASS.W + ix) * 4, r = GRASS.d[k], gg = GRASS.d[k + 1], b = GRASS.d[k + 2];
+  if (GRASS.d[k + 3] < 200 || gg < r + 12 || gg < b + 15) return 0;
+  if (solidAt(x, z) || RAMPS.some((rp) => Math.abs(rp.x - x) < 7 && Math.abs(rp.z - z) < 7)) return 0;
+  const bl = blk(Math.floor(x / B), Math.floor(z / B));
+  return bl && bl.district === "glades" ? 2 : 1;
+}
+function grassColor(x, z) {
+  const ix = Math.floor(x - LAND.x0), iz = Math.floor(z - LAND.z0), k = (iz * GRASS.W + ix) * 4;
+  return [lin(GRASS.d[k]), lin(GRASS.d[k + 1]), lin(GRASS.d[k + 2])];
+}
 const groundTex = new THREE.CanvasTexture(groundCanvas);
 groundTex.colorSpace = THREE.SRGBColorSpace;
 groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(GW, GH), landscape(new THREE.MeshStandardMaterial({ map: groundTex, alphaTest:.35,roughness:.8 }),'bay'));
 ground.rotation.x = -Math.PI / 2; ground.position.set(LAND.x0 + GW / 2, 0, LAND.z0 + GH / 2);
 scene.add(ground);
+grass = makeGrass(scene, { kindAt: grassKind, colorAt: grassColor });
 // the bridges: railings with posts, and piers down into the water
 (function buildBridges() {
   const rail = [], post = [], pier = [];
@@ -450,6 +490,13 @@ waveTex.wrapS = waveTex.wrapT = THREE.RepeatWrapping; waveTex.repeat.set(120, 12
 const ocean = new THREE.Mesh(new THREE.PlaneGeometry(4800, 4800), landscape(new THREE.MeshStandardMaterial({map:waveTex,roughness:.23,metalness:.24}),'sea'));
 ocean.rotation.x = -Math.PI / 2; ocean.position.set((LAND.x0 + LAND.x1) / 2, -0.15, (LAND.z0 + LAND.z1) / 2);
 scene.add(ocean);
+// ponds get a real water surface too: rippled and reflective, darker and greener out in the Glades
+{ const pondMat = ocean.material.clone(), swampMat = ocean.material.clone(); pondMat.color = new THREE.Color(0x6f9fb0); swampMat.color = new THREE.Color(0x4a6656);
+  const disc = new THREE.CircleGeometry(1, 40); disc.rotateX(-Math.PI / 2);
+  for (const b of LAND_LIST) if (b.pond && !b.pond.pool) {
+    const m = new THREE.Mesh(disc, b.district === "glades" ? swampMat : pondMat);
+    m.scale.set(b.pond.rx - 0.9, 1, b.pond.rz - 0.9); m.position.set(b.pond.x, 0.03, b.pond.z); m.userData.noShadow = true; m.receiveShadow = true; scene.add(m);
+  } }
 
 // Buildings: every block merged into one mesh, with a repeating window texture that lights up at night.
 function windowCanvas(lit) {
@@ -569,22 +616,20 @@ function mergeBoxes(list, uvMode) {
     g.position.set(rp.x, 0, rp.z); g.rotation.y = -rp.a; scene.add(g);
   }
 
-  // palm trees
-  const palms = [];
-  for (const col of blocks) for (const b of col) for (const p of b.palms) palms.push(p);
-  for (const p of beachPalms) palms.push(p);
-  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.38, 7, 6); trunkGeo.translate(0, 3.5, 0);
-  const leafGeo = new THREE.ConeGeometry(3.4, 1.4, 7); leafGeo.translate(0, 7.3, 0);
-  const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x8b5a2b }), palms.length);
-  const leaves = new THREE.InstancedMesh(leafGeo, new THREE.MeshLambertMaterial({ color: 0x2f9e5b }), palms.length);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
-  palms.forEach(([x, z], k) => {
-    e.set((Math.random() - 0.5) * 0.15, Math.random() * 6, (Math.random() - 0.5) * 0.15); q.setFromEuler(e);
-    const s = 0.85 + Math.random() * 0.35;
-    m.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(s, s, s));
-    trunks.setMatrixAt(k, m); leaves.setMatrixAt(k, m);
-  });
-  scene.add(trunks, leaves);
+  // trees: palms everywhere, bald cypress hung with moss out in the Glades
+  const trees = [], tr = rng(5150);
+  for (const col of blocks) for (const b of col) {
+    const glades = b.district === "glades";
+    for (const [x, z] of b.palms) trees.push({ x, z, kind: glades && tr() < 0.6 ? "cypress" : "palm" });
+    if (glades && b.lot) for (let k = 0; k < 10; k++) {
+      const L = b.lot, x = L.x + 2 + tr() * (L.w - 4), z = L.z + 2 + tr() * (L.d - 4);
+      if (solidAt(x, z) || (b.pond && Math.hypot((x - b.pond.x) / (b.pond.rx + 2), (z - b.pond.z) / (b.pond.rz + 2)) < 1)) continue;
+      trees.push({ x, z, kind: "cypress" });
+    }
+  }
+  for (const [x, z] of beachPalms) trees.push({ x, z, kind: "palm" });
+  forest = makeTrees(scene, trees.filter((t) => !solidAt(t.x, t.z)));
+  for (const c of forest.colliders) { const key = Math.floor(c.x / B) + "," + Math.floor(c.z / B); if (!TREE_GRID.has(key)) TREE_GRID.set(key, []); TREE_GRID.get(key).push(c); }
 })();
 
 // Soft round shadow under cars and people.
@@ -2778,6 +2823,7 @@ function sync(dt) {
   const back = player.car ? (far ? 14 : player.car.K.two ? 6 : 8.5) + Math.min(sp, 45) * 0.12 : far ? 9 : 5.2;
   const up = player.car ? (far ? 7 : 3.6) + Math.min(sp, 45) * 0.03 : far ? 5 : 2.6;
   tmp.set(P.x - Math.cos(heading) * back, up + Math.max(0, (player.car ? player.car.y : player.y) || 0) * 0.7, P.z - Math.sin(heading) * back);
+  for (const tr of treesNear(tmp.x, tmp.z)) { const dx = tmp.x - tr.x, dz = tmp.z - tr.z, d = Math.hypot(dx, dz), m = tr.r + 0.7; if (d < m && d > 1e-3) { tmp.x = tr.x + dx / d * m; tmp.z = tr.z + dz / d * m; } } // keep the camera out of tree trunks
   const block = solidAt(tmp.x, tmp.z);
   if (block) tmp.y = Math.max(tmp.y, block.h + 2);
   if (!camReady) { camPos.copy(tmp); camReady = true; } else camPos.lerp(tmp, 1 - Math.exp(-5 * dt));
@@ -3140,12 +3186,20 @@ function frame(now) {
   if (!started) { dayT += dt * 0.5; const a = now / 9000; camPos.set(SPAWN.x - 40 + Math.cos(a) * 60, 40, SPAWN.z + Math.sin(a) * 60); }
   sync(dt);
   if (!started) { camera.position.copy(camPos); camera.lookAt(SPAWN.x - 40, 0, SPAWN.z); }
+  { // sky, wind, grass and trees follow the camera
+    const tt = now / 1000, cyc = (dayT / 720) * Math.PI * 2, night = 0.5 - 0.5 * Math.cos(cyc), dusk = Math.max(0, Math.sin(cyc)) * (1 - Math.abs(night - 0.5) * 2);
+    const P = playerPos();
+    wind.time.value = tt; wind.cam.value.copy(camera.position); wind.push.value.set(P.x, P.z, player.car ? 2.6 : 0.9);
+    sky.update(camera.position, tt, skyColor, night, dusk, sun.color);
+    grass.update(camera.position.x, camera.position.z);
+    forest.update(camera.position.x, camera.position.z, 330);
+  }
   if (glowOn&&!renderer.software) composer.render(); else renderer.render(scene, camera);
   drawHud();
 }
 
 // the city casts and catches shadows
-scene.traverse((o) => { if (o.isMesh && o.material !== blobMat && !(o.material.transparent && o.material.opacity < 0.9)) { o.receiveShadow = true; if (!o.isInstancedMesh || o.count < 4000) o.castShadow = true; } });
+scene.traverse((o) => { if (o.isMesh && !o.userData.noShadow && o.material !== blobMat && !(o.material.transparent && o.material.opacity < 0.9)) { o.receiveShadow = true; if (!o.isInstancedMesh || o.count < 4000) o.castShadow = true; } });
 spawnParked();
 const starter = makeVehicle("sport", SPAWN.x + 2, SPAWN.z + 12, -Math.PI / 2, null, "#ff3b8d"); starter.parked = true;
 for (let k = 0; k < 14; k++) spawnTraffic(player, 30, 170);
