@@ -7,7 +7,7 @@ export function roomMirror(renderer,scene,camera,materials){
   // Glazed tiles catch a soft rectangular image of each nearby diffuser.
   // Below the waterline, light is refracted onto the floor of the pool.
   const tile=materials.tile,base=tile.onBeforeCompile;
-  tile.customProgramCacheKey=()=>'glazed-tile-1';
+  tile.customProgramCacheKey=()=>'glazed-tile-2';
   tile.onBeforeCompile=(sh,r)=>{
     base.call(tile,sh,r);
     sh.uniforms.wetTime=uniforms.wetTime;

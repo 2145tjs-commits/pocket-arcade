@@ -16,7 +16,7 @@ import { createWater } from './water.js';
 import { createCRT } from './crt.js';
 import { createRunLevel } from './runlevel.js';
 import { createMotion, fieldLoaded } from './motion.js';
-import { GradeShader, createDust, setGrade, beamGeometry, beamMaterial, flashlightCookie, AOShader } from './fx.js';
+import { GradeShader, createDust, setGrade, beamGeometry, beamMaterial, flashlightCookie, AOShader, shareLight } from './fx.js';
 import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
 import { createCanvasRenderer } from './fallback.js';
 const loadingStatus=document.getElementById('status');
@@ -32,6 +32,7 @@ import { buildHazmat, poseHazmat, handPos, setSuitAmbient, setBodyMode, makeArmO
 import { retargetClips, buildSkinStealer, poseSkinStealer } from './skinstealer.js';
 import { buildSpider, poseSpider } from './spider.js';
 import { createGI, GIU, GI_PARS, GI_LIGHT } from './gi.js';
+import { WEAR, KIND, WEAR_PARS, WEAR_SURFACE, WEAR_SUN, setWear, bootWear } from './wear.js';
 import { createProps } from './props.js';
 import { buildHound, poseHound } from './hound.js';
 const hazmatScene = await model('hazmat.glb'); // the player model
@@ -80,7 +81,7 @@ const SAVE_KEY = 'lost-levels-1';
 const save = { level: -1, notes: [], water: 0, batteries: 0, elapsed: 0, best: 0, sens: 1, fov: 67, quality: 1, camcorder: false, bob: true, volume: 0.8, brightness:1, calm:matchMedia("(prefers-reduced-motion:reduce)").matches, minimal:false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
 if (!save.camV) { save.camcorder = true; save.camV = 1; }
-if ((save.camV || 0) < 2) { save.camMode = 1; save.camV = 2; save.camcorder = false; } // the photoreal update starts everyone on the Cinematic camera; V or Settings brings the VHS tape back
+if ((save.camV || 0) < 3) { save.camMode = 2; save.camV = 3; save.camcorder = false; } // the photoreal update starts everyone on the Bodycam; V or Settings brings the VHS tape back
 if (save.camMode == null) save.camMode = save.camcorder ? 3 : 1;
 for (const k of ['shake', 'mblur', 'distort']) if (save[k] == null) save[k] = true; // the camcorder look is now on by default (V or Settings turns it off)
 // Only solo play may advance the local run. Old saves without a checkpoint still load by level.
@@ -149,7 +150,7 @@ composer.addPass(new RenderPass(scene, camera));
 for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.depthTexture = new THREE.DepthTexture(); rt.depthTexture.type = THREE.UnsignedIntType; }
 const history=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:false});
 let temporalFrame=0,canReuse=false;
-const aoPass = new ShaderPass(AOShader);
+const aoPass = new ShaderPass(AOShader); shareLight(aoPass);
 aoPass.render = function (rdr, writeBuffer, readBuffer) {
   this.uniforms.tDiffuse.value = readBuffer.texture; this.uniforms.tDepth.value = readBuffer.depthTexture;
   this.uniforms.proj.value.copy(camera.projectionMatrix); this.uniforms.projInv.value.copy(camera.projectionMatrixInverse);
@@ -161,7 +162,8 @@ aoPass.render = function (rdr, writeBuffer, readBuffer) {
   u.lastFrame.value=u.temporal.value?history.texture:null;
   u.world.value.copy(camera.matrixWorld);
   u.reflectFloor.value=ArcQuality.reflections&&save.quality>=3&&(LV===1||LV===2||LV===3)?(LV===2?.14:.22):0;
-  u.mist.value=ArcQuality.volumetrics&&save.quality>=2?(LV===3?.034:.019):0;
+  u.puddleK.value=ArcQuality.reflections&&(LV===2||L.run)?1:0;
+  u.mist.value=ArcQuality.volumetrics?1:0;
   u.clock104.value=performance.now()*.001;
   u.lamp104.value.set(...lightPool[0].position.toArray(),0);
   u.lamp104.value.w=lightPool[0].intensity>0?1:0;
@@ -291,11 +293,11 @@ function applyQuality() {
   renderer.setPixelRatio(DYN.base * DYN.s);
   composer.setPixelRatio(renderer.getPixelRatio());
   bloom.enabled = ArcQuality.lighting;
-  grade.uniforms.aa.value = q > 0 && q < 3 ? 1 : 0; grade.uniforms.sharp.value = q === 0 ? 0.35 : q === 1 ? 0.22 : q === 2 ? 0.15 : 0.1;
+  grade.uniforms.aa.value = q > 0 && q < 3 ? 1 : 0; grade.uniforms.sharp.value = q === 0 ? 0.35 : q === 1 ? 0.35 : q === 2 ? 0.4 : 0.3;
   smaa.enabled = q===3||q===4&&(save.calm||!ArcQuality.lighting);
   { const fs = TIER.mobile ? 512 : q >= 3 ? 2048 : 1024; flashlight.shadow.mapSize.set(fs, fs); } if (flashlight.shadow.map) { flashlight.shadow.map.dispose(); flashlight.shadow.map = null; }
   for (const pl of lightPool) { const sz = q >= 3 ? 1024 : 512; if (pl.shadow.mapSize.x !== sz) { pl.shadow.mapSize.set(sz, sz); if (pl.shadow.map) { pl.shadow.map.dispose(); pl.shadow.map = null; } } }
-  aoPass.uniforms.bounce.value = q >= 3 ? 1.3 : 1.1;
+  aoPass.uniforms.bounce.value = q >= 3 ? 1.3 : 1.1; if (!software) setWear(LID, L, q > 0); // Low leaves the grime out
   setShadows(!software && ArcQuality.shadows); lampShadows = !software && ArcQuality.shadows;
   aoPass.enabled = ArcQuality.lighting; aoPass.material.defines.LOW = q === 1 ? 1 : 0; aoPass.material.defines.ULTRA = q >= 3 ? 1 : 0; aoPass.material.needsUpdate = true;
   resize();
@@ -689,7 +691,7 @@ const LEVELS = [
   { name: 'LEVEL 2', sub: 'Pipe Dreams', cs: 2.5, wh: 2.7, overhead: 0.3, fog: 0x4a3322, fogD: 0.042, hemi: [0xb07a55, 0x4a321e, 1.15], amb: 0.32, light: 0xff9a4a, lightI: 3.8, lightD: 14,
     bake: { amb: 0.004, I: 1.8, r0: 1.5, R: 9, col: [1, 0.62, 0.32] }, darkT: 0.54, wall: 'rust', floor: 'rustPlate', ceil: 'rustCeil', trim: 0x2a1c12, exitDist: 22, spawn: 28, speed: 4.3, notes: [5, 6], surface: 'metal', hum: 0.25, water: 0.012, battery: 0.02, dark: true },
   { name: 'LEVEL 37', sub: 'The Poolrooms', cs: 4, wh: 3.4, fog: 0xd8f0f4, fogD: 0.022, hemi: [0xe8fbff, 0xa8dce6, 0.7], amb: 0.18, light: 0xf2fbff, lightI: 1.5, lightD: 10,
-    bake: { amb: 0.04, I: 0.42, r0: 3, R: 9, col: [0.9, 1, 1] }, darkT: 0.8, wall: 'tile', floor: 'tile', ceil: 'tile', trim: 0xd0dde0, exitDist: 16, spawn: 1e9, speed: 0, notes: [7], surface: 'tile', hum: 0, water: 0, battery: 0, dark: false },
+    bake: { amb: 0.02, I: 0.40, r0: 3, R: 9, col: [1, 0.98, 0.88] }, darkT: 0.8, wall: 'tile', floor: 'tile', ceil: 'tile', trim: 0xd0dde0, exitDist: 16, spawn: 1e9, speed: 0, notes: [7], surface: 'tile', hum: 0, water: 0, battery: 0, dark: false },
   // Level 94: outdoors. Grass hills and a little clay town under a blue sky, a castle floating over the way out.
   // Everything looks hand-made and moves on twos, like stop motion. Safe by day; after sunset an Animation comes out.
   { name: 'LEVEL 94', sub: 'Motion', cs: 6, wh: 3.0, fog: 0xcfe6ff, fogD: 0.0062, hemi: [0xdff0ff, 0x6f9a52, 18], amb: 0.5, light: 0xfff4d6, lightI: 0, lightD: 10,
@@ -1042,12 +1044,15 @@ const reliefDepth={value:0};
 const LAMP_U = { lampA: { value: new THREE.Vector4(0, -99, 0, 0) }, lampB: { value: new THREE.Vector4(0, -99, 0, 0) }, bakeK: { value: 1 } };
 let bakedMat = null; // the room-light patch, for props and anything else that stands in a room
 function buildMaterials() {
+  const kindOf = (map) => { for (const k in KIND) if (map && TX[k] === map) return KIND[k]; return 0; }; if (!software) bootWear();
   const baked = bakedMat = (m) => {
+    const wk = software ? 0 : kindOf(m.map);
     m.onBeforeCompile = (sh) => {
-      sh.uniforms.lampA = LAMP_U.lampA; sh.uniforms.lampB = LAMP_U.lampB; sh.uniforms.bakeK = LAMP_U.bakeK; Object.assign(sh.uniforms, GIU);
+      sh.uniforms.lampA = LAMP_U.lampA; sh.uniforms.lampB = LAMP_U.lampB; sh.uniforms.bakeK = LAMP_U.bakeK; Object.assign(sh.uniforms, GIU); if (wk) Object.assign(sh.uniforms, WEAR);
       sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef USE_INSTANCING\n\tvWP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\n\tvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
       sh.fragmentShader = 'uniform vec4 lampA, lampB; uniform float bakeK; varying vec3 vWP;\n' + GI_PARS + sh.fragmentShader.replace('#include <color_fragment>', '').replace('#include <lights_fragment_end>',
-        '#include <lights_fragment_end>\n\tfloat handA = lampA.w * (1.0 - smoothstep(0.5, 5.5, distance(vWP.xz, lampA.xz)));\n\tfloat handB = lampB.w * (1.0 - smoothstep(0.5, 5.5, distance(vWP.xz, lampB.xz)));\n\treflectedLight.indirectDiffuse += diffuseColor.rgb * vColor.rgb * bakeK * (1.0 - 0.62 * max(handA, handB));\n' + GI_LIGHT);
+        '#include <lights_fragment_end>\n\tfloat handA = lampA.w * (1.0 - smoothstep(0.5, 5.5, distance(vWP.xz, lampA.xz)));\n\tfloat handB = lampB.w * (1.0 - smoothstep(0.5, 5.5, distance(vWP.xz, lampB.xz)));\n\treflectedLight.indirectDiffuse += diffuseColor.rgb * vColor.rgb * bakeK * (1.0 - 0.62 * max(handA, handB));\n' + GI_LIGHT + (wk ? WEAR_SUN : ''));
+      if (wk) sh.fragmentShader = '#define WK ' + wk + '\n' + sh.fragmentShader.replace('void main() {', WEAR_PARS + '\nvoid main() {').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + WEAR_SURFACE);
     };
     if(m.map?.relief){
       const {raw,s}=m.map.relief;
@@ -1077,8 +1082,8 @@ function buildMaterials() {
          #define vRoughnessMapUv uv104
          `);
       };
-      m.customProgramCacheKey=()=>'relief-105';
-    }else m.customProgramCacheKey = () => 'baked-light-5'; return m;
+      m.customProgramCacheKey=()=>'relief-106-' + wk;
+    }else m.customProgramCacheKey = () => 'baked-light-6-' + wk; return m;
   };
   const std = (map, normal, opt = {}) => baked(new THREE.MeshStandardMaterial({ map, normalMap: normal||null, vertexColors: true, roughness: 0.92, metalness: 0, ...opt }));
   MAT.wallpaper = std(TX.wallpaper, TX.wallpaperN, { normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.62 }); // printed vinyl paper: faint relief, a soft sheen
@@ -1136,7 +1141,7 @@ function buildMaterials() {
   MAT.exitTag = new THREE.MeshBasicMaterial({ map: TX.exitTag, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
   MAT.words = TX.words.map((t) => new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
   MAT.deep = new THREE.MeshStandardMaterial({ color: 0x3aa6b8, transparent: true, opacity: 0.2, roughness: 0.04, metalness: 0.35, normalMap: TX.waterN, normalScale: new THREE.Vector2(0.5, 0.5), depthWrite: false });
-  MAT.water = new THREE.MeshStandardMaterial({ color: 0x7fd6e6, transparent: true, opacity: 0.55, roughness: 0.05, metalness: 0.4, normalMap: TX.waterN, normalScale: new THREE.Vector2(0.4, 0.4), depthWrite: false });
+  MAT.water = new THREE.MeshStandardMaterial({ color: 0x4fae9c, transparent: true, opacity: 0.42, roughness: 0.05, metalness: 0.4, normalMap: TX.waterN, normalScale: new THREE.Vector2(0.4, 0.4), depthWrite: false });
   water.patch(MAT.deep, 1); water.patch(MAT.water, 0.8);
   runMaterials(baked); motionMaterials(baked);
 }
@@ -3377,7 +3382,7 @@ function surfaceAlbedo() { // the average colour of this level's walls, floor an
   return surfAlb;
 }
 const GI = createGI({ supported: !software && typeof Worker !== 'undefined', mobile: TIER.mobile, cs: () => L.cs, wh: () => L.wh, floorLight: () => (L.run ? [0.03, 0.006, 0.005] : LV === 1 ? [0.02, 0.022, 0.026] : LV === 2 ? [0.075, 0.047, 0.028] : [0.028, 0.026, 0.02]), gain: () => (L.run ? 0.4 : LV === 1 ? 1.9 : LV === 2 ? 2.6 : LV === 3 ? 1.25 : L.office ? 2.1 : LID === 6 ? 0.95 : 1.25), cell: () => cellOf(player.x, player.z), edge, reach: () => (LV === 3 ? 12 : L.bake.R), albedo: surfaceAlbedo,
-  pillar: (i, j) => pillar(i, j), lamps: (i, j) => lightsForBake(i, j).filter((l) => !(l.R > 20)), // the deep hall's far floods stay with the vertex bake
+  sky: (i, j) => skylight(i, j) && !!lightIn(i, j) && !lightIn(i, j).off, pillar: (i, j) => pillar(i, j), lamps: (i, j) => lightsForBake(i, j).filter((l) => !(l.R > 20)), // the deep hall's far floods stay with the vertex bake
   heights: (i, j) => (abyss(i, j) ? [-0.15, HIGH] : poolCell(i, j) ? [-0.9, L.wh] : pitCell(i, j) ? [-5, L.wh] : [0, L.wh]),
   door: (k, i, j) => { if (LV === 0) return portal(k, i, j); if (LV === 3 && archEdge(k, i, j)) return { o0: ARCH.side, o1: L.cs - ARCH.side, h: 2.5 }; return null; } });
 function dressExit(g = exitObj) { if (!g || !g.userData.lift || g.userData.done) return; const a = PROPS.mesh('elevator'); if (!a) return; g.userData.done = true;
@@ -4388,7 +4393,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   MAT.light.color.setRGB(LV===2?3.8:3.4,LV===2?1.63:3.32,LV===2 ? .69:2.9); // Level 2: hot orange lamps over rusted steel
   if (L.run) MAT.light.color.setRGB(3.0, 3.15, 3.4); else if (LID === 5) MAT.light.color.setRGB(3.6, 2.5, 1.35); else if (LID === 6) MAT.light.color.setRGB(3.5, 3.2, 3.25); else if (L.office) MAT.light.color.setRGB(3.2, 3.35, 3.5); // level 2's bulbs hang right over your head, so they glow less
   bloom.strength = LV===3 ? .1:LV===2 ? .2:.16; bloom.radius=.45; bloom.threshold=1.1;
-  setGrade(grade, L.grade ?? LV);
+  setGrade(grade, L.grade ?? LV); if (!software) setWear(LID, L, save.quality > 0);
   suitAmbient.set(L.hemi[0]).lerp(_sa.set(L.light), 0.5); if (myBody) setSuitAmbient(myBody, suitAmbient, SUIT_AMB[LV]); if (armVM) setSuitAmbient(armVM, suitAmbient, SUIT_AMB[LV]);
   renderer.toneMappingExposure = LV === 3 ? 0.72 : LV === 0 || L.outdoor ? 1.0 : 1.15; // the Poolrooms' white tile washed everything out
   Object.assign(player, { x: L.cs / 2, z: L.cs / 2, y: 0, vx: 0, vz: 0, yaw: Math.random() * 6.28, pitch: 0, stamina: 100, mind: keepInventory ? Math.max(player.mind, 70) : 100, light: false, dead: false });
@@ -5145,12 +5150,14 @@ function frame(now) {
   const frayed = clamp((50 - player.mind) / 50, 0, 1);
   // Exposure follows the brightest visible pools, adapting more slowly when the lights go out.
   const nl=nearestLight(player.x,player.z);
+  if (L.outdoor) grade.uniforms.film.value = .8;
   if (!L.outdoor) { // Level 94 sets its own exposure as the day turns to night (updateOutdoors)
-    const baseEV=[.97,1.24,1.24,.76][LV] ?? 1.15; // levels past the Poolrooms had no entry here (NaN exposure)
-    const targetEV=baseEV*(1+smooth((nl-2.25)/6.4)*.38)*(player.light ? .885:1);
+    const baseEV=L.run ? .66 : LID===5 ? 1.0 : [.97,1.24,1.9,.8][LV] ?? 1.15; // levels past the Poolrooms had no entry here (NaN exposure)
+    const gloom=smooth((nl-2.25)/6.4), targetEV=baseEV*(1+gloom*(L.lightsOut?.38:.95))*(player.light ? .885:1);
+    grade.uniforms.film.value=lerp(grade.uniforms.film.value,1-.72*Math.max(gloom,LV===2?.35:0),1-Math.exp(-dt*1.5)); // away from the lamps the camera opens up and stops deepening the shadows
     renderer.toneMappingExposure=lerp(renderer.toneMappingExposure,targetEV,1-Math.exp(-dt*(targetEV>renderer.toneMappingExposure?1.05:3.7)));
   }
-  film.uniforms.time.value = t;
+  film.uniforms.time.value = t; WEAR.wearT.value = t % 3600;
   film.uniforms.grain.value = (LV === 4 ? 0.02 : 0) + 0.018 + frayed * 0.05 + fear * 0.04 + (save.camcorder ? 0.03 : 0);
   film.uniforms.ab.value = 0.00095 + frayed * 0.006 + fear * 0.004;
   film.uniforms.warp.value = frayed * 0.8 + (creature.seen ? 0.6 : 0);
@@ -5703,4 +5710,4 @@ function stirWater(dt) {
   water.update(dt, player.x, player.z, on);
 }
 // for automated checks: jump levels and poke the creature
-window.__debug = { RUNL, MOTION, poseMonster, get creatureMesh() { return creatureMesh; }, setTime: (v) => { levelTime = v; }, get levelTime() { return levelTime; }, beginLevel, GI, GIU, PROPS, lightIn, noTitle: () => { titleT = 0; }, get alb() { return [...(surfAlb || [])]; }, houndC, MOTHS, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, get exitObj() { return exitObj; }, get exitCell() { return exitCell; }, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; }, ENTITIES, entityOf, entityOfMesh, meet, die, zone0, portal, rackEdge, warehouse, boilerCenter, zone2, poolZone, archEdge, poolSteps, poolCell, flooded, skylight, edge, floorAt, get DEATH() { return DEATH; }, get transT() { return transT; }, get metCard() { return metCard; } };
+window.__debug = { RUNL, MOTION, poseMonster, get creatureMesh() { return creatureMesh; }, setTime: (v) => { levelTime = v; }, get levelTime() { return levelTime; }, beginLevel, GI, GIU, WEAR, GIsky: (i, j) => skylight(i, j) && !!lightIn(i, j) && !lightIn(i, j).off, PROPS, lightIn, noTitle: () => { titleT = 0; }, get alb() { return [...(surfAlb || [])]; }, houndC, MOTHS, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, get exitObj() { return exitObj; }, get exitCell() { return exitCell; }, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; }, ENTITIES, entityOf, entityOfMesh, meet, die, zone0, portal, rackEdge, warehouse, boilerCenter, zone2, poolZone, archEdge, poolSteps, poolCell, flooded, skylight, edge, floorAt, get DEATH() { return DEATH; }, get transT() { return transT; }, get metCard() { return metCard; } };

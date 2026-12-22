@@ -171,7 +171,7 @@ const GAMES = [
   { id: 'odd-one-out', ver: '1.3', name: 'Odd One Out', tag: 'Social deduction', blurb: 'Do your tasks and watch your back: one of you is secretly taking the crew out. Call meetings, vote, and pick from four maps. Solo with bots or online with a code.', color: '#e8433f', badges: ['2D', 'Online', 'New'] },
   { id: 'lucky-lane', ver: '1.3', name: 'Lucky Lane', tag: 'Casino lounge (play chips)', blurb: "Blackjack, slots, Plinko, dice and Texas Hold'em against five bots, with free play chips. No real money, nothing to buy, and free chips whenever you run low. Works on phones too.", color: '#f4c64e', badges: ['2D', 'Cards', 'Play chips'] },
   { id: 'no-diving', ver: '1.0', name: 'No Diving', tag: 'Found footage, first person', blurb: 'Recovered body camera footage from an endless abandoned swimming pool. Wade, look around, and do not trust the doors. No monsters. Best on a computer with headphones.', color: '#7fc4bb', badges: ['3D', 'Horror', 'New'] },
-  { id: 'lost-levels', ver: '6.27', name: 'Backrooms', tag: 'First-person horror', blurb: 'Follow the red arrows through four levels and hide when the lights flicker. Resume your solo run from a checkpoint, or let a friend play the monster online.', color: '#d8c878', badges: ['3D', 'Horror', 'Story'] },
+  { id: 'lost-levels', ver: '6.28', name: 'Backrooms', tag: 'First-person horror', blurb: 'Follow the red arrows through four levels and hide when the lights flicker. Resume your solo run from a checkpoint, or let a friend play the monster online.', color: '#d8c878', badges: ['3D', 'Horror', 'Story'] },
   { id: 'backrooms-godot', ver: '0.2', name: 'Backrooms (Godot)', tag: 'First-person horror, Godot beta', blurb: 'The same five levels and monsters, rebuilt in the Godot engine. A beta to compare with the original: the first load is about 25 MB.', color: '#c9b45a', badges: ['3D', 'Horror', 'Godot'] },
 ];
 const STATS_KEY = 'pocket-arcade';
@@ -298,7 +298,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '12.87'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '12.88'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

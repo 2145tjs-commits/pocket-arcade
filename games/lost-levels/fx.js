@@ -1,16 +1,17 @@
 // Extra looks for Lost Levels: a final pass that smooths jagged edges, sharpens and color grades each level,
 // soft light beams under the ceiling lights, dust floating in the air, and a flashlight beam pattern.
 import * as THREE from './vendor/three.module.js';
+import { GIU, WEAR, HAZE_PARS } from './wear.js';
 
 /* ---------- the final pass: FXAA, then a light sharpen, then the level's color grade ---------- */
 export const GradeShader = {
   uniforms: {
-    tDiffuse: { value: null }, texel: { value: new THREE.Vector2(1 / 1024, 1 / 768) }, aa: { value: 1 }, sharp: { value: 0.25 },
+    tDiffuse: { value: null }, texel: { value: new THREE.Vector2(1 / 1024, 1 / 768) }, aa: { value: 1 }, sharp: { value: 0.55 },
     lift: { value: new THREE.Vector3() }, gamma: { value: new THREE.Vector3(1, 1, 1) }, gain: { value: new THREE.Vector3(1, 1, 1) },
-    shadowTint: { value: new THREE.Vector3() }, highTint: { value: new THREE.Vector3() }, sat: { value: 1 }, contrast: { value: 1 },
+    shadowTint: { value: new THREE.Vector3() }, highTint: { value: new THREE.Vector3() }, sat: { value: 1 }, contrast: { value: 1 }, film: { value: 1 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 texel; uniform float aa, sharp, sat, contrast;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 texel; uniform float aa, sharp, sat, contrast, film;
     uniform vec3 lift, gamma, gain, shadowTint, highTint; varying vec2 vUv;
     float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
     vec3 fxaa(vec2 uv){
@@ -35,6 +36,8 @@ export const GradeShader = {
         col += (col - blur) * sharp;
       }
       col = max(col, 0.0);
+      if (film > 0.0) { // No Diving's print: deep shadows, bright highlights, fuller colour
+        vec3 f = pow(col, vec3(2.2)); f = max(mix(vec3(dot(f, vec3(0.2126, 0.7152, 0.0722))), f, 1.18), 0.0); f = pow(f, vec3(1.36)) * 1.75; col = mix(col, pow(f, vec3(1.0 / 2.2)), film); }
       col = pow(col, 1.0 / gamma) * gain + lift * (1.0 - col);
       float l = lum(col);
       col += shadowTint * (1.0 - smoothstep(0.0, 0.45, l)) + highTint * smoothstep(0.45, 1.0, l);
@@ -45,16 +48,16 @@ export const GradeShader = {
 };
 // one look per level
 const GRADES = [
-  { lift: [0.008, 0.008, 0.004], gamma: [0.995, 0.985, 0.97], gain: [1.02, 1.0, 0.95], shadowTint: [-0.004, 0.004, 0.002], highTint: [0.008, 0.006, -0.01], sat: 0.9, contrast: 1.14 }, // Level 0: sickly, warm yellow
-  { lift: [0.0, 0.008, 0.014], gamma: [0.98, 1.0, 1.03], gain: [0.96, 1.0, 1.04], shadowTint: [-0.008, 0.004, 0.014], highTint: [0.0, 0.004, 0.01], sat: 0.82, contrast: 1.12 }, // Level 1: cold concrete
-  { lift: [0.01, 0.004, 0.0], gamma: [1.02, 0.98, 0.94], gain: [1.05, 0.98, 0.9], shadowTint: [-0.01, 0.0, 0.012], highTint: [0.02, 0.008, -0.015], sat: 1.0, contrast: 1.14 }, // Level 2: rust with teal shadows
-  { lift: [0.004, 0.012, 0.016], gamma: [1.0, 1.0, 1.02], gain: [0.98, 1.0, 1.02], shadowTint: [-0.006, 0.006, 0.012], highTint: [0.0, 0.006, 0.01], sat: 1.04, contrast: 1.06 }, // Level 3: clean chlorine blue
-  { lift: [0.012, 0.01, 0.0], gamma: [0.98, 0.98, 1.0], gain: [1.05, 1.02, 0.96], shadowTint: [0.004, -0.004, 0.012], highTint: [0.02, 0.012, -0.01], sat: 1.2, contrast: 1.07 }, // Level 94: saturated plasticine
-  { lift: [0.008, 0.01, 0.002], gamma: [0.985, 0.97, 0.98], gain: [1.02, 1.01, 0.92], shadowTint: [-0.006, 0.008, -0.004], highTint: [0.012, 0.008, -0.012], sat: 0.9, contrast: 1.13 }, // Level 0.1: damp, green-gold
-  { lift: [0.014, 0.008, 0.012], gamma: [0.98, 1.0, 0.98], gain: [1.04, 0.99, 1.02], shadowTint: [0.008, -0.004, 0.01], highTint: [0.014, 0.004, 0.006], sat: 1.12, contrast: 1.06 }, // Level Fun: candy colours gone stale
-  { lift: [0.012, 0.0, 0.0], gamma: [0.96, 1.02, 1.04], gain: [1.08, 0.94, 0.92], shadowTint: [0.01, -0.006, -0.004], highTint: [0.02, -0.006, -0.01], sat: 1.1, contrast: 1.16 }, // Level !: alarm red
-  { lift: [0.004, 0.01, 0.012], gamma: [1.0, 0.98, 0.97], gain: [0.97, 1.01, 1.04], shadowTint: [-0.006, 0.008, 0.012], highTint: [0.0, 0.01, 0.014], sat: 0.84, contrast: 1.1 }, // Level 4: tired office fluorescents
-  { lift: [0.0, 0.0, 0.0], gamma: [1.02, 1.0, 0.98], gain: [1.02, 1.0, 0.95], shadowTint: [0.0, 0.0, 0.006], highTint: [0.012, 0.008, -0.01], sat: 0.9, contrast: 1.18 }, // Level 6: lights out
+  { lift: [0.004, 0.004, 0.004], gamma: [1.0, 1.0, 1.0], gain: [1.0, 1.01, 1.02], shadowTint: [-0.004, 0.004, 0.002], highTint: [0.008, 0.006, -0.01], sat: 0.72, contrast: 1.03 }, // Level 0: sickly, warm yellow
+  { lift: [0.004, 0.004, 0.004], gamma: [0.98, 1.0, 1.03], gain: [0.96, 1.0, 1.04], shadowTint: [-0.008, 0.004, 0.014], highTint: [0.0, 0.004, 0.01], sat: 0.82, contrast: 1.03 }, // Level 1: cold concrete
+  { lift: [0.004, 0.004, 0.004], gamma: [1.02, 1.04, 1.08], gain: [1.0, 1.05, 1.12], shadowTint: [-0.01, 0.0, 0.012], highTint: [0.02, 0.008, -0.015], sat: 0.62, contrast: 1.03 }, // Level 2: rust with teal shadows
+  { lift: [0.004, 0.004, 0.004], gamma: [1.06, 1.06, 1.03], gain: [1.0, 1.03, 1.03], shadowTint: [-0.006, 0.006, 0.012], highTint: [0.0, 0.004, 0.006], sat: 1.0, contrast: 1.02 }, // Level 3: clean chlorine blue
+  { lift: [0.004, 0.004, 0.004], gamma: [0.98, 0.98, 1.0], gain: [1.05, 1.02, 0.96], shadowTint: [0.004, -0.004, 0.012], highTint: [0.02, 0.012, -0.01], sat: 1.2, contrast: 1.02 }, // Level 94: saturated plasticine
+  { lift: [0.004, 0.004, 0.004], gamma: [0.985, 0.97, 0.98], gain: [1.02, 1.01, 0.92], shadowTint: [-0.006, 0.008, -0.004], highTint: [0.012, 0.008, -0.012], sat: 0.8, contrast: 1.03 }, // Level 0.1: damp, green-gold
+  { lift: [0.004, 0.004, 0.004], gamma: [0.98, 1.0, 0.98], gain: [1.02, 1.01, 1.0], shadowTint: [0.008, -0.004, 0.01], highTint: [0.014, 0.004, 0.006], sat: 0.86, contrast: 1.02 }, // Level Fun: candy colours gone stale
+  { lift: [0.004, 0.004, 0.004], gamma: [0.96, 1.02, 1.04], gain: [1.08, 0.94, 0.92], shadowTint: [0.01, -0.006, -0.004], highTint: [0.02, -0.006, -0.01], sat: 1.0, contrast: 1.04 }, // Level !: alarm red
+  { lift: [0.004, 0.004, 0.004], gamma: [1.04, 1.03, 1.0], gain: [1.02, 1.01, 0.98], shadowTint: [-0.006, 0.008, 0.012], highTint: [0.0, 0.01, 0.014], sat: 0.78, contrast: 1.02 }, // Level 4: tired office fluorescents
+  { lift: [0.004, 0.004, 0.004], gamma: [1.02, 1.0, 0.98], gain: [1.02, 1.0, 0.95], shadowTint: [0.0, 0.0, 0.006], highTint: [0.012, 0.008, -0.01], sat: 0.9, contrast: 1.04 }, // Level 6: lights out
 ];
 export function setGrade(pass, lv) {
   const g = GRADES[lv] || GRADES[0], u = pass.uniforms;
@@ -134,9 +137,10 @@ export function flashlightCookie() {
 }
 
 /* ---------- ambient occlusion from the depth buffer: corners, where walls meet the floor, under pipes, around bodies ---------- */
+export const shareLight = (pass) => { for (const set of [GIU, WEAR]) for (const k in set) pass.uniforms[k] = set[k]; }; // the haze reads the same light the rooms do
 export const AOShader = {
   uniforms: {
-    tDiffuse: { value: null }, tDepth: { value: null },reflectFloor:{value:0},mist:{value:0},lamp104:{value:new THREE.Vector4()},clock104:{value:0},lastFrame:{value:null},previous:{value:new THREE.Matrix4()},world:{value:new THREE.Matrix4()},temporal:{value:0}, proj: { value: new THREE.Matrix4() }, projInv: { value: new THREE.Matrix4() },
+    tDiffuse: { value: null }, tDepth: { value: null },reflectFloor:{value:0},puddleK:{value:0},mist:{value:0},lamp104:{value:new THREE.Vector4()},clock104:{value:0},lastFrame:{value:null},previous:{value:new THREE.Matrix4()},world:{value:new THREE.Matrix4()},temporal:{value:0}, proj: { value: new THREE.Matrix4() }, projInv: { value: new THREE.Matrix4() },
     radius: { value: 0.55 }, strength: { value: 1.1 }, maxDist: { value: 22 }, time: { value: 0 }, bounce: { value: 1.1 }, giRadius: { value: 2.4 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -146,7 +150,9 @@ export const AOShader = {
     #ifndef ULTRA
     #define ULTRA 0
     #endif
-    uniform sampler2D tDiffuse, tDepth, lastFrame; uniform mat4 previous,world; uniform float temporal,reflectFloor,mist,clock104; uniform vec4 lamp104; uniform mat4 proj, projInv; uniform float radius, strength, maxDist, time, bounce, giRadius; varying vec2 vUv;
+    uniform sampler2D tDiffuse, tDepth, lastFrame; uniform mat4 previous,world; uniform float temporal,reflectFloor,puddleK,mist,clock104; uniform vec4 lamp104; uniform mat4 proj, projInv; uniform float radius, strength, maxDist, time, bounce, giRadius; varying vec2 vUv;
+    ${HAZE_PARS}
+    float wIgn(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
     vec3 viewPos(vec2 uv){ float d = texture2D(tDepth, uv).x; vec4 v = projInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
     #if defined(LOW) && LOW == 1
     #define GI_N 4
@@ -165,7 +171,7 @@ export const AOShader = {
       if (d >= 0.9999) { gl_FragColor = col; return; }
       vec3 P = viewPos(vUv);
       float dist = -P.z;
-      if (dist > maxDist) { gl_FragColor = col; return; }
+      if (dist > maxDist) { vec4 hz = mist > 0.0 ? wHaze(world[3].xyz, (world * vec4(P, 1.0)).xyz, wIgn(gl_FragCoord.xy)) : vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = vec4(fin(col.rgb * hz.a + hz.rgb), 1.0); return; }
       vec3 Nc = cross(dFdx(P), dFdy(P)); float Nl = dot(Nc, Nc);
       vec3 N = Nl > 1e-14 ? Nc * inversesqrt(Nl) : vec3(0.0, 0.0, 1.0); // a flat or broken derivative would normalize to NaN
       vec3 up = abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
@@ -211,7 +217,8 @@ export const AOShader = {
       vec3 Pw=(world*vec4(P,1.)).xyz;
       vec3 Nw=mat3(world)*N;
       // Ray march visible reflected surroundings along the view-space depth field.
-      if(reflectFloor>.0&&Nw.y>.87&&abs(Pw.y)<.115&&dist<14.){
+      float pud=puddleK>0.?puddleK*wPuddle(Pw.xz).x:0.;
+      if((reflectFloor>.0||pud>.02)&&Nw.y>.87&&abs(Pw.y)<.115&&dist<14.){
         vec3 D=reflect(normalize(P),N);
         vec3 q104=P+N*.048;
         for(int k=0;k<22;k++){
@@ -225,24 +232,12 @@ export const AOShader = {
           if(zHit>0.&&zHit<stepLength*1.75){
             vec2 edge=min(st,1.-st);
             float fr=pow(clamp(1.-abs(dot(normalize(P),N)),0.,1.),2.);
-            float mask=reflectFloor*(.17+.83*fr)*smoothstep(.0,.085,min(edge.x,edge.y));
+            float mask=max(reflectFloor*(.17+.83*fr),pud*(.22+.68*fr))*smoothstep(.0,.085,min(edge.x,edge.y));
             lit=mix(lit,texture2D(tDiffuse,st).rgb,mask);break;
           }
         }
       }
-      if(mist>.0&&lamp104.w>0.){
-        vec3 eye104=world[3].xyz;
-        vec3 seg=Pw-eye104;
-        float optical=0.;
-        for(int i104=0;i104<8;i104++){
-          vec3 p104=eye104+seg*((float(i104)+.5)*.125);
-          vec3 delta=lamp104.xyz-p104;
-          float flow=sin(dot(p104,vec3(.77,1.14,.49))+clock104*.42);
-          float density=.72+.28*sin(p104.z*1.52-clock104*.25+flow);
-          optical+=density*max(0.,delta.y)/(1.+dot(delta,delta)*1.4);
-        }
-        lit+=vec3(1.,.92,.69)*mist*optical*min(length(seg),16.)*.125;
-      }
+      if (mist > 0.0) { vec4 hz = wHaze(world[3].xyz, Pw, fract(wIgn(gl_FragCoord.xy) + temporal * clock104 * 7.3)); lit = lit * hz.a + hz.rgb; }
       if(temporal>.5){
         vec4 hist=previous*world*vec4(P,1.);
         vec2 st=hist.xy/max(.001,hist.w)*.5+.5;

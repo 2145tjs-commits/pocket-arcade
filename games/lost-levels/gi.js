@@ -69,7 +69,7 @@ export function createGI(G) {
     const scene = describe(ci - pad, cj - pad, NC + pad * 2); Object.assign(scene, { reach, maxT: st.maxT, y0: st.y0, dy: st.dy, alb: G.albedo(), pi0: ci * 2, pj0: cj * 2 });
     st.cs = cs; st.cx = i * cs; st.cz = j * cs; st.gen++; st.wait = true;
     const wd = st.wallData = new Uint8Array(NC * NC * 4), M = scene.M, val = [0, 255, 128];
-    for (let b = 0; b < NC; b++) for (let a = 0; a < NC; a++) { const c = (b + pad) * M + a + pad, wx = ((ci + a) % NC + NC) % NC, wz = ((cj + b) % NC + NC) % NC; wd.set([val[scene.wE[c]], val[scene.wE[c - 1]], val[scene.wN[c]], val[scene.wN[c - M]]], (wz * NC + wx) * 4); }
+    for (let b = 0; b < NC; b++) for (let a = 0; a < NC; a++) { const c = (b + pad) * M + a + pad, wx = ((ci + a) % NC + NC) % NC, wz = ((cj + b) % NC + NC) % NC; wd.set([val[scene.wE[c]] + (G.sky && G.sky(ci + a, cj + b) ? (scene.wE[c] === 1 ? -12 : 12) : 0), val[scene.wE[c - 1]], val[scene.wN[c]], val[scene.wN[c - M]]], (wz * NC + wx) * 4); }
     st.worker.postMessage({ gen: st.gen, full: full || st.full, setup: fresh ? { NC, NY: 3, rays: G.mobile ? 48 : 96 } : null, scene }); st.full = false;
   }
   return {
