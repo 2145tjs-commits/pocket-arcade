@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>No Diving</title>
+<style>
+html,body{margin:0;height:100%;background:#050605;overflow:hidden;overscroll-behavior:none}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#ui{position:fixed;inset:0;display:flex;overflow-y:auto;color:#e7e6df;font:15px/1.5 "Helvetica Neue",Arial,sans-serif;padding:max(6vh,24px) max(6vw,20px);box-sizing:border-box;background:linear-gradient(90deg,rgba(4,6,5,.78),rgba(4,6,5,.25) 60%,transparent)}
+#ui[hidden],[hidden]{display:none!important}
+main{max-width:430px;width:100%;margin-top:auto;height:max-content}h1{font:700 clamp(44px,8vw,84px)/.92 "Arial Narrow","Helvetica Neue",Arial,sans-serif;letter-spacing:-.02em;margin:0 0 14px}
+p{margin:0 0 14px;color:#c4c5bb}button{font:600 17px "Helvetica Neue",Arial,sans-serif;color:#0b0d0b;background:#e7e6df;border:0;padding:13px 30px;border-radius:3px;cursor:pointer}button:hover{background:#fff}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #9fd3cc;outline-offset:3px}
+#opts{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;align-items:center;margin:20px 0;font-size:14px;color:#b1b3a8}input{width:100%;accent-color:#9fd3cc;min-height:26px}a{color:#b1b3a8}#msg{min-height:1.5em;font-size:14px;color:#a9aba0}
+</style></head><body><canvas id="view"></canvas>
+<div id="ui"><main><h1>No Diving</h1><p>A body camera file from inside a municipal pool. No such building is on record.</p><p>Mouse to look, W A S D to walk, Shift to hurry, C to crouch, F for the torch, Esc to stop. Best with headphones.</p>
+<div id="msg" role="status">Opening the file</div><button id="go" hidden>Play the file</button>
+<div id="opts" hidden><label for="sens">Look speed</label><input id="sens" type="range" min=".3" max="2.5" step=".05"><label for="vol">Volume</label><input id="vol" type="range" min="0" max="1" step=".05"><label for="shake">Camera movement</label><input id="shake" type="range" min="0" max="1.4" step=".05"><label for="res">Sharpness</label><input id="res" type="range" min=".5" max="1.25" step=".05"></div>
+<a href="../../arcade.html">Back to the arcade</a></main></div>
+<script type="module" src="main.js"></script></body></html>

@@ -1,0 +1,3 @@
+No Diving: engine, rooms, light, sound and writing made for Pocket Arcade.
+Surface scans from Poly Haven (CC0): concrete_wall_006, worn_plaster_wall, rusty_metal_04.
+Tone curve after AgX by Troy Sobotka (the widely used polynomial fit).
