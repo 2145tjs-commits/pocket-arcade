@@ -23,3 +23,8 @@ sky_night     Poly Haven qwantani_night_puresky                 https://polyhave
 siding_*      Poly Haven weathered_plank_siding                 https://polyhaven.com/a/weathered_plank_siding
 tiles_*       Poly Haven clay_roof_tiles_03                     https://polyhaven.com/a/clay_roof_tiles_03
 ground_*      Poly Haven leafy_grass                            https://polyhaven.com/a/leafy_grass
+wallin_*      Poly Haven worn_plaster_wall                      https://polyhaven.com/a/worn_plaster_wall
+floorin_*     Poly Haven wood_floor_worn                        https://polyhaven.com/a/wood_floor_worn
+doorin_*      Poly Haven wood_peeling_paint_weathered           https://polyhaven.com/a/wood_peeling_paint_weathered
+textures/veneer.webp   Poly Haven oak_veneer_01                 https://polyhaven.com/a/oak_veneer_01
+models/home/*.glb and models/props/ph_*.glb: Poly Haven models of the same names (https://polyhaven.com/models), CC0, simplified and resized.

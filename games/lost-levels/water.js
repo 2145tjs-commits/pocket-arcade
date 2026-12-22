@@ -1,196 +1,87 @@
-// Water for the Poolrooms: the surface layer is simulated with MLS-MPM (moving least squares material point method).
-// A sheet of fluid particles covers the water in a 24 m window that follows the player. Every step the particles splat their
-// mass and momentum onto a grid (with the affine/APIC term), the grid applies pressure from how squeezed the fluid is and
-// stops at walls and columns, and the particles read their new velocity back. Where particles bunch up the surface rises,
-// where they spread out it dips: that height field bends the water's normals in the materials. Stepping in, wading and the
-// giant moving shove the particles, so wakes and waves come from the fluid itself.
+// Water for the Poolrooms, solved on the graphics card. The surface round you (20 m across, about 2 cm to a cell on High) is a
+// height field in which every length of wave travels at the speed it has in real water (gravity, a pool 0.75 m deep, surface
+// tension): long ones run ahead and short ones trail, so one drop opens into a whole train of rings. That speed comes from
+// pulling each point toward a blend of four blurred copies of the surface, fitted to the real curve to within a few percent.
+// Walls, columns and arches turn waves back.
+// Everything that touches the water only pushes its surface up or down; every ripple after that is the solver's own.
+// The surface then goes to the materials as slope, height and curvature: slope bends the reflections and the view through the
+// water, curvature is what focuses light into the bright lines on the pool floor and the ones that swim on the ceiling.
 import * as THREE from './vendor/three.module.js';
+import { FullScreenQuad } from './vendor/postprocessing/Pass.js';
 
-export function createWater(scene, { isWater }) {
-  const MN = 96, DX = 0.25, MSIZE = MN * DX;            // 96 x 96 grid cells of 25 cm = 24 m across
-  const PPC = 4, MAXP = MN * MN * PPC;                   // four particles per water cell
-  const STEP = 1 / 60;
-  const E = 26, PVOL = 1 / PPC, PMASS = PVOL;            // stiffness (sets the wave speed, about 1.4 m/s) and per-particle volume/mass
-  // particles, in grid units (one unit = one cell) relative to the window origin
-  const px = new Float32Array(MAXP), pz = new Float32Array(MAXP), vx = new Float32Array(MAXP), vz = new Float32Array(MAXP);
-  const c00 = new Float32Array(MAXP), c01 = new Float32Array(MAXP), c10 = new Float32Array(MAXP), c11 = new Float32Array(MAXP), J = new Float32Array(MAXP);
-  let np = 0;
-  const gm = new Float32Array(MN * MN), gvx = new Float32Array(MN * MN), gvz = new Float32Array(MN * MN);
-  const mask = new Uint8Array(MN * MN), height = new Float32Array(MN * MN), smoothH = new Float32Array(MN * MN), calmMass = new Float32Array(MN * MN);
-  const texData = new Uint8Array(MN * MN * 4);
-  const rippleTex = new THREE.DataTexture(texData, MN, MN, THREE.RGBAFormat);
-  rippleTex.magFilter = THREE.LinearFilter; rippleTex.minFilter = THREE.LinearFilter; rippleTex.needsUpdate = true;
-  const uniforms = { rippleTex: { value: rippleTex }, rippleOrigin: { value: new THREE.Vector2(-1e5, -1e5) }, rippleSize: { value: MSIZE } };
-  let ox = -1e5, oz = -1e5, acc = 0, maskDirty = true;
-  const pending = [];
-
-  function rebuildMask() {
-    for (let j = 0; j < MN; j++) for (let i = 0; i < MN; i++) mask[j * MN + i] = i > 1 && j > 1 && i < MN - 2 && j < MN - 2 && isWater(ox + (i + 0.5) * DX, oz + (j + 0.5) * DX) ? 1 : 0;
-    maskDirty = false;
-    // what each cell's mass is when the water is perfectly still (cells beside walls get less), so still water reads as flat
-    calmMass.fill(0);
-    for (let j = 0; j < MN; j++) for (let i = 0; i < MN; i++) {
-      if (!mask[j * MN + i]) continue;
-      for (let n = 0; n < PPC; n++) {
-        const x = i + 0.25 + 0.5 * (n & 1), z = j + 0.25 + 0.5 * (n >> 1), bi = Math.floor(x - 0.5), bj = Math.floor(z - 0.5), fx = x - bi, fz = z - bj;
-        const ax = [0.5 * (1.5 - fx) ** 2, 0.75 - (fx - 1) ** 2, 0.5 * (fx - 0.5) ** 2], az = [0.5 * (1.5 - fz) ** 2, 0.75 - (fz - 1) ** 2, 0.5 * (fz - 0.5) ** 2];
-        for (let b = 0; b < 3; b++) for (let a = 0; a < 3; a++) { const gi = bi + a, gj = bj + b; if (gi >= 0 && gj >= 0 && gi < MN && gj < MN) calmMass[gj * MN + gi] += ax[a] * az[b] * PMASS; }
-      }
-    }
+const SIZE = 20, HOP = 1.25, STEP = 1 / 60, MAXS = 24, SIG = [0.013, 0.032, 0.075, 0.17], MIX = [0.0906, 0.2464, 0.3267, 1.8217], SELF = 0.0636;
+const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+export function createWater(scene, { renderer, isWater, walls, quality, mobile }) {
+  const uniforms = { rippleTex: { value: null }, rippleOrigin: { value: new THREE.Vector2(-1e5, -1e5) }, rippleSize: { value: SIZE }, rippleOn: { value: 0 }, rippleT: { value: 0 } };
+  let N = 0, a = null, b = null, bx = null, by = null, out = null, ox = -1e5, oz = -1e5, acc = 0, time = 0, dirty = true, fsq = null, ok = !!renderer;
+  const MN = 400, maskData = new Uint8Array(MN * MN), maskTex = new THREE.DataTexture(maskData, MN, MN, THREE.RedFormat); maskTex.magFilter = maskTex.minFilter = THREE.NearestFilter; maskTex.unpackAlignment = 1;
+  const splats = Array.from({ length: MAXS }, () => new THREE.Vector4()), queue = [], shift = new THREE.Vector2();
+  const HEAD = 'precision highp float; varying vec2 vUv; uniform sampler2D T, W; uniform float n;\n';
+  const mat = (frag, u) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: HEAD + frag, uniforms: { T: { value: null }, W: { value: maskTex }, n: { value: 1 }, ...u }, depthTest: false, depthWrite: false });
+  // the blurs: four widths at once, one direction at a time, counting only water (so a wall hands the wave straight back)
+  const blur = (dir) => mat(`uniform sampler2D M; uniform vec2 shift; uniform vec4 sg; uniform int rad; void main(){ ivec2 lim = ivec2(int(n) - 1), p = ivec2(gl_FragCoord.xy) + ivec2(shift); vec4 a = vec4(0.0), w = vec4(0.0);
+      for (int i = -rad; i <= rad; i++) { ivec2 q = clamp(p + ivec2(${dir}) * i, ivec2(0), lim); vec4 h = texelFetch(T, q, 0); float m = ${dir === '1, 0' ? 'h.b' : 'texelFetch(M, q, 0).b'}; vec4 g = exp(-0.5 * float(i * i) / sg) * m; a += g * ${dir === '1, 0' ? 'h.r' : 'h'}; w += g; }
+      gl_FragColor = a / max(w, vec4(1e-6)); }`, { M: { value: null }, shift: { value: new THREE.Vector2() }, sg: { value: new THREE.Vector4() }, rad: { value: 12 } });
+  const bxM = blur('1, 0'), byM = blur('0, 1');
+  // one step: the blended surface's curvature is the acceleration
+  const stepM = mat(`uniform sampler2D B; uniform vec2 shift; uniform float dt; uniform vec4 S[${MAXS}]; uniform int ns; uniform float size; const vec4 K = vec4(${MIX.join(', ')});
+    ivec2 lim; float w(ivec2 p) { return texelFetch(W, clamp(ivec2((vec2(p) + 0.5) / n * ${MN}.0), ivec2(0), ivec2(${MN - 1})), 0).r; }
+    float h(ivec2 p, float me) { if (w(p) < 0.5) return me; ivec2 q = clamp(p + ivec2(shift), ivec2(0), lim); return dot(texelFetch(B, q, 0), K) + ${SELF} * texelFetch(T, q, 0).r; }
+    void main(){ lim = ivec2(int(n) - 1); ivec2 p = ivec2(gl_FragCoord.xy), q = p + ivec2(shift); if (w(p) < 0.5) { gl_FragColor = vec4(0.0); return; }
+      bool fresh = any(lessThan(q, ivec2(0))) || any(greaterThan(q, lim)); vec4 s = fresh ? vec4(0.0) : texelFetch(T, q, 0); float m0 = s.r, m = fresh ? 0.0 : h(p, 0.0), dx = size / n;
+      float l = h(p + ivec2(-1, 0), m), r = h(p + ivec2(1, 0), m), d = h(p + ivec2(0, -1), m), u = h(p + ivec2(0, 1), m), dg = h(p + ivec2(-1, -1), m) + h(p + ivec2(1, -1), m) + h(p + ivec2(-1, 1), m) + h(p + ivec2(1, 1), m);
+      float lap = fresh ? 0.0 : ((l + r + d + u) * (2.0 / 3.0) + dg / 6.0 - m * (10.0 / 3.0)) / (dx * dx); // nine points, so rings stay round
+      vec2 e = min(vUv, 1.0 - vUv); float edge = smoothstep(0.0, 0.07, min(e.x, e.y)), v = (s.g + dt * lap) * mix(0.90, 0.9965, edge), nh = (m0 + dt * v) * mix(0.93, 0.9994, edge);
+      vec2 P = vUv * size; for (int i = 0; i < ns; i++) { vec2 g = P - S[i].xy; float R = S[i].z, x = dot(g, g) / (R * R); if (x < 9.0) nh += S[i].w * (1.0 - x) * exp(-x); } // pushed down in the middle, up round it: no water made or lost
+      gl_FragColor = vec4(clamp(nh, -0.3, 0.3), clamp(v, -4.0, 4.0), 1.0, 1.0); }`, { B: { value: null }, shift: { value: shift }, dt: { value: STEP }, S: { value: splats }, ns: { value: 0 }, size: { value: SIZE } });
+  const lookM = mat(`uniform float size; ivec2 lim; float w(ivec2 p) { return texelFetch(W, clamp(ivec2((vec2(p) + 0.5) / n * ${MN}.0), ivec2(0), ivec2(${MN - 1})), 0).r; } float h(ivec2 p, float me) { return w(p) > 0.5 ? texelFetch(T, clamp(p, ivec2(0), lim), 0).r : me; }
+    void main(){ lim = ivec2(int(n) - 1); ivec2 p = ivec2(gl_FragCoord.xy); float m = texelFetch(T, p, 0).r, dx = size / n, l = h(p + ivec2(-1, 0), m), r = h(p + ivec2(1, 0), m), d = h(p + ivec2(0, -1), m), u = h(p + ivec2(0, 1), m);
+      gl_FragColor = vec4((r - l) / (2.0 * dx), (u - d) / (2.0 * dx), m, (l + r + d + u - 4.0 * m) / (dx * dx)); }`, { size: { value: SIZE } });
+  function alloc() {
+    const q = quality ? quality() : 2, want = mobile ? (q >= 2 ? 448 : 320) : q >= 3 ? 1024 : q === 2 ? 800 : q === 1 ? 512 : 320; if (want === N) return; N = want;
+    for (const t of [a, b, bx, by, out]) t?.dispose(); const o = { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, stencilBuffer: false };
+    a = new THREE.WebGLRenderTarget(N, N, o); b = new THREE.WebGLRenderTarget(N, N, o); bx = new THREE.WebGLRenderTarget(N, N, o); by = new THREE.WebGLRenderTarget(N, N, o); out = new THREE.WebGLRenderTarget(N, N, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, depthBuffer: false, stencilBuffer: false, anisotropy: 8 });
+    const old = renderer.getRenderTarget(); for (const t of [a, b, bx, by, out]) { renderer.setRenderTarget(t); renderer.clear(); } renderer.setRenderTarget(old);
+    uniforms.rippleTex.value = out.texture; const cl = SIZE / N; for (const m of [stepM, lookM, bxM, byM]) m.uniforms.n.value = N; for (const m of [bxM, byM]) { m.uniforms.sg.value.set(...SIG.map((v) => Math.max(0.05, (v / cl) ** 2))); m.uniforms.rad.value = Math.min(24, Math.ceil(2.5 * SIG[3] / cl)); } ox = -1e5; fsq = fsq || new FullScreenQuad(stepM);
   }
-  // fill every water cell that has no particles (keeps the sheet whole as the window slides)
-  function seed() {
-    const count = new Uint8Array(MN * MN);
-    for (let p = 0; p < np; p++) { const i = px[p] | 0, j = pz[p] | 0; if (i >= 0 && j >= 0 && i < MN && j < MN) count[j * MN + i]++; }
-    for (let j = 0; j < MN; j++) for (let i = 0; i < MN; i++) {
-      const k = j * MN + i; if (!mask[k]) continue;
-      for (let n = count[k]; n < PPC && np < MAXP; n++) {
-        px[np] = i + 0.25 + 0.5 * (n & 1) + (Math.random() - 0.5) * 0.1; pz[np] = j + 0.25 + 0.5 * (n >> 1) + (Math.random() - 0.5) * 0.1; // an even 2x2 layout per cell
-        vx[np] = vz[np] = c00[np] = c01[np] = c10[np] = c11[np] = 0; J[np] = 1; np++;
-      }
-    }
+  function pass(m, src, dst) { m.uniforms.T.value = src.texture; fsq.material = m; renderer.setRenderTarget(dst); fsq.render(renderer); }
+  function rebuildMask() { // where there is water, and the walls standing in it
+    const d = SIZE / MN; for (let j = 0; j < MN; j += 2) for (let i = 0; i < MN; i += 2) { const v = isWater(ox + (i + 1) * d, oz + (j + 1) * d) ? 255 : 0, k = j * MN + i; maskData[k] = maskData[k + 1] = maskData[k + MN] = maskData[k + MN + 1] = v; }
+    if (walls) for (const [x0, z0, x1, z1] of walls(ox, oz, SIZE)) { const i0 = Math.max(0, Math.floor((x0 - ox) / d)), i1 = Math.min(MN - 1, Math.ceil((x1 - ox) / d)), j0 = Math.max(0, Math.floor((z0 - oz) / d)), j1 = Math.min(MN - 1, Math.ceil((z1 - oz) / d)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) maskData[j * MN + i] = 0; }
+    maskTex.needsUpdate = true; dirty = false;
   }
-  function removeParticle(p) {
-    np--; if (p === np) return;
-    px[p] = px[np]; pz[p] = pz[np]; vx[p] = vx[np]; vz[p] = vz[np]; c00[p] = c00[np]; c01[p] = c01[np]; c10[p] = c10[np]; c11[p] = c11[np]; J[p] = J[np];
-  }
-  // slide the window with the player in whole cells; particles keep their world position
-  function follow(cx, cz) {
-    const nox = Math.round((cx - MSIZE / 2) / DX) * DX, noz = Math.round((cz - MSIZE / 2) / DX) * DX;
-    if (Math.abs(nox - ox) < 3 && Math.abs(noz - oz) < 3 && !maskDirty) return;
-    const di = (nox - ox) / DX, dj = (noz - oz) / DX, far = Math.abs(di) > MN || Math.abs(dj) > MN;
-    ox = nox; oz = noz; uniforms.rippleOrigin.value.set(ox, oz);
-    rebuildMask();
-    if (far) np = 0;
-    for (let p = np - 1; p >= 0; p--) {
-      px[p] -= di; pz[p] -= dj;
-      const i = px[p] | 0, j = pz[p] | 0;
-      if (i < 0 || j < 0 || i >= MN || j >= MN || !mask[j * MN + i]) removeParticle(p);
-    }
-    seed();
-  }
-  const wx = [0, 0, 0], wz = [0, 0, 0];
-  function step() {
-    gm.fill(0); gvx.fill(0); gvz.fill(0);
-    const dt = STEP;
-    // particles to grid
-    for (let p = 0; p < np; p++) {
-      const x = px[p], z = pz[p], bi = Math.floor(x - 0.5), bj = Math.floor(z - 0.5), fx = x - bi, fz = z - bj;
-      wx[0] = 0.5 * (1.5 - fx) ** 2; wx[1] = 0.75 - (fx - 1) ** 2; wx[2] = 0.5 * (fx - 0.5) ** 2;
-      wz[0] = 0.5 * (1.5 - fz) ** 2; wz[1] = 0.75 - (fz - 1) ** 2; wz[2] = 0.5 * (fz - 0.5) ** 2;
-      const stress = -dt * 4 * E * PVOL * (J[p] - 1);
-      const a00 = stress + PMASS * c00[p], a01 = PMASS * c01[p], a10 = PMASS * c10[p], a11 = stress + PMASS * c11[p];
-      const mvx = PMASS * vx[p], mvz = PMASS * vz[p];
-      for (let b = 0; b < 3; b++) {
-        const gj = bj + b; if (gj < 0 || gj >= MN) continue; const dz = b - fz;
-        for (let a = 0; a < 3; a++) {
-          const gi = bi + a; if (gi < 0 || gi >= MN) continue; const dxp = a - fx, w = wx[a] * wz[b], k = gj * MN + gi;
-          gvx[k] += w * (mvx + a00 * dxp + a01 * dz); gvz[k] += w * (mvz + a10 * dxp + a11 * dz); gm[k] += w * PMASS;
-        }
-      }
-    }
-    // grid: momentum to velocity; walls and columns stop the flow into them
-    for (let j = 0; j < MN; j++) for (let i = 0; i < MN; i++) {
-      const k = j * MN + i, m = gm[k]; if (m <= 0) continue;
-      let ux = gvx[k] / m, uz = gvz[k] / m;
-      if (!mask[k]) { ux = uz = 0; }
-      else {
-        if ((!mask[k - 1] && ux < 0) || (!mask[k + 1] && ux > 0)) ux = 0;
-        if ((!mask[k - MN] && uz < 0) || (!mask[k + MN] && uz > 0)) uz = 0;
-      }
-      gvx[k] = ux * 0.993; gvz[k] = uz * 0.993; // water loses a little energy every step, so waves die down
-    }
-    // grid to particles (velocity and the affine matrix), then move
-    for (let p = 0; p < np; p++) {
-      const x = px[p], z = pz[p], bi = Math.floor(x - 0.5), bj = Math.floor(z - 0.5), fx = x - bi, fz = z - bj;
-      wx[0] = 0.5 * (1.5 - fx) ** 2; wx[1] = 0.75 - (fx - 1) ** 2; wx[2] = 0.5 * (fx - 0.5) ** 2;
-      wz[0] = 0.5 * (1.5 - fz) ** 2; wz[1] = 0.75 - (fz - 1) ** 2; wz[2] = 0.5 * (fz - 0.5) ** 2;
-      let nvx = 0, nvz = 0, n00 = 0, n01 = 0, n10 = 0, n11 = 0, rho = 0;
-      for (let b = 0; b < 3; b++) {
-        const gj = bj + b; if (gj < 0 || gj >= MN) continue; const dz = b - fz;
-        for (let a = 0; a < 3; a++) {
-          const gi = bi + a; if (gi < 0 || gi >= MN) continue; const dxp = a - fx, w = wx[a] * wz[b], k = gj * MN + gi, ux = gvx[k], uz = gvz[k];
-          nvx += w * ux; nvz += w * uz; if (calmMass[k] > 0) rho += w * gm[k] / calmMass[k]; else rho += w;
-          n00 += 4 * w * ux * dxp; n01 += 4 * w * ux * dz; n10 += 4 * w * uz * dxp; n11 += 4 * w * uz * dz;
-        }
-      }
-      vx[p] = nvx; vz[p] = nvz; c00[p] = n00; c01[p] = n01; c10[p] = n10; c11[p] = n11;
-      let nx = x + dt * nvx, nz = z + dt * nvz; // velocities are in cells per second
-      // keep particles out of walls: bounce back into the cell they came from
-      const ci = nx | 0, cj = nz | 0;
-      if (ci < 1 || cj < 1 || ci >= MN - 1 || cj >= MN - 1 || !mask[cj * MN + ci]) { vx[p] *= -0.3; vz[p] *= -0.3; nx = x; nz = z; }
-      px[p] = nx; pz[p] = nz;
-      J[p] = Math.min(1.6, Math.max(0.5, J[p] * (1 + dt * (n00 + n11))));
-      if (rho > 0.2) J[p] += (1 / rho - J[p]) * 0.25; // pressure follows how crowded the particles really are, which keeps them evenly spread
-    }
-  }
-  // the surface: water stands higher where the particles are squeezed together, lower where they spread apart
-  function writeTexture() {
-    for (let k = 0; k < MN * MN; k++) height[k] = mask[k] && calmMass[k] > 0 ? (gm[k] / calmMass[k] - 1) : 0;
-    for (let pass = 0; pass < 2; pass++) {
-      const src = pass ? smoothH.slice() : height;
-      for (let j = 1; j < MN - 1; j++) for (let i = 1; i < MN - 1; i++) {
-        const k = j * MN + i; if (!mask[k]) { smoothH[k] = 0; continue; }
-        let s = src[k] * 2, w = 2;
-        for (const o of [-1, 1, -MN, MN]) if (mask[k + o]) { s += src[k + o]; w++; }
-        smoothH[k] = s / w;
-      }
-    }
-    for (let j = 0; j < MN; j++) for (let i = 0; i < MN; i++) {
-      const k = j * MN + i, o = k * 4;
-      if (!mask[k] || i === 0 || j === 0 || i === MN - 1 || j === MN - 1) { texData[o] = 128; texData[o + 1] = 128; texData[o + 2] = 128; texData[o + 3] = 255; continue; }
-      const hl = mask[k - 1] ? smoothH[k - 1] : smoothH[k], hr = mask[k + 1] ? smoothH[k + 1] : smoothH[k], hd = mask[k - MN] ? smoothH[k - MN] : smoothH[k], hu = mask[k + MN] ? smoothH[k + MN] : smoothH[k];
-      const sx = (hl - hr) * 1.6, sz = (hd - hu) * 1.6, h = smoothH[k] * 1.4;
-      texData[o] = 128 + Math.max(-127, Math.min(127, sx * 127)); texData[o + 1] = 128 + Math.max(-127, Math.min(127, sz * 127));
-      texData[o + 2] = 128 + Math.max(-127, Math.min(127, h * 127)); texData[o + 3] = 255;
-    }
-    rippleTex.needsUpdate = true;
-  }
-  // a disturbance: shove the particles outward from a point (the fluid then rushes back in and the waves spread)
-  function ripple(x, z, amp, radius = 0.4) {
-    const ci = (x - ox) / DX, cj = (z - oz) / DX, rr = Math.max(1.2, radius / DX), r2 = rr * rr, kick = amp * 220;
-    for (let p = 0; p < np; p++) {
-      const dx = px[p] - ci, dz = pz[p] - cj, d2 = dx * dx + dz * dz; if (d2 > r2 || d2 < 1e-6) continue;
-      const d = Math.sqrt(d2), f = kick * (0.5 + 0.5 * Math.cos(Math.PI * d / rr)) / Math.max(d, 0.35);
-      vx[p] += dx * f; vz[p] += dz * f;
-    }
-  }
-  // a bigger disturbance (stepping in, the giant surfacing)
-  function splash(x, y, z, size = 1, speed = 2) { ripple(x, z, Math.min(0.4, 0.04 + (size / 600) * speed * 0.35), 0.4 + Math.min(1, size / 400)); }
-  // the water materials read the surface texture: normals bend with the waves, and the crests catch the light
-  function patch(mat, strength = 1) {
-    mat.onBeforeCompile = (sh) => {
+  // push the surface: amp in metres (the middle goes down by it), radius in metres
+  function push(x, z, radius, amp) { if (queue.length < 96) queue.push([x, z, Math.max(radius, 2.2 * SIZE / (N || 640)), amp]); }
+  const ripple = (x, z, amp, radius = 0.4) => push(x, z, radius * 0.55, -Math.min(0.06, amp * 0.13));
+  const drop = (x, z, s = 1) => push(x, z, 0.048 + 0.02 * s, -0.034 * s);
+  function splash(x, y, z, size = 1, speed = 2) { const k = Math.min(1, size / 300); push(x, z, 0.10 + 0.32 * k, -(0.012 + 0.075 * k) * Math.min(1.4, speed / 3)); push(x, z, 0.07 + 0.10 * k, -0.018 - 0.05 * k); const n = Math.round(3 + 14 * k); for (let q = 0; q < n; q++) { const t = Math.random() * 6.283, d = (0.15 + Math.random() * 0.9) * (0.4 + 1.1 * k); later.push({ t: 0.12 + Math.random() * 0.5, x: x + Math.cos(t) * d, z: z + Math.sin(t) * d, s: 0.25 + Math.random() * 0.6 }); } } // and the drops it throws up come back down
+  const later = [];
+  // legs moving through it: water heaps up in front and falls away behind, which is what draws the V of a wake
+  function wade(x, z, dx, dz) { const d = Math.hypot(dx, dz); if (d < 1e-4) return; const ux = dx / d, uz = dz / d, k = Math.min(0.009, d * 0.17); for (const s of [-0.11, 0.11]) { const lx = x - uz * s, lz = z + ux * s; push(lx + ux * 0.12, lz + uz * 0.12, 0.115, k); push(lx - ux * 0.12, lz - uz * 0.12, 0.115, -k); } }
+  function patch(m, strength = 1) {
+    m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, uniforms, { rippleStrength: { value: strength } });
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRipW;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvRipW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRipW;\nuniform sampler2D rippleTex;\nuniform vec2 rippleOrigin;\nuniform float rippleSize;\nuniform float rippleStrength;')
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        {
-          vec2 ruv = (vRipW.xz - rippleOrigin) / rippleSize;
-          if (ruv.x > 0.0 && ruv.x < 1.0 && ruv.y > 0.0 && ruv.y < 1.0) {
-            vec4 rt = texture2D(rippleTex, ruv);
-            float edge = smoothstep(0.0, 0.08, min(min(ruv.x, ruv.y), min(1.0 - ruv.x, 1.0 - ruv.y)));
-            vec2 rn = (rt.rg - 0.5) * 2.0 * rippleStrength * edge;
-            normal = normalize(normal + (viewMatrix * vec4(rn.x, 0.0, rn.y, 0.0)).xyz * 2.6);
-            float crest = (rt.b - 0.5) * 2.0 * edge;
-            diffuseColor.rgb += vec3(0.24, 0.3, 0.32) * max(crest, 0.0) * rippleStrength;
-            diffuseColor.a = clamp(diffuseColor.a + abs(crest) * 0.25 + length(rn) * 0.15, 0.0, 1.0);
-          }
-        }`);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRipW;').replace('#include <project_vertex>', '#include <project_vertex>\nvRipW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRipW;\nuniform sampler2D rippleTex;\nuniform vec2 rippleOrigin;\nuniform float rippleSize, rippleStrength, rippleOn, rippleT;')
+        .replace('#include <normal_fragment_maps>', `
+        vec2 rs; { vec2 ruv = (vRipW.xz - rippleOrigin) / rippleSize, re = min(ruv, 1.0 - ruv); float edge = smoothstep(0.0, 0.08, min(re.x, re.y)) * rippleOn;
+          // the pool is never quite still: two slow, crossing swells far too shallow to see except in the reflections
+          vec2 p = vRipW.xz; vec2 m1 = texture2D(normalMap, p * 0.23 + rippleT * vec2(0.011, 0.006)).xy - 0.5, m2 = texture2D(normalMap, p.yx * 0.31 - rippleT * vec2(0.008, 0.010)).xy - 0.5; rs = (m1 + m2.yx) * 0.030;
+          if (edge > 0.0) { vec4 rt = texture2D(rippleTex, ruv); rs += rt.xy * edge * rippleStrength; }
+          vec3 rn = normalize(vec3(-rs.x, 1.0, -rs.y)); normal = normalize((viewMatrix * vec4(rn, 0.0)).xyz) * (gl_FrontFacing ? 1.0 : -1.0); }`);
     };
-    mat.customProgramCacheKey = () => 'mpm-surface-1';
-    mat.needsUpdate = true;
+    m.customProgramCacheKey = () => 'wave-surface-2'; m.needsUpdate = true;
   }
-
   function update(dt, cx, cz, active) {
-    if (!active) return;
-    follow(cx, cz);
-    for (let i = pending.length - 1; i >= 0; i--) { const p = pending[i]; p.t -= dt; if (p.t <= 0) { ripple(p.x, p.z, p.amp, p.rad); pending.splice(i, 1); } }
-    acc += Math.min(dt, 0.1);
-    let n = 0; while (acc >= STEP && n < 2) { step(); acc -= STEP; n++; }
-    if (acc > STEP * 2) acc = 0;
-    writeTexture();
+    uniforms.rippleOn.value = active && ok && N ? 1 : 0; if (!active || !ok) return; if (!renderer.extensions.has('EXT_color_buffer_float')) { ok = false; return; }
+    alloc(); time += dt; uniforms.rippleT.value = time % 5000; const oldT = renderer.getRenderTarget(), auto = renderer.autoClear; renderer.autoClear = false; shift.set(0, 0);
+    const wantX = Math.round((cx - SIZE / 2) / HOP) * HOP, wantZ = Math.round((cz - SIZE / 2) / HOP) * HOP, cell = SIZE / N;
+    if (wantX !== ox || wantZ !== oz || dirty) { shift.set(Math.round((wantX - ox) / cell), Math.round((wantZ - oz) / cell)); if (Math.abs(shift.x) >= N || Math.abs(shift.y) >= N) shift.set(N * 2, 0); ox = wantX; oz = wantZ; uniforms.rippleOrigin.value.set(ox, oz); rebuildMask(); }
+    for (let i = later.length - 1; i >= 0; i--) { const p = later[i]; if ((p.t -= dt) <= 0) { drop(p.x, p.z, p.s); later.splice(i, 1); } }
+    acc = Math.min(acc + dt, STEP * 3); let n = Math.floor(acc / STEP); if (shift.x || shift.y) n = Math.max(n, 1); acc = Math.max(0, acc - n * STEP);
+    for (let i = 0; i < n; i++) { const take = queue.splice(0, MAXS); take.forEach((q, k) => splats[k].set(q[0] - ox, q[1] - oz, q[2], q[3])); stepM.uniforms.ns.value = take.length; byM.uniforms.M.value = a.texture; pass(bxM, a, bx); pass(byM, bx, by); stepM.uniforms.B.value = by.texture; pass(stepM, a, b); [a, b] = [b, a]; shift.set(0, 0); }
+    if (n) pass(lookM, a, out); renderer.setRenderTarget(oldT); renderer.autoClear = auto;
   }
-  function reset() { np = 0; pending.length = 0; maskDirty = true; ox = oz = -1e5; }
-  return { patch, ripple, splash, update, reset, get count() { return np; }, get __tex() { return texData; } };
+  function reset() { queue.length = later.length = 0; dirty = true; ox = oz = -1e5; }
+  return { patch, ripple, drop, splash, wade, update, reset, uniforms, get target() { return out; }, get state() { return a; }, get n() { return N; } };
 }

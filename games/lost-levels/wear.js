@@ -86,7 +86,7 @@ void wTiles(vec2 uv, float s, float gw, vec3 base, vec3 grout, float miss, inout
 export const WEAR_SURFACE = `
 if (wearK.x > 0.0) {
   vec3 wP = vWP, wN = inverseTransformDirection(nonPerturbedNormal, viewMatrix), wA = abs(wN); bool wFlat = wA.y > 0.7, wUp = wN.y > 0.7;
-  vec2 uv = wFlat ? wP.xz : wA.x > wA.z ? wP.zy : wP.xy, nt = vec2(0.0); vec3 A = diffuseColor.rgb; float R = roughnessFactor, dirt = wearK.x;
+  vec2 uv = wFlat ? wP.xz : wA.x > wA.z ? wP.zy + vec2(wN.x > 0.0 ? 37.35 : 71.25, 0.0) : wP.xy + vec2(wN.z > 0.0 ? 0.0 : 113.4, 0.0), nt = vec2(0.0); vec3 A = diffuseColor.rgb; float R = roughnessFactor, dirt = wearK.x;
   float a1 = wnz(uv * 0.055), a2 = wnz(uv * 0.31 + 0.7), a3 = wnz(uv * 1.9), hi = texture(wearN, uv * 3.3).b, hf = wP.y - wearY.x, ht = wearY.y - wP.y;
   float top = exp(-max(0.0, ht) * 1.3), foot = exp(-max(0.0, hf) * 2.2);
   #if WK == 4

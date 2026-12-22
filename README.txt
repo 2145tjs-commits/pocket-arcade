@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.92 - Backrooms 6.31: walk into about a hundred houses in Level 94, with furnished rooms lit through their windows. New Poolrooms water: true rings and wakes that bounce off walls, bend reflections and throw light on the floor and ceiling. Every level has scanned clutter, fallen plaster and ceiling tiles; Level 0.1 grows real grass, Level Fun has aged wallpaper, Level ! has real wood doors.
+
 v12.91 - Backrooms 6.30: Level 94 rebuilt to look real. Thick grass out to the far hills that leans in tussocks, moves with the wind and parts round your legs; photographed day, sunset and night skies; a sun that casts shadows; the houses in scanned painted boards and clay tiles with glass that reflects the sky.
 
 v12.90 - Palmetto Heat 1.2: a more realistic Port Solace. Drifting clouds that light up at dusk, stars and a moon at night, mountains across the water, wind-blown grass on every lawn and park that bends away when you walk or drive through it, tall marsh grass in the Glades, new palms with real fronds and coconuts, bald cypress hung with moss, and water in the ponds. Trees are solid now: you can't walk or drive through them. Also fixes a black screen on High graphics in Palmetto Heat, Neon Bay 3D and Stormfall.

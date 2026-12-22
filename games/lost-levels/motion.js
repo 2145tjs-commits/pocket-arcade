@@ -3,6 +3,7 @@
 // and then they come down. The way out is one of the houses (the archive: certain houses lead to other levels): its door
 // stands open on light. The town, the castle and the music that used to be here are gone.
 import { createHorde } from './horde.js';
+import { createHomes } from './homes.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, t) => a + (b - a) * t, TAU = Math.PI * 2;
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -59,6 +60,7 @@ export function createMotion(G) {
   /* ================= the field ================= */
   let terrain = null; const terr = { cx: 1e9, cz: 1e9 };
   // the ground is a flat sheet lifted on the graphics card, its corners on the field's own height samples, so it fits the grass exactly
+  const homes = createHomes({ hillH, mobile: G.mobile });
   function buildTerrain() {
     const N = G.mobile ? 220 : 400, st = 1.305188, g = new THREE.PlaneGeometry(N * st, N * st, N, N); g.rotateX(-Math.PI / 2);
     terrain = new THREE.Mesh(g, (G.ground = G.ground || G.look.groundMaterial(U, G.mobile))); terrain.receiveShadow = true; terrain.userData.floorLike = terrain.userData.noShadow = true; terrain.frustumCulled = false; M.group.add(terrain); terr.cx = 1e9;
@@ -71,7 +73,7 @@ export function createMotion(G) {
   // hundreds of the field's own house, exactly where the field has them. One instanced mesh per material; each is a round obstacle.
   function buildFieldHouses() {
     const src = G.fieldHouse; if (!src || !FIELD.houses.length) return;
-    const keep = FIELD.houses.filter((h, k) => Math.hypot(h[0] - 3, h[1] - 3) > 6 && Math.hypot(h[0] - M.C.x, h[1] - M.C.z) > 9 && (!G.mobile || k % 2 === 0));
+    const far = FIELD.houses.filter((h) => Math.hypot(h[0] - 3, h[1] - 3) > 6 && Math.hypot(h[0] - M.C.x, h[1] - M.C.z) > 9), keep = homes.choose(far, M.C.x, M.C.z).filter((h, k) => !G.mobile || k % 2 === 0 || Math.hypot(h[0], h[1]) < 40);
     const parts = []; src.updateMatrixWorld(true); src.traverse((o) => { if (o.isMesh) parts.push(o); });
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), g = new THREE.Group();
     for (const part of parts) {
@@ -81,7 +83,7 @@ export function createMotion(G) {
       keep.forEach((h, k) => { p.set(h[0], hillH(h[0], h[1]) + h[2], h[1]); q.set(h[3], h[4], h[5], h[6]); sc.setScalar(h[7]); im.setMatrixAt(k, m4.compose(p, q, sc)); });
       im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); g.add(im);
     }
-    M.group.add(g); M.fieldHouses = g;
+    M.group.add(g); M.fieldHouses = g; homes.build(M.group, parts);
     for (const h of keep) { solid({ x: h[0], z: h[1], r: 1.75 * h[7] / 1.68, y1: hillH(h[0], h[1]) + h[2] + 4.5 * h[7] / 1.68 }); }
   }
   // the way out: one of the field's houses, standing straight, its door open on warm light and facing where you woke up
@@ -102,8 +104,9 @@ export function createMotion(G) {
     ensureAnims(); M.anims = []; M.built = true;
   }
   function hide(on) { if (M.group) M.group.visible = !!on; if (HM) HM.group.visible = !!on; }
-  const floor = (x, z) => hillH(x, z);
+  const floor = (x, z) => homes.floor(x, z) ?? hillH(x, z);
   function collide(x, z, r, y) {
+    [x, z] = homes.collide(x, z, r);
     const i = Math.floor(x / cs), j = Math.floor(z / cs);
     for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const a = M.round.get((i + di) + ',' + (j + dj)); if (!a) continue;
       for (const b of a) { const dx = x - b.x, dz = z - b.z, d = Math.hypot(dx, dz), m = b.r + r; if (d < m && y < b.y1 && d > 1e-4) { x = b.x + dx / d * m; z = b.z + dz / d * m; } } }
@@ -115,7 +118,7 @@ export function createMotion(G) {
     for (let s = 0; s <= n; s++) { const i = Math.floor((ax + dx * s / n) / cs), j = Math.floor((az + dz * s / n) / cs);
       for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { const k = (i + di) + ',' + (j + dj); if (seen.has(k)) continue; seen.add(k); const a = M.round.get(k); if (!a) continue;
         for (const b of a) { const t = clamp(((b.x - ax) * dx + (b.z - az) * dz) / l2, 0, 1); if (Math.hypot(ax + dx * t - b.x, az + dz * t - b.z) < b.r * 0.8) return false; } } }
-    return true;
+    return !homes.blocks(ax, az, bx, bz);
   }
 
   /* ================= the Animations ================= */
@@ -148,7 +151,7 @@ export function createMotion(G) {
   }
   function drawAnims() {
     if (!HM) return; HM.begin(); const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
-    for (const a of M.anims) { q.setFromAxisAngle(Y, a.face); m.compose(new THREE.Vector3(a.x, hillH(a.x, a.z), a.z), q, s); const w = a.state === 'watch';
+    for (const a of M.anims) { q.setFromAxisAngle(Y, a.face); m.compose(new THREE.Vector3(a.x, floor(a.x, a.z), a.z), q, s); const w = a.state === 'watch';
       HM.add(0, m, [w ? 0 : a.ph, 0, 0, 0.6], [a.seed, w ? 0 : 0.35, Math.sin(a.seed * 9) * 0.3, 0.4], [1, 1, 1]); }
     HM.end(G.time(), 12);
   }
@@ -167,9 +170,9 @@ export function createMotion(G) {
   function update(dt, n, state) {
     if (!M.built) return; const live = state === 'play'; M.night = n;
     tickAcc += dt; M.tick = false; if (tickAcc >= 1 / 12) { tickAcc %= 1 / 12; M.tick = true; }
-    updateTerrain(G.player.x, G.player.z); updateAnims(n, live); drawAnims(); sound(n, live);
+    updateTerrain(G.player.x, G.player.z); homes.update(G.player.x, G.player.z); M.inside = homes.at(G.player.x, G.player.z); updateAnims(n, live); drawAnims(); sound(n, live);
   }
   function stop() { M.anims = []; if (HM) { HM.begin(); HM.end(0); } const au = G.audio(); if (S.wind && au) S.wind.g.gain.setTargetAtTime(0, au.AC.currentTime, 0.05); }
   function exitPos() { const d = Math.hypot(M.C.x, M.C.z) || 1, x = M.C.x - (M.C.x / d) * 2.05, z = M.C.z - (M.C.z / d) * 2.05; return { x, y: hillH(x, z), z, door: true }; } // just inside the open door
-  return { M, U, setup, hide, update, stop, floor, collide, clear, exitPos, GLSL: HILL_GLSL, hillH };
+  return { M, U, homes, setup, hide, update, stop, floor, collide, clear, exitPos, GLSL: HILL_GLSL, hillH };
 }
