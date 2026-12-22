@@ -16,6 +16,7 @@ import { createWater } from './water.js';
 import { createCRT } from './crt.js';
 import { createRunLevel } from './runlevel.js';
 import { createMotion, fieldLoaded } from './motion.js';
+import { createSky, createGrass, groundMaterial, houseMaterial } from './meadow.js';
 import { GradeShader, createDust, setGrade, beamGeometry, beamMaterial, flashlightCookie, AOShader, shareLight } from './fx.js';
 import { clone as cloneSkinned } from './vendor/utils/SkeletonUtils.js';
 import { createCanvasRenderer } from './fallback.js';
@@ -298,7 +299,7 @@ function applyQuality() {
   { const fs = TIER.mobile ? 512 : q >= 3 ? 2048 : 1024; flashlight.shadow.mapSize.set(fs, fs); } if (flashlight.shadow.map) { flashlight.shadow.map.dispose(); flashlight.shadow.map = null; }
   for (const pl of lightPool) { const sz = q >= 3 ? 1024 : 512; if (pl.shadow.mapSize.x !== sz) { pl.shadow.mapSize.set(sz, sz); if (pl.shadow.map) { pl.shadow.map.dispose(); pl.shadow.map = null; } } }
   aoPass.uniforms.bounce.value = q >= 3 ? 1.3 : 1.1; if (!software) setWear(LID, L, q > 0); // Low leaves the grime out
-  setShadows(!software && ArcQuality.shadows); lampShadows = !software && ArcQuality.shadows;
+  setShadows(!software && ArcQuality.shadows); if (L.outdoor && OUT.sky) fieldQuality(); lampShadows = !software && ArcQuality.shadows;
   aoPass.enabled = ArcQuality.lighting; aoPass.material.defines.LOW = q === 1 ? 1 : 0; aoPass.material.defines.ULTRA = q >= 3 ? 1 : 0; aoPass.material.needsUpdate = true;
   resize();
 }
@@ -2154,7 +2155,7 @@ function* buildChunkGen(cx, cz) {
   if (LV === 4) for (const k of ['road', 'white', 'iron', 'chrome', 'paint0', 'paint1', 'paint2', 'paint3', 'glass', 'tyre', 'milk', 'crate', 'pole', 'horn', 'stone', 'almond', 'rug', 'enamel', 'wood', 'sheetW', 'quilt', 'mirror', 'shade', 'books', 'plank', 'cloth']) if (B[k].v) yield* B[k].bakeGen(baker);
   for (const k of ['floor', 'ceil', 'wall', 'trim', 'pipe', 'arrow', 'roof', 'bark', 'leaf', 'paint','louver','cabinet','outlet','leak','tbar','hazard','stencil','lane','dust','plant','bush','steel','sheet','door','party0','party1','party2','party3','party4','off0','off1','off2','off3','off4','off5']) if (B[k].v) yield* B[k].bakeGen(baker);
   const add = (b, m, cast) => { const g = b.geo(); if (g) { const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.castShadow = !!cast; mesh.userData.floorLike = !cast; mesh.userData.staticRoom = true; grp.add(mesh); return mesh; } return null; };
-  add(B.wall, MAT[L.wall], true); add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]);
+  add(B.wall, MAT[L.wall], true); if (LV !== 4) add(B.floor, MAT[L.floor]); add(B.ceil, MAT[L.ceil]);
   add(B.trim, MAT.trim, true); add(B.tbar, MAT.tbar); add(B.hazard, MAT.hazard, true); add(B.lane, MAT.lane); add(B.stencil, MAT.stencil); add(B.dust, MAT.dust);
   add(B.roof, MAT.roof, true); add(B.bark, MAT.bark, true); add(B.leaf, MAT.leaf, true); add(B.paint, MAT.paint, true); add(B.win, MAT.win); add(B.glow, MAT.glow);
   for(const k of ['outlet','louver','cabinet','leak'])add(B[k],MAT[k],k==='cabinet');
@@ -3355,7 +3356,7 @@ MOTHS.flap = { value: 0 };
 
 /* ================= player ================= */
 // Level 94: the field and the Animations (motion.js)
-const MOTION = createMotion({ THREE, get scene() { return scene; }, get TX() { return TX; }, get fieldHouse() { return fieldHouse; }, chash, box3, cylinder, quadN: (b, P, n, uv, c) => quadN(b, P, n, uv || FULL_UV, c || [1, 1, 1, 1]), nearExit: (i, j) => nearExit(i, j),
+const MOTION = createMotion({ THREE, look: { groundMaterial, houseMaterial }, get scene() { return scene; }, get TX() { return TX; }, get fieldHouse() { return fieldHouse; }, chash, box3, cylinder, quadN: (b, P, n, uv, c) => quadN(b, P, n, uv || FULL_UV, c || [1, 1, 1, 1]), nearExit: (i, j) => nearExit(i, j),
   seed: () => seed, get player() { return player; }, mobile: TIER.mobile, time: () => levelTime, toast: (t, d) => toast(t, d), die: (r) => die(r), meet: (id) => meet(id), rec: (g, o) => rec(g, o), los: (a, b, c, d) => losFast(a, b, c, d), bfs: (a, b, c, d, R) => bfs(a, b, c, d, R),
   audio: () => (AC && master && acoustics && noiseBuf ? { AC, master, send: acoustics.send, noiseBuf } : null) });
 // Level !: the route, its obstacles and the horde (runlevel.js, horde.js)
@@ -4123,59 +4124,17 @@ function updateAudio(dt) {
 
 /* ================= Level 94: sky, sun, far hills ================= */
 let motionTick = true;
-const OUT = { group: null, castle: null, fog: new THREE.Color(0xcfe6ff), night: 0, told: false, tick: 0, clouds: [],
-  dayTop: new THREE.Color(0x4f9dff), dayBot: new THREE.Color(0xd2ebff), nightTop: new THREE.Color(0x070b26), nightBot: new THREE.Color(0x2a2452) };
-function buildOutdoors() {
-  const g = new THREE.Group(); g.visible = false; scene.add(g); OUT.group = g;
-  const skyMat = new THREE.ShaderMaterial({ uniforms: { top: { value: OUT.dayTop.clone() }, bot: { value: OUT.dayBot.clone() } },
-    vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform vec3 top, bot; varying vec3 vP; void main(){ float k = smoothstep(-0.02, 0.5, vP.y); gl_FragColor = vec4(mix(bot, top, k), 1.0); }',
-    side: THREE.BackSide, depthWrite: false, fog: false });
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(285, 32, 16), skyMat)  /* inside the camera's 320 m far plane, or the middle of the sky gets clipped away */; sky.renderOrder = -10; sky.userData.noShadow = true; g.add(sky); OUT.skyMat = skyMat;
-  // puffy clouds and a soft sun
-  const puff = cnv(256, 128), pg = puff.getContext('2d');
-  for (let k = 0; k < 9; k++) { const x = 40 + k * 22 + Math.random() * 10, y = 70 + Math.sin(k) * 14, r = 26 + Math.random() * 20; const gr = pg.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.7, 'rgba(255,255,255,.95)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); pg.fillStyle = gr; pg.beginPath(); pg.arc(x, y, r, 0, 7); pg.fill(); }
-  const puffT = new THREE.CanvasTexture(puff); puffT.colorSpace = THREE.SRGBColorSpace;
-  for (let k = 0; k < 20; k++) {
-    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffT, fog: false, depthWrite: false, transparent: true, toneMapped: false }));
-    const a = (k / 20) * Math.PI * 2 + Math.random() * 0.3, d = 150 + Math.random() * 95, sc = 36 + Math.random() * 40;
-    m.scale.set(sc, sc / 2, 1); m.position.set(Math.cos(a) * d, 50 + Math.random() * 45, Math.sin(a) * d); g.add(m); OUT.clouds.push(m);
-  }
-  const sunC = cnv(128, 128), sg = sunC.getContext('2d'), gr = sg.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gr.addColorStop(0, 'rgba(255,252,230,1)'); gr.addColorStop(0.3, 'rgba(255,240,190,.95)'); gr.addColorStop(1, 'rgba(255,220,150,0)'); sg.fillStyle = gr; sg.fillRect(0, 0, 128, 128);
-  const sunT = new THREE.CanvasTexture(sunC); sunT.colorSpace = THREE.SRGBColorSpace;
-  OUT.sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunT, fog: false, depthWrite: false, transparent: true, toneMapped: false }));
-  OUT.sunSprite.scale.set(55, 55, 1); OUT.sunSprite.position.set(-135, 150, -160); g.add(OUT.sunSprite);
-  OUT.sun = new THREE.DirectionalLight(0xfff0d2, 2.3); OUT.sun.position.set(-60, 90, -70); g.add(OUT.sun, OUT.sun.target);
-  // rolling hills all the way round, always on the horizon
-  const hillM = new THREE.MeshLambertMaterial({ color: 0x6aae4e });
-  for (let k = 0; k < 22; k++) {
-    const a = (k / 22) * Math.PI * 2 + Math.random() * 0.2, d = 150 + Math.random() * 55, h = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), hillM);
-    h.scale.set(32 + Math.random() * 26, 11 + Math.random() * 15, 32 + Math.random() * 26); h.position.set(Math.cos(a) * d, -1, Math.sin(a) * d); g.add(h);
-  }
-  // grass out to the horizon, under the rooms that are built
-  const gt = TX.grass.clone(); gt.needsUpdate = true; gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(160, 160);
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(700, 48), new THREE.MeshLambertMaterial({ map: gt, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 }));
-  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; g.add(ground); OUT.groundTex = gt;
-}
-// the day runs out: after about a minute and a half the sky goes to dusk, then night, and the windows light up
+const OUT = { group: null, sky: null, fog: new THREE.Color(0.65, 0.7, 0.84), night: 0, told: false, tick: 0 };
+function buildOutdoors() { OUT.sky = createSky(scene); OUT.group = OUT.sky.group; OUT.sun = OUT.sky.sun; } // meadow.js
+// the day runs out: after about two and a half minutes the sun goes down, then it is night
 function updateOutdoors(dt) {
-  const n = OUT.night = smooth(clamp((levelTime - 150) / 30, 0, 1));
-  OUT.group.position.set(player.x, 0, player.z);
-  OUT.skyMat.uniforms.top.value.copy(OUT.dayTop).lerp(OUT.nightTop, n); OUT.skyMat.uniforms.bot.value.copy(OUT.dayBot).lerp(OUT.nightBot, n);
-  OUT.fog.copy(OUT.dayBot).lerp(OUT.nightBot, n);
-  if (!DEV.on) { hemi.intensity = lerp(0.9, 0.14, n); LAMP_U.bakeK.value = lerp(1, 0.16, n); }
-  OUT.sun.intensity = lerp(2.3, 0.22, n); OUT.sun.color.setRGB(1, lerp(0.94, 0.82, n), lerp(0.82, 1.25, n));
-  renderer.toneMappingExposure = lerp(1.0, 0.85, n);
-  MAT.win.color.setRGB(lerp(0.6, 2.4, n), lerp(0.66, 1.8, n), lerp(0.78, 0.85, n));
-  MAT.glow.color.setRGB(lerp(0.95, 2.8, n), lerp(0.92, 2.2, n), lerp(0.82, 1.1, n));
-  for (const cl of OUT.clouds) cl.material.opacity = lerp(0.95, 0.18, n);
-  OUT.sunSprite.material.opacity = 1 - n;
+  const n = OUT.night = smooth(clamp((levelTime - 150) / 30, 0, 1)), S = OUT.sky;
+  OUT.group.position.set(player.x, 0, player.z); S.update(n, player.x, player.y, player.z); OUT.fog.copy(S.fog);
+  if (!DEV.on) { hemi.color.copy(S.sky); hemi.groundColor.setRGB(0.10, 0.125, 0.045).multiplyScalar(lerp(1, 0.12, n)); hemi.intensity = lerp(2.1, 4.2, n); LAMP_U.bakeK.value = lerp(1, 0.12, n); }
+  renderer.toneMappingExposure = lerp(0.92, 2.0, smooth(clamp((n - 0.15) / 0.75, 0, 1)));
   if (n > 0.04 && !OUT.told) { OUT.told = true; toast('The sun is going down. The Animations come out at night.', 4); }
   if (LV === 4) MOTION.update(dt, n, state);
-  // stop motion: the clay "boils" and things move 12 times a second
-  OUT.tick += dt; motionTick = false;
-  if (OUT.tick >= 1 / 12) { OUT.tick %= 1 / 12; motionTick = true; for (const m of [MAT.grass, MAT.clay, MAT.roof]) m.map.offset.set((Math.random() - 0.5) * 0.006, (Math.random() - 0.5) * 0.006); }
+  OUT.tick += dt; motionTick = false; if (OUT.tick >= 1 / 12) { OUT.tick %= 1 / 12; motionTick = true; } // the Animations move 12 times a second
 }
 // big cartoon eyes and a grin, so the black figure reads as one of Level 94's Animations
 function toonFace(m) {
@@ -4189,88 +4148,10 @@ function toonFace(m) {
 }
 
 
-/* ================= Level 94: grass that moves ================= */
-// About 40,000 real blades in a patch that follows you. They sway in the wind (slow swells, quick flutter and gusts),
-// part around your legs as you walk through, and shrink into the painted ground in the distance.
-// The blades repeat in 4 m tiles, so when the patch re-centres they stay exactly where they were.
-const GRASS = { mesh: null, cx: 1e9, cz: 1e9, TILE: 4, PER: 330, HALF: 7, U: { gTime: { value: 0 }, gPlayer: { value: new THREE.Vector3() }, gCam: { value: new THREE.Vector3() }, gNight: { value: 0 } } };
-function buildGrass() {
-  const rows = 4, pos = [], idx = [];
-  for (let r = 0; r <= rows; r++) { const t = r / rows, w = 0.032 * (1 - t * 0.92); pos.push(-w, t, 0, w, t, 0); }
-  for (let r = 0; r < rows; r++) { const a = r * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
-  mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, GRASS.U, MOTION.U);
-    sh.vertexShader = 'uniform float gTime, gNight; uniform vec3 gPlayer, gCam; varying float vT; varying vec3 vGC;\n' + MOTION.GLSL + '\n' + sh.vertexShader
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
-      .replace('#include <project_vertex>', `
-        vec4 wb = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-        vec4 wp = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
-        float hh = hillH(wb.xz); wb.y += hh; wp.y += hh;                        // up and over the hills
-        float H = length(instanceMatrix[1].xyz), t = position.y, k = t * t;
-        float h1 = fract(sin(dot(wb.xz, vec2(12.9898, 78.233))) * 43758.5453);
-        // wind: a slow swell rolling across the field, a quicker flutter, and gusts
-        float swell = sin(gTime * 0.9 - wb.x * 0.12 - wb.z * 0.07);
-        float gust = smoothstep(0.3, 1.0, sin(gTime * 0.37 - wb.x * 0.045 + wb.z * 0.02));
-        float flutter = sin(gTime * 4.3 + h1 * 6.283 + wb.x * 1.3) * 0.08;
-        vec2 bend = vec2(0.85, 0.5) * (0.1 + 0.14 * swell + 0.32 * gust) + vec2(flutter, flutter * 0.6);
-        // parted by your legs: pushed away from where you stand
-        vec2 d = wb.xz - gPlayer.xz; float dl = length(d);
-        bend += (d / max(dl, 0.001)) * (1.0 - smoothstep(0.15, 1.2, dl)) * 1.1;
-        float bl = length(bend); if (bl > 1.25) bend *= 1.25 / bl;
-        wp.xz += bend * k * H;
-        wp.y -= dot(bend, bend) * k * H * 0.3;                  // bending keeps the blade's length
-        float fade = 1.0 - smoothstep(20.0, 29.0, distance(wb.xz, gCam.xz));
-        wp.y = wb.y + (wp.y - wb.y) * fade;                      // far blades sink into the painted grass
-        vT = t;
-        vGC = mix(vec3(0.16, 0.42, 0.09), vec3(0.38, 0.62, 0.14), h1);
-        vec4 mvPosition = viewMatrix * wp;
-        gl_Position = projectionMatrix * mvPosition;`);
-    sh.fragmentShader = 'varying float vT; varying vec3 vGC;\n' + sh.fragmentShader
-      .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;') // both sides of a blade catch the sky light
-      .replace('#include <color_fragment>', 'diffuseColor.rgb = vGC * (0.45 + 0.75 * vT) + vec3(0.06, 0.05, 0.0) * vT * vT;');
-  };
-  mat.customProgramCacheKey = () => 'grass-2';
-  const max = (2 * GRASS.HALF + 1) ** 2 * GRASS.PER;
-  const m = new THREE.InstancedMesh(geo, mat, max); m.frustumCulled = false; m.count = 0; m.visible = false; m.userData.noShadow = true;
-  // one 4 m tile of blade spots, repeated
-  GRASS.spots = Array.from({ length: GRASS.PER }, (_, k) => [ihash(k, 1, 301) * GRASS.TILE, ihash(k, 2, 302) * GRASS.TILE]);
-  scene.add(m); GRASS.mesh = m;
-}
-// no grass inside houses, in their walls, or up a tree trunk
-function grassBlocked(x, z) {
-  const cs = L.cs, i = Math.floor(x / cs), j = Math.floor(z / cs), fx = x - i * cs, fz = z - j * cs;
-  if (house(i, j)) return true;
-  const m = 0.3;
-  if ((fx < m && house(i - 1, j)) || (fx > cs - m && house(i + 1, j)) || (fz < m && house(i, j - 1)) || (fz > cs - m && house(i, j + 1))) return true;
-  const pr = pillar(i, j); if (pr && Math.hypot(fx - cs / 2, fz - cs / 2) < 0.35) return true;
-  if (i === exitCell.i && j === exitCell.j && Math.hypot(fx - cs / 2, fz - cs / 2) < 1.2) return true;
-  return false;
-}
-function placeGrass(px, pz) {
-  const T = GRASS.TILE, cx = Math.round(px / T) * T, cz = Math.round(pz / T) * T;
-  GRASS.cx = cx; GRASS.cz = cz;
-  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
-  let n = 0;
-  for (let a = -GRASS.HALF; a <= GRASS.HALF; a++) for (let b = -GRASS.HALF; b <= GRASS.HALF; b++) {
-    const ox = cx + a * T - T / 2, oz = cz + b * T - T / 2;
-    for (let k = 0; k < GRASS.PER; k++) {
-      const x = ox + GRASS.spots[k][0], z = oz + GRASS.spots[k][1];
-      if (grassBlocked(x, z)) continue;
-      const r1 = ihash(Math.floor(x * 97), Math.floor(z * 97), 303), lush = 0.6 + 0.6 * cnoise(x * 0.08, z * 0.08, 304);
-      const h = (0.28 + r1 * 0.32) * lush;
-      q.setFromAxisAngle(up, ihash(Math.floor(x * 53), Math.floor(z * 53), 305) * Math.PI);
-      M.compose(v.set(x, 0, z), q, sc.set(1, h, 1)); GRASS.mesh.setMatrixAt(n++, M);
-    }
-  }
-  GRASS.mesh.count = n; GRASS.mesh.instanceMatrix.needsUpdate = true;
-}
-function updateGrass(dt) {
-  if (!GRASS.mesh) return;
-  GRASS.U.gTime.value += dt; GRASS.U.gPlayer.value.set(player.x, 0, player.z); GRASS.U.gCam.value.copy(camera.position);
-  if (Math.abs(player.x - GRASS.cx) > GRASS.TILE || Math.abs(player.z - GRASS.cz) > GRASS.TILE) placeGrass(player.x, player.z);
-}
+/* ================= Level 94: the grass (meadow.js) ================= */
+const GRASS = { g: null };
+function fieldQuality() { const q = save.quality; if (!GRASS.g) return; GRASS.g.setup(q, MOTION.U); GRASS.g.reset(); OUT.sky.shadows(shadowsOn, TIER.mobile ? 1024 : q >= 3 ? 4096 : 2048, TIER.mobile ? 24 : 42); }
+function updateGrass(dt) { GRASS.g?.update(dt, player, camera); }
 
 /* ================= game flow ================= */
 let state = 'menu', levelTime = 0, transT = 0, deathReason = '', toastMsg = null, titleT = 0, startEl = 0;
@@ -4293,7 +4174,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   }
   HOLE_W = L.outdoor ? 1.3 : 0.95; HOLE_H = L.outdoor ? 2.25 : 1.0; LAMP_U.bakeK.value = 1; motionTick = true;
   if (L.outdoor && !OUT.group) buildOutdoors();
-  if (L.outdoor && !GRASS.mesh && !software) buildGrass();
+  if (L.outdoor && !software) { if (!GRASS.g) GRASS.g = createGrass(scene, { mobile: TIER.mobile }); fieldQuality(); }
   acoustics?.set(LV); seed = netSeed || Math.floor(Math.random() * 1e6) + 1;
   for (const c of chunks.values()) disposeChunk(c);
   chunks.clear(); JOBS.clear(); LSW.clear(); MAPMEMO.big.clear(); MAPMEMO.closet.clear(); Z0MEMO.clear(); POOLMEMO.zone.clear(); POOLMEMO.cell.clear(); POOLMEMO.steps.clear(); picked = new Set(cp?.picked || []); exitObj = null; edgeCache.clear(); blockCache.clear(); officeCache.clear();
@@ -4364,7 +4245,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   }
   if (!networkSession && !online()) save.reached = Math.max(save.reached || 0, ORDER.indexOf(n));
   levelTime = cp?.retry ? 0 : cp?.levelTime || 0; graceT = cp?.respawn ? 4 : 0; fadeLen = cp?.respawn ? 0.2 : 1; camShake = 0; DEATH = null;
-  if (GRASS.mesh) { GRASS.mesh.visible = !!L.outdoor; GRASS.cx = GRASS.cz = 1e9; }
+  if (GRASS.g) { GRASS.g.group.visible = !!L.outdoor; GRASS.g.reset(); }
   if (OUT.group) { OUT.group.visible = !!L.outdoor; OUT.told = false; OUT.tick = 0; if (L.outdoor) { updateOutdoors(0); } }
   if (tallMesh) { if (!tallMesh.userData.face) toonFace(tallMesh); tallMesh.userData.face.visible = !!L.outdoor; }
   PROPS.reset(); clearMoths();
@@ -5070,7 +4951,7 @@ function frame(now) {
   const frayed = clamp((50 - player.mind) / 50, 0, 1);
   // Exposure follows the brightest visible pools, adapting more slowly when the lights go out.
   const nl=nearestLight(player.x,player.z);
-  if (L.outdoor) grade.uniforms.film.value = .8;
+  if (L.outdoor) { grade.uniforms.film.value = .8 - .5 * OUT.night; grade.uniforms.sat.value = 1 - .45 * OUT.night; }
   if (!L.outdoor) { // Level 94 sets its own exposure as the day turns to night (updateOutdoors)
     const baseEV=L.run ? .66 : LID===5 ? 1.0 : [.97,1.24,1.9,.8][LV] ?? 1.15; // levels past the Poolrooms had no entry here (NaN exposure)
     const gloom=smooth((nl-2.25)/6.4), targetEV=baseEV*(1+gloom*(L.lightsOut?.38:.95))*(player.light ? .885:1);
@@ -5630,4 +5511,4 @@ function stirWater(dt) {
   water.update(dt, player.x, player.z, on);
 }
 // for automated checks: jump levels and poke the creature
-window.__debug = { RUNL, MOTION, poseMonster, get creatureMesh() { return creatureMesh; }, setTime: (v) => { levelTime = v; }, get levelTime() { return levelTime; }, beginLevel, GI, GIU, WEAR, GIsky: (i, j) => skylight(i, j) && !!lightIn(i, j) && !lightIn(i, j).off, PROPS, lightIn, noTitle: () => { titleT = 0; }, get alb() { return [...(surfAlb || [])]; }, houndC, MOTHS, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, get exitObj() { return exitObj; }, get exitCell() { return exitCell; }, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; }, ENTITIES, entityOf, entityOfMesh, meet, die, zone0, portal, rackEdge, warehouse, boilerCenter, zone2, poolZone, archEdge, poolSteps, poolCell, flooded, skylight, edge, floorAt, get DEATH() { return DEATH; }, get transT() { return transT; }, get metCard() { return metCard; } };
+window.__debug = { RUNL, MOTION, poseMonster, get creatureMesh() { return creatureMesh; }, setTime: (v) => { levelTime = v; }, get levelTime() { return levelTime; }, GRASS, OUT, beginLevel, GI, GIU, WEAR, GIsky: (i, j) => skylight(i, j) && !!lightIn(i, j) && !lightIn(i, j).off, PROPS, lightIn, noTitle: () => { titleT = 0; }, get alb() { return [...(surfAlb || [])]; }, houndC, MOTHS, chash, ceilHole, bigBlock, bigPit, closet, closetDoor, crawlHole, exitSteps, fdiv, BLK, get cs() { return L.cs; }, spawnCreature, creature, player, save, scene, MAT, get exitObj() { return exitObj; }, get exitCell() { return exitCell; }, devSpawnMonster, officeLayout, spawnSmiler, SMILE, get LV() { return LV; }, get state() { return state; }, ENTITIES, entityOf, entityOfMesh, meet, die, zone0, portal, rackEdge, warehouse, boilerCenter, zone2, poolZone, archEdge, poolSteps, poolCell, flooded, skylight, edge, floorAt, get DEATH() { return DEATH; }, get transT() { return transT; }, get metCard() { return metCard; } };

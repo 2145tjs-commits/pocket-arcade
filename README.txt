@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.91 - Backrooms 6.30: Level 94 rebuilt to look real. Thick grass out to the far hills that leans in tussocks, moves with the wind and parts round your legs; photographed day, sunset and night skies; a sun that casts shadows; the houses in scanned painted boards and clay tiles with glass that reflects the sky.
+
 v12.90 - Palmetto Heat 1.2: a more realistic Port Solace. Drifting clouds that light up at dusk, stars and a moon at night, mountains across the water, wind-blown grass on every lawn and park that bends away when you walk or drive through it, tall marsh grass in the Glades, new palms with real fronds and coconuts, bald cypress hung with moss, and water in the ponds. Trees are solid now: you can't walk or drive through them. Also fixes a black screen on High graphics in Palmetto Heat, Neon Bay 3D and Stormfall.
 
 v12.89 - Backrooms 6.29: Level 94 is now only the field, its grass and its own crooked houses, from the first step. The town, cars and trucks made for it, fountain, loose furniture and speaker music are gone. Wind and recorded footsteps instead. Houses hide you from the Animations at night.

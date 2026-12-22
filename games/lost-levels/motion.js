@@ -57,22 +57,15 @@ export function createMotion(G) {
   const M = { built: false, group: null, C: { x: 0, z: 0 }, round: new Map(), anims: [], night: 0 };
 
   /* ================= the field ================= */
-  let ground = null, terrain = null; const terr = { cx: 1e9, cz: 1e9 };
-  function groundMat() {
-    if (ground) return ground;
-    const t = new THREE.TextureLoader().load(new URL('./textures/l94_grass.jpg', import.meta.url).href); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.repeat.set(90, 90);
-    return (ground = new THREE.MeshStandardMaterial({ color: 0xf0fff0, roughness: 1, map: t, normalMap: G.TX.grassN || null })); // the field's grass
-  }
+  let terrain = null; const terr = { cx: 1e9, cz: 1e9 };
+  // the ground is a flat sheet lifted on the graphics card, its corners on the field's own height samples, so it fits the grass exactly
   function buildTerrain() {
-    const S = 360, N = G.mobile ? 90 : 150, g = new THREE.PlaneGeometry(S, S, N, N); g.rotateX(-Math.PI / 2);
-    terrain = new THREE.Mesh(g, groundMat()); terrain.receiveShadow = true; terrain.userData.base = Float32Array.from(g.attributes.position.array); M.group.add(terrain); terr.cx = 1e9;
+    const N = G.mobile ? 220 : 400, st = 1.305188, g = new THREE.PlaneGeometry(N * st, N * st, N, N); g.rotateX(-Math.PI / 2);
+    terrain = new THREE.Mesh(g, (G.ground = G.ground || G.look.groundMaterial(U, G.mobile))); terrain.receiveShadow = true; terrain.userData.floorLike = terrain.userData.noShadow = true; terrain.frustumCulled = false; M.group.add(terrain); terr.cx = 1e9;
   }
   function updateTerrain(px, pz) {
-    const step = 18, cx = Math.round(px / step) * step, cz = Math.round(pz / step) * step;
-    if (cx === terr.cx && cz === terr.cz) return; terr.cx = cx; terr.cz = cz;
-    const p = terrain.geometry.attributes.position, b = terrain.userData.base;
-    for (let k = 0; k < p.count; k++) { const x = b[k * 3] + cx, z = b[k * 3 + 2] + cz; p.setXYZ(k, x, hillH(x, z) - 0.03, z); }
-    p.needsUpdate = true; terrain.geometry.computeVertexNormals(); terrain.geometry.computeBoundingSphere();
+    const st = FIELD.step, k = 8 * st, cx = FIELD.x0 + Math.round((px - FIELD.x0) / k) * k, cz = FIELD.z0 + Math.round((pz - FIELD.z0) / k) * k;
+    if (cx !== terr.cx || cz !== terr.cz) { terr.cx = cx; terr.cz = cz; terrain.position.set(cx, 0, cz); }
   }
   const solid = (o) => { const key = Math.floor(o.x / cs) + ',' + Math.floor(o.z / cs); let a = M.round.get(key); if (!a) M.round.set(key, (a = [])); a.push(o); };
   // hundreds of the field's own house, exactly where the field has them. One instanced mesh per material; each is a round obstacle.
@@ -82,8 +75,7 @@ export function createMotion(G) {
     const parts = []; src.updateMatrixWorld(true); src.traverse((o) => { if (o.isMesh) parts.push(o); });
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), g = new THREE.Group();
     for (const part of parts) {
-      const c = part.material.color ? part.material.color.clone() : new THREE.Color(0xffffff), dark = c.r + c.g + c.b < 0.1;
-      const mat = dark ? new THREE.MeshStandardMaterial({ color: 0x0d0d14, roughness: 0.25 }) : new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }); // the field's own colours: pale walls, white trim, brick-red roofs
+      const mat = G.look.houseMaterial(part.material.name, part.material.color);
       const geo = part.geometry.clone(); geo.applyMatrix4(part.matrixWorld);
       const im = new THREE.InstancedMesh(geo, mat, keep.length); im.castShadow = !G.mobile; im.receiveShadow = true;
       keep.forEach((h, k) => { p.set(h[0], hillH(h[0], h[1]) + h[2], h[1]); q.set(h[3], h[4], h[5], h[6]); sc.setScalar(h[7]); im.setMatrixAt(k, m4.compose(p, q, sc)); });
@@ -95,7 +87,7 @@ export function createMotion(G) {
   // the way out: one of the field's houses, standing straight, its door open on warm light and facing where you woke up
   function buildExitHouse() {
     const src = G.fieldHouse, x = M.C.x, z = M.C.z, y = hillH(x, z), face = Math.atan2(-x, -z), g = new THREE.Group(); g.position.set(x, y - 0.25, z); g.rotation.y = face;
-    if (src) { const h = src.clone(true); h.scale.setScalar(1.68); h.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; const c = o.material.color, dark = c && c.r + c.g + c.b < 0.1; o.material = dark ? new THREE.MeshStandardMaterial({ color: 0x0d0d14, roughness: 0.25 }) : new THREE.MeshStandardMaterial({ color: c ? c.clone() : 0xffffff, roughness: 0.85 }); } }); g.add(h); }
+    if (src) { const h = src.clone(true); h.scale.setScalar(1.68); h.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.material = G.look.houseMaterial(o.material.name, o.material.color); } }); g.add(h); }
     const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 2.05), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.4, 2.1), toneMapped: false })); glow.position.set(0, 1.27, 1.9); g.add(glow);
     const frame = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.3, 0.08), new THREE.MeshStandardMaterial({ color: 0xf4f0e6, roughness: 0.8 })); frame.position.set(0, 1.27, 1.87); g.add(frame);
     const pl = new THREE.PointLight(0xffe8c8, 6, 10, 1.6); pl.position.set(0, 1.6, 2.6); g.add(pl);

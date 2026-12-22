@@ -16,3 +16,10 @@ rustCeil_*    Poly Haven rust_coarse_01             https://polyhaven.com/a/rust
 rustPlate_*   Poly Haven metal_grate_rusty          https://polyhaven.com/a/metal_grate_rusty
 officeWall_*  Poly Haven plastered_wall_04          https://polyhaven.com/a/plastered_wall_04
 tile_*        Poly Haven rounded_square_tiled_wall  https://polyhaven.com/a/rounded_square_tiled_wall (recoloured white; replaces ambientCG Tiles107)
+textures/field/ (Level 94)
+sky_day       Poly Haven kloofendal_48d_partly_cloudy_puresky   https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+sky_dusk      Poly Haven belfast_sunset_puresky                 https://polyhaven.com/a/belfast_sunset_puresky
+sky_night     Poly Haven qwantani_night_puresky                 https://polyhaven.com/a/qwantani_night_puresky
+siding_*      Poly Haven weathered_plank_siding                 https://polyhaven.com/a/weathered_plank_siding
+tiles_*       Poly Haven clay_roof_tiles_03                     https://polyhaven.com/a/clay_roof_tiles_03
+ground_*      Poly Haven leafy_grass                            https://polyhaven.com/a/leafy_grass

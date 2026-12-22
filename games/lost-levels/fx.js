@@ -52,7 +52,7 @@ const GRADES = [
   { lift: [0.004, 0.004, 0.004], gamma: [0.98, 1.0, 1.03], gain: [0.96, 1.0, 1.04], shadowTint: [-0.008, 0.004, 0.014], highTint: [0.0, 0.004, 0.01], sat: 0.82, contrast: 1.03 }, // Level 1: cold concrete
   { lift: [0.004, 0.004, 0.004], gamma: [1.02, 1.04, 1.08], gain: [1.0, 1.05, 1.12], shadowTint: [-0.01, 0.0, 0.012], highTint: [0.02, 0.008, -0.015], sat: 0.62, contrast: 1.03 }, // Level 2: rust with teal shadows
   { lift: [0.004, 0.004, 0.004], gamma: [1.06, 1.06, 1.03], gain: [1.0, 1.03, 1.03], shadowTint: [-0.006, 0.006, 0.012], highTint: [0.0, 0.004, 0.006], sat: 1.0, contrast: 1.02 }, // Level 3: clean chlorine blue
-  { lift: [0.004, 0.004, 0.004], gamma: [0.98, 0.98, 1.0], gain: [1.05, 1.02, 0.96], shadowTint: [0.004, -0.004, 0.012], highTint: [0.02, 0.012, -0.01], sat: 1.2, contrast: 1.02 }, // Level 94: saturated plasticine
+  { lift: [0.002, 0.002, 0.003], gamma: [1.0, 1.0, 1.0], gain: [1.0, 1.0, 1.0], shadowTint: [-0.004, 0.0, 0.006], highTint: [0.008, 0.004, -0.004], sat: 1.0, contrast: 1.02 }, // Level 94: daylight
   { lift: [0.004, 0.004, 0.004], gamma: [0.985, 0.97, 0.98], gain: [1.02, 1.01, 0.92], shadowTint: [-0.006, 0.008, -0.004], highTint: [0.012, 0.008, -0.012], sat: 0.8, contrast: 1.03 }, // Level 0.1: damp, green-gold
   { lift: [0.004, 0.004, 0.004], gamma: [0.98, 1.0, 0.98], gain: [1.02, 1.01, 1.0], shadowTint: [0.008, -0.004, 0.01], highTint: [0.014, 0.004, 0.006], sat: 0.86, contrast: 1.02 }, // Level Fun: candy colours gone stale
   { lift: [0.004, 0.004, 0.004], gamma: [0.96, 1.02, 1.04], gain: [1.08, 0.94, 0.92], shadowTint: [0.01, -0.006, -0.004], highTint: [0.02, -0.006, -0.01], sat: 1.0, contrast: 1.04 }, // Level !: alarm red
