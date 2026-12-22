@@ -16,7 +16,7 @@ import { loadPeople } from "./people.js";
 import { makeSky, makeGrass, makeTrees, wind } from "./nature.js";
 import { buildGun as buildArcadeGun, casingMesh } from "../stormfall/guns.js";
 import { loadGuns, realGun, AK_STYLES } from "./realguns.js";
-import { planBuilding, makeInteriors, roomOf, nextDoor, BODY, GH as CEIL } from "./interiors.js";
+import { planBuilding, makeInteriors, roomOf, nextDoor, support, climb, levelIndex, BODY, GH as CEIL } from "./interiors.js";
 import { spawnDebris, updateDebris, makeFlash, reloadScript, shotScript, KICK, CASE } from "../stormfall/soldier.js";
 // motion capture for everyone's walk, run, idle and jump (recorded once from the Mixamo clips)
 const gunsReady = loadGuns();
@@ -228,21 +228,32 @@ const SHOPS = STORES.filter((s) => s.kind === "shop"), ARMORY_SHOP = STORES.find
 const PLANS = [];
 { const all = LAND_LIST.flatMap((b) => b.buildings.map((s) => [b, s])), blocked = (x, z) => all.some(([, s]) => x > s.x && x < s.x + s.w && z > s.z && z < s.z + s.d);
   all.forEach(([b, s], k) => { const P = planBuilding(b, s, k, (x, z) => blocked(x, z)); s.plan = P; PLANS.push(P); }); }
-const insideOf = (o) => { const s = solidAt(o.x, o.z); return s && s.plan ? s.plan : null; };
+// how high somebody is: `base` is the floor under them, `y` is a jump on top of that
+const highOf = (o) => (o.base || 0) + (o.K ? 0 : o.y || 0);
+const groundAt = (o) => { const s = solidAt(o.x, o.z); return s && s.plan && !o.K ? support(s.plan, o.x, o.z, highOf(o)) : 0; };
+const insideOf = (o) => { const s = solidAt(o.x, o.z); if (!s || !s.plan) return null; const b = o.base || 0; return b < 0.5 ? s.plan : s.plan.level(levelIndex(s.plan, b)); };
+const wallsAt = (R, Y) => { if (Y < 1.5) return R.walls; const k = levelIndex(R, Y); return k >= R.nf || R.levels[k] ? R.level(k).walls : null; };
 // how far a ray gets before a wall stops it. Glass lets bullets and eyes through unless `glass` is set
-function rayWalls(ax, az, dx, dz, range, glass = false, tall = 1.4) {
+function rayWalls(ax, az, dx, dz, range, glass = false, tall = 1.4, Y = 0) {
   let best = range; const seen = new Set();
   const slab = (w) => { let t0 = 0, t1 = best; for (const [o, d, a, b] of [[ax, dx, w.x, w.x + w.w], [az, dz, w.z, w.z + w.d]]) { if (Math.abs(d) < 1e-9) { if (o < a || o > b) return -1; continue; } let p = (a - o) / d, q = (b - o) / d; if (p > q) { const k = p; p = q; q = k; } t0 = Math.max(t0, p); t1 = Math.min(t1, q); if (t0 > t1) return -1; } return t0; };
-  for (let t = 0; t < range + 30; t += 30) for (const s of solidsNear(ax + dx * Math.min(t, range), az + dz * Math.min(t, range))) { if (seen.has(s)) continue; seen.add(s); if (slab(s) < 0) continue; if (!s.plan) { best = Math.min(best, slab(s)); continue; }
-    for (const w of s.plan.walls) { if (w.h < tall || (w.glass && !glass)) continue; const h = slab(w); if (h >= 0 && !(h === 0 && ax > w.x && ax < w.x + w.w && az > w.z && az < w.z + w.d)) best = Math.min(best, h); } }
+  for (let t = 0; t < range + 30; t += 30) for (const s of solidsNear(ax + dx * Math.min(t, range), az + dz * Math.min(t, range))) { if (seen.has(s)) continue; seen.add(s); if (slab(s) < 0) continue; const list = s.plan && wallsAt(s.plan, Y); if (Y > s.h + 0.3 && !(ax > s.x && ax < s.x + s.w && az > s.z && az < s.z + s.d) && Y > s.h + 4) continue; if (!list) { best = Math.min(best, slab(s)); continue; }
+    for (const w of list) { if (w.h < tall || (w.glass && !glass)) continue; const h = slab(w); if (h >= 0 && !(h === 0 && ax > w.x && ax < w.x + w.w && az > w.z && az < w.z + w.d)) best = Math.min(best, h); } }
   return best;
 }
-const canSee = (ax, az, bx, bz) => { const d = Math.hypot(bx - ax, bz - az); return d < 0.01 || rayWalls(ax, az, (bx - ax) / d, (bz - az) / d, d) >= d - 0.05; };
+const canSee = (ax, az, bx, bz, Y = 0) => { const d = Math.hypot(bx - ax, bz - az); return d < 0.01 || rayWalls(ax, az, (bx - ax) / d, (bz - az) / d, d, false, 1.4, Y) >= d - 0.05; };
+// can one person see another? On the same level walls decide; from a roof down to the street, whole buildings do
+function sees(p, T) {
+  const a = highOf(p), b = highOf(T), A = insideOf(p), B = insideOf(T); if (Math.abs(a - b) < 1.7) return canSee(p.x, p.z, T.x, T.z, a);
+  if ((A && A.kind !== "roof") || (B && B.kind !== "roof")) return false; const d = dist(p, T), n = Math.ceil(d / 0.8);
+  for (let k = 1; k < n; k++) { const t = k / n, s = solidAt(p.x + (T.x - p.x) * t, p.z + (T.z - p.z) * t); if (s && a + 1.35 + (b + 1.1 - a - 1.35) * t < s.h + 0.35) return false; } return true;
+}
 // which way to walk to reach someone, going through doors when they are in another room or another building
 function wayTo(p, T) {
-  const A = insideOf(p), B = insideOf(T); if (A === B) { if (!A) return T; const q = nextDoor(A, roomOf(A, p.x, p.z), roomOf(A, T.x, T.z)); return q ? through(p, q, A) : T; }
-  if (A) { const q = nextDoor(A, roomOf(A, p.x, p.z), -1); return q ? through(p, q, A) : T; }
-  const e = B.portals.find((q) => q.a === -1); if (!e) return T; return Math.hypot(p.x - e.out.x, p.z - e.out.z) < 1.3 || Math.hypot(p.x - e.x, p.z - e.z) < 1.4 ? e.in : e.out;
+  const A = insideOf(p), B = insideOf(T); if (A === B) { if (!A) return T; const q = nextDoor(A, roomOf(A, p.x, p.z), roomOf(A, T.x, T.z)); return q ? through(p, q) : T; }
+  if (A && (A.k > 0 || (B && B.root === A.root))) { const room = roomOf(A, p.x, p.z); if (A.stairs === undefined) return T; if (room !== A.stairs) { const q = nextDoor(A, room, A.stairs); return q ? through(p, q) : T; } return climb(A, p, !!B && B.root === A.root && B.k > A.k) || T; }
+  if (A) { const q = nextDoor(A, roomOf(A, p.x, p.z), -1); return q ? through(p, q) : T; }
+  const e = B.root.portals.find((q) => q.a === -1); if (!e) return T; return Math.hypot(p.x - e.out.x, p.z - e.out.z) < 1.3 || Math.hypot(p.x - e.x, p.z - e.z) < 1.4 ? e.in : e.out;
 }
 function through(p, q) { if (Math.hypot(p.x - q.x, p.z - q.z) > 1.0) return q; if (q.a === -1) return q.out; const d = Math.hypot(q.x - p.x, q.z - p.z) || 1; return { x: q.x + ((q.x - p.x) / d) * 1.4, z: q.z + ((q.z - p.z) / d) * 1.4 }; }
 const padCentre = (p) => ({ x: p.x + p.w / 2, z: p.z + p.d / 2 });
@@ -269,7 +280,7 @@ function treesNear(x, z) { const out = [], i = Math.floor(x / B), j = Math.floor
 function collide(o, r, e) {
   let hit = 0;
   for (const t of treesNear(o.x, o.z)) {
-    if ((o.y || 0) > 6) continue;
+    if (highOf(o) > 6 || (o.K && (o.y || 0) > 6)) continue;
     let dx = o.x - t.x, dz = o.z - t.z; const d = Math.hypot(dx, dz), m = r + t.r;
     if (d >= m) continue;
     if (d < 1e-4) { dx = 1; dz = 0; } else { dx /= d; dz /= d; }
@@ -277,7 +288,7 @@ function collide(o, r, e) {
     const vn = o.vx * dx + o.vz * dz;
     if (vn < 0) { o.vx -= (1 + e) * vn * dx; o.vz -= (1 + e) * vn * dz; hit = Math.max(hit, -vn); }
   }
-  const list = []; for (const s of solidsNear(o.x, o.z)) { if (!s.plan || o.K) { list.push(s); continue; } if (o.x < s.x - 1 || o.x > s.x + s.w + 1 || o.z < s.z - 1 || o.z > s.z + s.d + 1) continue; const up = o.y || 0; for (const w of s.plan.walls) if (up < w.h - 0.05 || w.h >= CEIL) list.push(w); }
+  const list = []; for (const s of solidsNear(o.x, o.z)) { if (!s.plan || o.K) { list.push(s); continue; } if (o.x < s.x - 1 || o.x > s.x + s.w + 1 || o.z < s.z - 1 || o.z > s.z + s.d + 1) continue; const hi = highOf(o); if (hi > 2.5 && !(o.x > s.x && o.x < s.x + s.w && o.z > s.z && o.z < s.z + s.d)) { if (hi < s.h - 0.2) list.push(s); continue; } const up = o.y || 0, near = (w) => o.x > w.x - 1 && o.x < w.x + w.w + 1 && o.z > w.z - 1 && o.z < w.z + w.d + 1; for (const w of wallsAt(s.plan, o.base || 0) || []) if (near(w)) if (up < w.h - 0.05 || w.h >= CEIL) list.push(w); }
   const inPlan = !o.K && r < 0.6 && list.length;
   if (inPlan) r = Math.min(r, BODY); // narrower shoulders indoors, so doorways are easy
   for (const s of list) {
@@ -556,6 +567,7 @@ function mergeBoxes(list, uvMode) {
     geo.translate(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2);
     const p = geo.attributes.position, n = geo.attributes.normal, u = geo.attributes.uv, base = pos.length / 3;
     c.set(b.color);
+    const skip = b.hollow ? 12 : 0; // a hollow box has no top or bottom
     for (let k = 0; k < p.count; k++) {
       pos.push(p.getX(k), p.getY(k), p.getZ(k)); nor.push(n.getX(k), n.getY(k), n.getZ(k));
       col.push(c.r, c.g, c.b);
@@ -564,7 +576,7 @@ function mergeBoxes(list, uvMode) {
       else if (face < 2) uv.push(u.getX(k) * (b.d / 16), u.getY(k) * (b.h / 13));
       else uv.push(u.getX(k) * (b.w / 16), u.getY(k) * (b.h / 13));
     }
-    for (let k = 0; k < geo.index.count; k++) idx.push(geo.index.getX(k) + base);
+    for (let k = 0; k < geo.index.count; k++) if (!skip || k < 12 || k >= 24) idx.push(geo.index.getX(k) + base);
     geo.dispose();
   }
   const g = new THREE.BufferGeometry();
@@ -578,8 +590,7 @@ function mergeBoxes(list, uvMode) {
 (function buildMeshes() {
   const boxes = [], trims = [], panes = [];
   for (const col of blocks) for (const b of col) for (const s of b.buildings) {
-    boxes.push({ x: s.x, y: CEIL, z: s.z, w: s.w, h: s.h - CEIL, d: s.d, color: s.color }); boxes.push(...s.plan.outer); panes.push(...s.plan.panes);
-    if (!s.noCap) boxes.push({ x: s.x + 0.6, y: s.h, z: s.z + 0.6, w: s.w - 1.2, h: 0.5, d: s.d - 1.2, color: "#4b4656" });
+    boxes.push({ x: s.x, y: CEIL, z: s.z, w: s.w, h: s.h - CEIL, d: s.d, color: s.color, hollow: true }, ...s.plan.hut, ...s.plan.cap); boxes.push(...s.plan.outer); panes.push(...s.plan.panes);
     if (s.trim) {
       const t = 0.35, y = s.h - 0.2;
       trims.push({ x: s.x - 0.05, y, z: s.z - 0.05, w: s.w + 0.1, h: t, d: t, color: s.trim }, { x: s.x - 0.05, y, z: s.z + s.d - t + 0.05, w: s.w + 0.1, h: t, d: t, color: s.trim },
@@ -1590,7 +1601,8 @@ try {
   savedExtra = s;
 } catch { /* storage unavailable */ }
 function save() {
-  try { localStorage.setItem("palmetto-save", JSON.stringify({ hero, heroAt: [hero === 0 ? { x: player.x, z: player.z, a: player.a } : heroAt[0], hero === 1 ? { x: player.x, z: player.z, a: player.a } : heroAt[1]], money, tapes, story: storyIdx, best: bestRace, inv: { has: inv.has, ammo: inv.ammo }, armor: player.armor, garage: garageCars, ak: akStyle })); } catch { /* ignore */ }
+  const I = insideOf(player), door = I && (I.k > 0 || I.root.nf > 1) && I.root.entry, at = door ? { x: door.x, z: door.z, a: player.a } : { x: player.x, z: player.z, a: player.a }; // upstairs? you wake up at the front door
+  try { localStorage.setItem("palmetto-save", JSON.stringify({ hero, heroAt: [hero === 0 ? at : heroAt[0], hero === 1 ? at : heroAt[1]], money, tapes, story: storyIdx, best: bestRace, inv: { has: inv.has, ammo: inv.ammo }, armor: player.armor, garage: garageCars, ak: akStyle })); } catch { /* ignore */ }
 }
 // Tab: switch hero. The one you leave stays where they were (in or out of a car) and you pick up the other one where they left off.
 const heroAt = [null, { x: DEX_HOME.x + 3, z: DEX_HOME.z + 3, a: 0 }];
@@ -1601,12 +1613,12 @@ function switchHero() {
   if (player.downT > 0) return;
   if (player.car) useVehicle(); // step out; the car stays parked where it is
   if (player.car) return;
-  heroAt[hero] = { x: player.x, z: player.z, a: player.a };
+  { const I = insideOf(player), e = I && I.k > 0 && I.root.entry; heroAt[hero] = e ? { x: e.x, z: e.z, a: player.a } : { x: player.x, z: player.z, a: player.a }; }
   hero = 1 - hero; const H = HEROES[hero], P = heroAt[hero] || { x: SPAWN.x + 4, z: SPAWN.z + 6, a: Math.PI };
   pgunKey = "__switch"; ensureGun(true);
   scene.remove(player.mesh); PLAYER_CITY = H.city;
   player.mesh = CITY ? cityPerson(PLAYER_CITY) : personMesh(PLAYER_LOOK); scene.add(player.mesh);
-  Object.assign(player, { x: P.x, z: P.z, a: P.a, vx: 0, vz: 0, y: 0, vy: 0, swim: false });
+  Object.assign(player, { x: P.x, z: P.z, a: P.a, vx: 0, vz: 0, y: 0, vy: 0, base: 0, swim: false });
   if (wanted > 0) { wanted = 0; calmCops(); }
   switchFx = 1; snapCamera(); save();
   say(H.name.toUpperCase(), `Now playing as ${H.name}`, H.color, 2.4);
@@ -1679,6 +1691,7 @@ function useVehicle() {
     player.vx = player.vz = 0; player.a = v.a; v.driver = null; player.car = null; setDriverMesh(v, null);
     return;
   }
+  if (highOf(player) > 1.5) return;
   let best = null, bd = 4.5;
   for (const v of vehicles) { const d = dist(v, player); if (!v.wrecked && d < bd && !v.target) { bd = d; best = v; } }
   if (!best) return;
@@ -1691,7 +1704,7 @@ function useVehicle() {
   }
   best.driver = "player"; best.mode = "player"; best.parked = false; best.stun = 0; best.fallen = false;
   setDriverMesh(best, PLAYER_LOOK);
-  player.car = best;
+  player.car = best; player.base = 0; player.y = 0;
   note(best.K.name);
 }
 
@@ -1784,6 +1797,7 @@ function updatePeds(dt) {
   if (panic) { panic.t -= dt; if (panic.t <= 0) panic = null; }
   for (let k = peds.length - 1; k >= 0; k--) {
     const p = peds[k];
+    if (p.state !== "walk" && p.state !== "guard" && (p.state !== "indoor")) { const g = groundAt(p); p.base = g < (p.base || 0) - 0.7 ? Math.max(g, p.base - 9 * dt) : g; } else if (p.state === "walk") p.base = 0;
     if (p.state === "dead") {
       p.deadT += dt; p.x += p.vx * dt; p.z += p.vz * dt; const kk = Math.exp(-5 * dt); p.vx *= kk; p.vz *= kk;
       if (p.deadT > 9) { scene.remove(p.mesh); peds.splice(k, 1); }
@@ -1800,7 +1814,7 @@ function updatePeds(dt) {
       }
       const scare = threat && dist(p, threat) < 14 ? threat : panic && dist(p, panic) < 32 ? panic : null;
       if (p.kind === "civ" && scare) startFlee(p, scare, 3);
-      else if (p.kind === "gang" && dist(p, T) < 22 && canSee(p.x, p.z, T.x, T.z)) p.state = "attack";
+      else if (p.kind === "gang" && dist(p, T) < 22 && sees(p, T)) p.state = "attack";
       else if (p.kind === "cop" && wanted > 0 && dist(p, T) < 50) p.state = "attack";
     } else if (p.state === "flee") {
       p.vx = p.fx * 5; p.vz = p.fz * 5; p.a = Math.atan2(p.fz, p.fx);
@@ -1813,7 +1827,7 @@ function updatePeds(dt) {
     } else if (p.state === "attack") hostileAI(p, dt);
     if (p.state !== "down" && p.state !== "dead") for (const v of vehicles) {
       const sp = Math.hypot(v.vx, v.vz);
-      if (sp > 6 && v.y < 1.2 && !v.sunk && Math.abs(v.x - p.x) < 4 && Math.abs(v.z - p.z) < 4 && dist(v, p) < v.r + 0.5) {
+      if (sp > 6 && v.y < 1.2 && !((p.base || 0) > 1) && !v.sunk && Math.abs(v.x - p.x) < 4 && Math.abs(v.z - p.z) < 4 && dist(v, p) < v.r + 0.5) {
         hurtPed(p, sp * 3.5, v === player.car ? "player" : null, v.vx * 0.6, v.vz * 0.6);
         if (p.state !== "dead") { p.state = "down"; p.t = 3; p.vx = v.vx * 0.6; p.vz = v.vz * 0.6; p.a = Math.atan2(v.vz, v.vx); }
         window.SFXEngine.fx(audio, sfxGain, "thud", { v: 1.1 }); window.SFXEngine.fx(audio, sfxGain, "hit", { v: 0.6 });
@@ -1826,18 +1840,18 @@ function hostileAI(p, dt) {
   const T = playerPos(), d = dist(p, T);
   if (p.kind === "cop" && wanted === 0) { startFlee(p, T, 5); return; }
   if (p.kind === "gang" && d > 80) { p.state = "guard"; return; }
-  p.goT = (p.goT || 0) - dt; if (p.goT <= 0 || !p.go) { p.goT = 0.15; p.go = d < 45 && canSee(p.x, p.z, T.x, T.z) && insideOf(p) === insideOf(T) ? null : wayTo(p, T); }
-  const G = p.go || T, want = Math.atan2(G.z - p.z, G.x - p.x), aim = Math.atan2(T.z - p.z, T.x - p.x), seen = d < 45 && canSee(p.x, p.z, T.x, T.z), face = seen && d < 20 ? aim : want;
+  p.goT = (p.goT || 0) - dt; if (p.goT <= 0 || !p.go) { p.goT = 0.15; p.see = d < 45 && sees(p, T); const same = insideOf(p) === insideOf(T); p.go = same && Math.abs(highOf(p) - highOf(T)) < 0.4 && p.see ? null : wayTo(p, T); }
+  const G = p.go || T, want = Math.atan2(G.z - p.z, G.x - p.x), aim = Math.atan2(T.z - p.z, T.x - p.x), seen = p.see && d < 45, face = seen && d < 20 ? aim : want;
   p.a = wrap(p.a + clamp(wrap(face - p.a), -6 * dt, 6 * dt));
   const canShoot = p.weapon && !(p.kind === "cop" && wanted < 2);
   const range = canShoot ? (player.car ? 26 : 20) : 1.3;
   const los = seen;
-  if (los && d < range) {
+  if (los && d < range && (canShoot || Math.abs(highOf(p) - highOf(T)) < 1.2)) {
     p.vx = 0; p.vz = 0; if (canShoot) p.aimT = 0.6;
     if (p.fireCd <= 0 && Math.abs(wrap(aim - p.a)) < 0.3) {
       if (canShoot) {
         p.fireCd = (p.weapon === "smg" ? 0.2 : 0.85) + Math.random() * 0.7;
-        hitscan(p, 1.35, aim + (Math.random() - 0.5) * 0.24, WEAPONS[p.weapon].range, p.weapon === "smg" ? 5 : 8, p);
+        hitscan(p, 1.35, aim + (Math.random() - 0.5) * 0.24, WEAPONS[p.weapon].range, p.weapon === "smg" ? 5 : 8, p, T);
         muzzle(p); shotSound(p.weapon, d);
       } else if (p.kind !== "cop" && d < 1.3 && !player.car) { p.fireCd = 0.9; hurtPlayer(6); }
     }
@@ -1865,7 +1879,7 @@ function killPed(p, by, kx, kz) {
   if (p.kind === "cop") crime(2);
   else if (p.kind === "civ") crime(1);
   else if (copsNear(60)) crime(1);
-  if (p.kind !== "civ" || Math.random() < 0.5) dropCash(p.x, p.z, p.kind === "civ" ? 10 + Math.floor(Math.random() * 30) : 40 + Math.floor(Math.random() * 60));
+  if (p.kind !== "civ" || Math.random() < 0.5) dropCash(p.x, p.z, p.kind === "civ" ? 10 + Math.floor(Math.random() * 30) : 40 + Math.floor(Math.random() * 60), p.base);
 }
 
 // ---------- traffic & police ----------
@@ -2167,7 +2181,7 @@ function tracer(x1, y1, z1, x2, y2, z2) {
   const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1, y1, z1), new THREE.Vector3(x2, y2, z2)]);
   const l = new THREE.Line(g, tracerMat); scene.add(l); tracers.push({ l, t: 0.06 });
 }
-function muzzle(src) { puff(src.x + Math.cos(src.a) * 1.05, 1.38, src.z + Math.sin(src.a) * 1.05, 0xffd27a, 0.8, 0.07, 0, true); }
+function muzzle(src) { puff(src.x + Math.cos(src.a) * 1.05, highOf(src) + 1.38, src.z + Math.sin(src.a) * 1.05, 0xffd27a, 0.8, 0.07, 0, true); }
 function shotSound(kind, d) { // layered gunshot: crack, body, punch, action, and a city echo that grows with distance
   if (!audio) return;
   const E = window.SFXEngine, f = Math.max(0.12, 1 - d / 80), far = 1 - f;
@@ -2180,10 +2194,11 @@ function shotSound(kind, d) { // layered gunshot: crack, body, punch, action, an
 }
 
 // Instant-hit shot: stops at the first building, person or car in its path.
-function hitscan(src, y, angle, range, dmg, by) {
+function hitscan(src, y, angle, range, dmg, by, goal = null) {
   const dx = Math.cos(angle), dz = Math.sin(angle), ox = src.x + dx * 0.7, oz = src.z + dz * 0.7;
   let hitT = range, hit = null, kind = null;
-  hitT = rayWalls(src.x, src.z, dx, dz, range + 0.7) - 0.7; if (hitT < 0.02) { puff(src.x + dx * 0.4, y, src.z + dz * 0.4, 0xcccccc, 0.4, 0.35, 0.6); return; }
+  const Y = highOf(src), slope = goal && Math.abs(highOf(goal) - Y) > 1.7, tY = slope ? highOf(goal) : Y, level = (o) => Math.abs((o.K ? o.y || 0 : highOf(o)) - tY) < 1.7; y += Y;
+  hitT = slope ? Math.min(range, dist(src, goal) + 3) : rayWalls(src.x, src.z, dx, dz, range + 0.7, false, 1.4, Y) - 0.7; if (hitT < 0.02) { puff(src.x + dx * 0.4, y, src.z + dz * 0.4, 0xcccccc, 0.4, 0.35, 0.6); return; }
   // hitboxes that match the models: people are a body-width circle, vehicles are their real rotated rectangle
   const test = (o, r, k) => {
     const rx = o.x - ox, rz = o.z - oz, t = rx * dx + rz * dz;
@@ -2200,11 +2215,11 @@ function hitscan(src, y, angle, range, dmg, by) {
     }
     if (a > 0 && a < hitT) { hit = v; hitT = a; kind = "car"; }
   };
-  for (const p of peds) if (p !== src && p.state !== "dead" && !(by !== "player" && by.kind === p.kind)) test(p, 0.34, "ped");
-  if (by !== "player" && !player.car) test(player, 0.34, "player");
-  for (const v of vehicles) if (!(by === "player" && v === player.car) && !v.sunk) testCar(v);
+  for (const p of peds) if (p !== src && p.state !== "dead" && level(p) && !(by !== "player" && by.kind === p.kind)) test(p, 0.34, "ped");
+  if (by !== "player" && !player.car && level(player)) test(player, 0.34, "player");
+  for (const v of vehicles) if (!(by === "player" && v === player.car) && !v.sunk && level(v)) testCar(v);
   const ex = ox + dx * hitT, ez = oz + dz * hitT;
-  tracer(ox, y, oz, ex, kind === "ped" || kind === "player" ? 1.2 : y, ez);
+  const ey = slope ? tY + (kind ? 1.1 : 0.1) : kind === "ped" || kind === "player" ? Y + 1.2 : y; tracer(ox, y, oz, ex, ey, ez);
   if (kind === "ped") hurtPed(hit, dmg, by === "player" ? "player" : null, dx * 3, dz * 3);
   else if (kind === "player") hurtPlayer(dmg);
   else if (kind === "car") {
@@ -2212,8 +2227,8 @@ function hitscan(src, y, angle, range, dmg, by) {
     damage(hit, dmg * 0.45, 0);
     if (by === "player" && hit.driver === "cop") crime(1);
     if (hit === player.car) hitFlash = Math.max(hitFlash, 0.15);
-    puff(ex, y, ez, 0xffe9a8, 0.35, 0.12, 0, true);
-  } else if (!kind) puff(ex, y, ez, 0xcccccc, 0.4, 0.35, 0.6);
+    puff(ex, ey, ez, 0xffe9a8, 0.35, 0.12, 0, true);
+  } else if (!kind) puff(ex, ey, ez, 0xcccccc, 0.4, 0.35, 0.6);
 }
 
 function playerAttack() {
@@ -2225,7 +2240,7 @@ function playerAttack() {
     let best = null, bd = W.range;
     for (const p of peds) {
       if (p.state === "dead") continue;
-      const d = dist(p, player), ang = Math.abs(wrap(Math.atan2(p.z - player.z, p.x - player.x) - player.a));
+      const d = dist(p, player) + (Math.abs(highOf(p) - highOf(player)) > 1.4 ? 99 : 0), ang = Math.abs(wrap(Math.atan2(p.z - player.z, p.x - player.x) - player.a));
       if (d < bd && ang < 1) { bd = d; best = p; }
     }
     if (best) {
@@ -2243,7 +2258,7 @@ function playerAttack() {
   const base = aimTarget ? Math.atan2(aimTarget.z - player.z, aimTarget.x - player.x) : player.a;
   if (aimTarget) player.a = base;
   if (W.rocket) spawnRocket(player, base, "player");
-  else for (let k = 0; k < W.pellets; k++) hitscan(player, 1.35, base + (Math.random() - 0.5) * 2 * W.spread, W.range, W.dmg, "player");
+  else for (let k = 0; k < W.pellets; k++) hitscan(player, 1.35, base + (Math.random() - 0.5) * 2 * W.spread, W.range, W.dmg, "player", aimTarget);
   muzzle(player); shotSound(inv.cur, 0);
   panic = { x: player.x, z: player.z, t: 2.5 };
   if (copsNear(55)) crime(1);
@@ -2274,37 +2289,39 @@ function playerDown() {
 }
 
 function explode(v, spareDriver) { explodeAt(v.x, v.z, v.lastHitBy, spareDriver, v); }
-function explodeAt(x, z, by, spare = false, skip = null) {
-  for (let k = 0; k < 26; k++) puff(x + (Math.random() - 0.5) * 3, 0.6 + Math.random() * 2, z + (Math.random() - 0.5) * 3, pick([0xff5a1f, 0xffb02a, 0xffe14a]), 3, 0.8, 5, true);
-  for (let k = 0; k < 8; k++) puff(x + (Math.random() - 0.5) * 3, 1.5, z + (Math.random() - 0.5) * 3, 0x333333, 2.4, 2, 3);
+function explodeAt(x, z, by, spare = false, skip = null, Y = 0) {
+  const close = (o) => Math.abs((o.K ? o.y || 0 : highOf(o)) - Y) < 3;
+  for (let k = 0; k < 26; k++) puff(x + (Math.random() - 0.5) * 3, Y + 0.6 + Math.random() * 2, z + (Math.random() - 0.5) * 3, pick([0xff5a1f, 0xffb02a, 0xffe14a]), 3, 0.8, 5, true);
+  for (let k = 0; k < 8; k++) puff(x + (Math.random() - 0.5) * 3, Y + 1.5, z + (Math.random() - 0.5) * 3, 0x333333, 2.4, 2, 3);
   const P = playerPos();
   if (Math.hypot(x - P.x, z - P.z) < 35) shake = Math.max(shake, 0.5);
   window.SFXEngine.fx(audio, sfxGain, "explosion", { v: 1.7 }); for (let k = 0; k < 6; k++) window.SFXEngine.noise(audio, sfxGain, 0.05, 1500 + Math.random() * 3000, 0.08, "bandpass", 2, 0.2 + k * 0.08 + Math.random() * 0.05);
   panic = { x, z, t: 3 };
-  for (const p of peds) if (p.state !== "dead" && Math.hypot(p.x - x, p.z - z) < 7) { const a = Math.atan2(p.z - z, p.x - x); hurtPed(p, 70, by, Math.cos(a) * 9, Math.sin(a) * 9); }
-  if (!spare && !player.car && Math.hypot(player.x - x, player.z - z) < 6.5) hurtPlayer(35);
-  for (const o of vehicles) if (o !== skip && !o.wrecked && Math.hypot(o.x - x, o.z - z) < 7) { o.lastHitBy = by; damage(o, 40, 0); }
+  for (const p of peds) if (p.state !== "dead" && close(p) && Math.hypot(p.x - x, p.z - z) < 7) { const a = Math.atan2(p.z - z, p.x - x); hurtPed(p, 70, by, Math.cos(a) * 9, Math.sin(a) * 9); }
+  if (!spare && !player.car && close(player) && Math.hypot(player.x - x, player.z - z) < 6.5) hurtPlayer(35);
+  for (const o of vehicles) if (o !== skip && !o.wrecked && close(o) && Math.hypot(o.x - x, o.z - z) < 7) { o.lastHitBy = by; damage(o, 40, 0); }
 }
 const rockets = [];
 const rocketGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.8, 8); rocketGeo.rotateZ(Math.PI / 2);
 const rocketMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, toneMapped: false });
 function spawnRocket(src, angle, by) {
   const m = new THREE.Mesh(rocketGeo, rocketMat);
-  const r = { x: src.x + Math.cos(angle) * 1.3, z: src.z + Math.sin(angle) * 1.3, a: angle, t: 0, by, mesh: m };
-  m.position.set(r.x, 1.4, r.z); m.rotation.y = -angle; scene.add(m); rockets.push(r);
+  const r = { x: src.x + Math.cos(angle) * 1.3, z: src.z + Math.sin(angle) * 1.3, a: angle, t: 0, by, mesh: m, h: highOf(src) + 1.4, vh: 0 };
+  if (by === "player" && aimTarget) r.vh = ((highOf(aimTarget) + 1 - r.h) / Math.max(4, dist(aimTarget, src))) * 44; else if (r.h > 4) r.vh = -r.h * 0.55;
+  m.position.set(r.x, r.h, r.z); m.rotation.y = -angle; scene.add(m); rockets.push(r);
   window.SFXEngine.fx(audio, sfxGain, "whoosh", { v: 1, dur: 0.7 }); window.SFXEngine.tone(audio, sfxGain, 120, 0.3, "sine", 0.35, 45); window.SFXEngine.noise(audio, sfxGain, 0.35, 800, 0.3, "lowpass", 0.7);
 }
 function updateRockets(dt) {
   for (let k = rockets.length - 1; k >= 0; k--) {
     const r = rockets[k]; r.t += dt;
-    const wall = rayWalls(r.x, r.z, Math.cos(r.a), Math.sin(r.a), 44 * dt, true) < 44 * dt - 1e-4;
+    r.h += r.vh * dt; const above = r.h > 3 && !solidAt(r.x + Math.cos(r.a) * 44 * dt, r.z + Math.sin(r.a) * 44 * dt), over = solidAt(r.x, r.z), wall = r.h < 0.15 || (over && r.h > over.h ? r.h < over.h + 0.5 : !above && rayWalls(r.x, r.z, Math.cos(r.a), Math.sin(r.a), 44 * dt, true, 1.4, Math.max(0, r.h - 1.4)) < 44 * dt - 1e-4);
     r.x += Math.cos(r.a) * 44 * dt; r.z += Math.sin(r.a) * 44 * dt;
-    r.mesh.position.set(r.x, 1.4, r.z);
-    if (Math.random() < 0.8) puff(r.x - Math.cos(r.a), 1.4, r.z - Math.sin(r.a), 0xbbbbbb, 0.7, 0.6, 0.5);
+    r.mesh.position.set(r.x, r.h, r.z);
+    if (Math.random() < 0.8) puff(r.x - Math.cos(r.a), r.h, r.z - Math.sin(r.a), 0xbbbbbb, 0.7, 0.6, 0.5);
     let hit = r.t > 70 / 44 || wall || inWater(r.x, r.z);
-    if (!hit) for (const p of peds) if (p.state !== "dead" && Math.hypot(p.x - r.x, p.z - r.z) < 0.9) { hit = true; break; }
-    if (!hit) for (const v of vehicles) if (v !== player.car && Math.hypot(v.x - r.x, v.z - r.z) < v.r) { hit = true; break; }
-    if (hit) { explodeAt(r.x, r.z, r.by); scene.remove(r.mesh); rockets.splice(k, 1); }
+    if (!hit) for (const p of peds) if (p.state !== "dead" && Math.abs(highOf(p) + 1 - r.h) < 1.6 && Math.hypot(p.x - r.x, p.z - r.z) < 0.9) { hit = true; break; }
+    if (!hit) for (const v of vehicles) if (v !== player.car && r.h < 2.6 && Math.hypot(v.x - r.x, v.z - r.z) < v.r) { hit = true; break; }
+    if (hit) { explodeAt(r.x, r.z, r.by, false, null, Math.max(0, r.h - 1.4)); scene.remove(r.mesh); rockets.splice(k, 1); }
   }
 }
 
@@ -2335,7 +2352,7 @@ function updateCombat(dt) {
       const d = dist(p, player); if (d > W.range) continue;
       const ang = Math.abs(wrap(Math.atan2(p.z - player.z, p.x - player.x) - player.a)); if (ang > (W.cone || 0.5)) continue;
       const score = ang * 25 + d - (p.state === "attack" ? 20 : 0);
-      if (score < best && canSee(player.x, player.z, p.x, p.z)) { best = score; aimTarget = p; }
+      if (score < best && sees(player, p)) { best = score; aimTarget = p; }
     }
   }
   const fireHeld = key("KeyJ") || mouseFire;
@@ -2361,9 +2378,9 @@ function pickupMesh(type) {
 }
 function addPickup(type, p, amount, respawn = true) {
   const mesh = pickupMesh(type); mesh.position.set(p.x, 0.9, p.z); scene.add(mesh);
-  pickups.push({ type, x: p.x, z: p.z, amount, cd: 0, mesh, respawn });
+  pickups.push({ base: p.base || 0, type, x: p.x, z: p.z, amount, cd: 0, mesh, respawn });
 }
-function dropCash(x, z, amount) { addPickup("cash", { x, z }, amount, false); }
+function dropCash(x, z, amount, base = 0) { addPickup("cash", { x, z, base }, amount, false); }
 [corner(2, 3, 1, 1), corner(5, 1, -1, 1), corner(6, 8, 1, -1), corner(1, 6, 1, 1), corner(8, 7, -1, 1), corner(3, 2, 1, -1)].forEach((p) => addPickup("health", p, 40));
 [[corner(4, 5, -1, -1), "pistol"], [corner(7, 2, 1, 1), "pistol"], [corner(2, 9, 1, -1), "smg"], [corner(6, 4, -1, -1), "smg"], [corner(1, 4, -1, 1), "shotgun"], [corner(5, 9, 1, 1), "shotgun"]]
   .forEach(([p, w]) => addPickup(w, p, WEAPONS[w].pickup));
@@ -2375,9 +2392,9 @@ function updatePickups(dt) {
   for (let k = pickups.length - 1; k >= 0; k--) {
     const p = pickups[k];
     if (p.cd > 0) { p.cd -= dt; p.mesh.visible = p.cd <= 0; continue; }
-    p.mesh.rotation.y = t * 2 + k; p.mesh.position.y = 0.9 + Math.sin(t * 3 + k) * 0.15;
+    p.mesh.rotation.y = t * 2 + k; p.mesh.position.y = p.base + 0.9 + Math.sin(t * 3 + k) * 0.15;
     const who = p.type === "cash" ? playerPos() : player;
-    if ((p.type !== "cash" && player.car) || dist(who, p) > (player.car ? 3 : 1.6)) continue;
+    if (Math.abs(highOf(who) - p.base) > 1.6 || (p.type !== "cash" && player.car) || dist(who, p) > (player.car ? 3 : 1.6)) continue;
     if (p.type === "health") { if (player.hp >= 100) continue; player.hp = Math.min(100, player.hp + p.amount); note("+ Health"); }
     else if (p.type === "armor") { if (player.armor >= 100) continue; player.armor = Math.min(100, player.armor + p.amount); note("+ Armor"); save(); }
     else if (p.type === "cash") { money += p.amount; save(); note(`+$${p.amount}`); }
@@ -2403,7 +2420,7 @@ function updateStores(dt) {
   for (const st of SHOPS) st.cd = Math.max(0, st.cd - dt);
   nearStore = null;
   if (player.car) { if (inPad(player.car, MYGARAGE)) nearStore = GARAGE_SHOP; robbing = null; return; }
-  for (const st of STORES) if (Math.hypot(player.x - st.spot.x, player.z - st.spot.z) < (st.kind === "mygarage" ? 6 : 3.8)) nearStore = st;
+  if (highOf(player) < 1.5) for (const st of STORES) if (Math.hypot(player.x - st.spot.x, player.z - st.spot.z) < (st.kind === "mygarage" ? 6 : 3.8)) nearStore = st;
   const armed = !WEAPONS[inv.cur].melee && !player.swim;
   if (nearStore && nearStore.kind === "shop" && armed && nearStore.cd <= 0) {
     if (!robbing || robbing.st !== nearStore) { robbing = { st: nearStore, t: 0 }; tone(880, 0.3, "square", 0.05, 440); }
@@ -2421,18 +2438,24 @@ function updateStores(dt) {
 }
 // things to use inside: beds, fridges, hospital beds, tills and drawers
 let nearUse = null, indoors = null, indoorT = 0;
-const USE_TEXT = { bed: "E: sleep and heal up", fridge: "E: grab something to eat", heal: "E: get patched up ($50)", till: "E: empty the till", loot: "E: search the drawers" };
+const USE_TEXT = { bed: "E: sleep and heal up", fridge: "E: grab something to eat", heal: "E: get patched up ($50)", till: "E: empty the till", lift: "E: take the elevator", stash: "E: open the stash", loot: "E: search the drawers" };
 function findUse() {
   nearUse = null; if (player.car || player.downT > 0) { indoors = null; return; }
-  const was = indoors; indoors = insideOf(player); if (indoors && was !== indoors) { const n = { flats: "Apartments", mixed: "Arcade building", hotel: "Hotel", home: "Home", office: "Offices", cafe: "Cafe", bar: "Bar", laundry: "Laundromat", police: "Police station", hospital: "Solace Mercy", terminal: "Airport terminal", hangar: "Hangar", workshop: "Workshop", mansion: "Mansion", armory: "Armory" }[indoors.kind]; note(indoors.b.shop ? indoors.b.shop.name : n || "Inside"); }
+  const was = indoors; indoors = insideOf(player); if (indoors && was !== indoors) { const n = indoors.kind === "roof" ? "Rooftop" : indoors.k ? `Floor ${indoors.k + 1}` : { flats: "Apartments", mixed: "Arcade building", hotel: "Hotel", home: "Home", office: "Offices", cafe: "Cafe", bar: "Bar", laundry: "Laundromat", police: "Police station", hospital: "Solace Mercy", terminal: "Airport terminal", hangar: "Hangar", workshop: "Workshop", mansion: "Mansion", armory: "Armory" }[indoors.kind]; note(indoors.b.shop && !indoors.k ? indoors.b.shop.name : n || "Inside"); }
   if (!indoors) return; let bd = 1.7; for (const u of indoors.uses) { if (u.done) continue; const d = Math.hypot(u.x - player.x, u.z - player.z); if (d < bd) { bd = d; nearUse = u; } }
 }
 function doUse(u) {
   if (u.kind === "bed") { if (wanted > 0) { note("Not with the cops outside"); return; } player.hp = 100; dayT += 300; switchFx = 1; note("You slept and feel better"); save(); return; }
   if (u.kind === "fridge") { if (player.hp >= 100) { note("You're not hungry"); return; } player.hp = Math.min(100, player.hp + 30); u.done = true; note("Ate a sandwich: +30 health"); tone(520, 0.1, "triangle", 0.08); return; }
   if (u.kind === "heal") { if (player.hp >= 100) { note("You're in good shape"); return; } if (buy(50)) { player.hp = 100; note("All patched up"); } return; }
+  if (u.kind === "lift") { openLift(); return; }
+  if (u.kind === "stash") { u.done = true; const n = 150 + Math.floor(Math.random() * 250); money += n; for (const w of ["pistol", "rifle", "smg"]) if (inv.has[w]) inv.ammo[w] += 30; cash(); save(); note(`Rooftop stash: +$${n} and ammo`); return; }
   const take = u.kind === "till" ? 60 + Math.floor(Math.random() * 90) : 10 + Math.floor(Math.random() * 60); u.done = true; money += take; cash(); save(); note(`${u.kind === "till" ? "Emptied the till" : "Found cash"}: +$${take}`);
-  const seen = peds.some((p) => p.state !== "dead" && p.home && dist(p, player) < 14 && canSee(p.x, p.z, player.x, player.z)); if (u.kind === "till" || seen) { crime(u.kind === "till" ? 1 : 1); panic = { x: player.x, z: player.z, t: 2 }; }
+  const seen = peds.some((p) => p.state !== "dead" && p.home && dist(p, player) < 14 && sees(p, player)); if (u.kind === "till" || seen) { crime(u.kind === "till" ? 1 : 1); panic = { x: player.x, z: player.z, t: 2 }; }
+}
+function openLift() {
+  const R = indoors.root, here = indoors.k; openMenu("ELEVATOR", "#ffb35a", (list) => { const go = (k) => () => { closeMenu(); const [x, z] = R.core.at(1.35, 1.2); Object.assign(player, { x, z, lx: x, lz: z, vx: 0, vz: 0, y: 0, vy: 0, base: R.bases[k], a: -R.core.yaw + 0 }); switchFx = 0.7; snapCamera(); tone(880, 0.15, "sine", 0.1); setTimeout(() => tone(660, 0.3, "sine", 0.1), 160); };
+    const all = [...Array(R.nf + 1).keys()].reverse(); for (let i = 0; i < all.length; i += 4) row(list, i ? "" : "Pick a floor", i ? "" : `You're on ${here === R.nf ? "the roof" : `floor ${here + 1}`}`, all.slice(i, i + 4).map((k) => [k === R.nf ? "Roof" : k ? `Floor ${k + 1}` : "Lobby", go(k), k === here])); });
 }
 function tryInteract() {
   if (player.car) {
@@ -2526,13 +2549,15 @@ function update(dt) {
       player.running = run && fwd > 0;
       if (fwd) player.walk += dt * sp * 2.2;
     }
+    if (player.lx !== undefined && Math.hypot(player.x - player.lx, player.z - player.lz) > 6) { player.base = 0; player.y = 0; player.vy = 0; } // moved somewhere else entirely
     player.x += player.vx * dt; player.z += player.vz * dt;
-    collide(player, 0.45, 0);
+    collide(player, 0.45, 0); player.lx = player.x; player.lz = player.z;
     // jumping
-    if (player.y > 0 || player.vy > 0) { player.vy -= 18 * dt; player.y += player.vy * dt; if (player.y <= 0) { player.y = 0; player.vy = 0; } }
+    if (player.y > 0 || player.vy > 0) { player.vy -= 18 * dt; player.y += player.vy * dt; }
+    { const Y = (player.base || 0) + player.y, g = groundAt(player); if (player.vy <= 0 && Y - g < (player.y > 0.02 ? 0.02 : 0.65)) { const hard = -player.vy; player.base = g; player.y = 0; player.vy = 0; if (hard > 11.5) { shake = 0.3; window.SFXEngine.fx(audio, sfxGain, "thud", { v: 1.2 }); const hurt = (hard - 11.5) * 8; if (hurt > 25) player.downT = 1.2; hurtPlayer(hurt); } } else { player.base = g; player.y = Y - g; } }
     // swimming in the bay
     const wasSwim = player.swim;
-    player.swim = inWater(player.x, player.z);
+    player.swim = inWater(player.x, player.z) && highOf(player) < 0.6;
     if (player.swim && !wasSwim) { for (let k = 0; k < 10; k++) puff(player.x, 0.2, player.z, 0xdff6ff, 0.8, 0.6, 2); window.SFXEngine.fx(audio, sfxGain, "splash", { v: 1.1 }); player.y = 0; player.vy = 0; }
     if (player.swim && Math.hypot(player.vx, player.vz) > 1 && Math.random() < 0.15) puff(player.x, 0.1, player.z, 0xdff6ff, 0.5, 0.5, 0.6);
   }
@@ -2579,11 +2604,11 @@ function update(dt) {
         if (pc && (p === pc || q === pc) && -vn > 10) { const o = p === pc ? q : p; if (o.driver === "cop") crime(1); }
       }
     }
-    if (!player.car && player.downT <= 0 && Math.hypot(p.vx, p.vz) > 8 && dist(p, player) < p.r + 0.5) {
+    if (!player.car && highOf(player) < 1.5 && player.downT <= 0 && Math.hypot(p.vx, p.vz) > 8 && dist(p, player) < p.r + 0.5) {
       player.downT = 1.4; player.vx = p.vx * 0.6; player.vz = p.vz * 0.6; tone(140, 0.15, "triangle", 0.12, 70); hurtPlayer(Math.hypot(p.vx, p.vz) * 1.6);
     }
   }
-  if (!player.car && player.downT <= 0) for (const v of vehicles) {
+  if (!player.car && highOf(player) < 1.5 && player.downT <= 0) for (const v of vehicles) {
     const d = dist(v, player);
     if (d < v.r + 0.5 && d > 0.001) { player.x = v.x + ((player.x - v.x) / d) * (v.r + 0.5); player.z = v.z + ((player.z - v.z) / d) * (v.r + 0.5); }
   }
@@ -2737,7 +2762,7 @@ function sync(dt) {
     if (p.ra === undefined) p.ra = p.a;
     const pra = p.ra; p.ra += wrap(p.a - p.ra) * (isP ? 1 - Math.exp(-30 * dt) : 1 - Math.exp(-9 * dt));
     const turn = wrap(p.ra - pra) / Math.max(dt, 1e-3);
-    m.position.set(p.x, (isP ? player.y : 0) + sink + (swim ? -0.75 : 0), p.z); m.rotation.y = -p.ra;
+    m.position.set(p.x, (p.base || 0) + (isP ? player.y : 0) + sink + (swim ? -0.75 : 0), p.z); m.rotation.y = -p.ra;
     if (u.city && !isP) { cityPose(p, u, dt, t, down, dead, moving, running, PP); continue; }
     const useMo = MOCAP && !down && !swim && p.fallK < 0.04;
     if (u.city) playerCityAnim(p, u, dt, down, swim, air);
@@ -2869,18 +2894,18 @@ function sync(dt) {
   const P = playerPos(), a = player.car ? Math.atan2(P.vz, P.vx) : player.a, sp = playerSpeed();
   const heading = player.car && sp > 3 && (player.car.sp > 0) ? a : player.car ? player.car.a : player.a;
   const far = camMode === 1;
-  const room = !player.car && insideOf(player);
+  const inP = !player.car && insideOf(player), room = inP && (inP.kind !== "roof" || roomOf(inP, player.x, player.z) >= 0) ? inP : null, FL = player.car ? 0 : player.base || 0; // the floor you're on
   let back = player.car ? (far ? 14 : player.car.K.two ? 6 : 8.5) + Math.min(sp, 45) * 0.12 : far ? 9 : 5.2;
   let up = player.car ? (far ? 7 : 3.6) + Math.min(sp, 45) * 0.03 : far ? 5 : 2.6;
   if (room) { back = 3.1; up = 1.95; }
-  if (!player.car) { const clear = rayWalls(P.x, P.z, -Math.cos(heading), -Math.sin(heading), back + 0.4, true, 1.9) - 0.4; if (clear < back) { back = Math.max(0.35, clear); if (!room) up = Math.min(up, 2.6); if (back < 1.4) up = 2.1 + (1.4 - back) * 0.35; } }
-  tmp.set(P.x - Math.cos(heading) * back, up + Math.max(0, (player.car ? player.car.y : player.y) || 0) * 0.7, P.z - Math.sin(heading) * back);
+  if (!player.car) { const clear = rayWalls(P.x, P.z, -Math.cos(heading), -Math.sin(heading), back + 0.4, true, 1.9, FL) - 0.4; if (clear < back) { back = Math.max(0.35, clear); if (!room) up = Math.min(up, 2.6); if (back < 1.4) up = 2.1 + (1.4 - back) * 0.35; } }
+  tmp.set(P.x - Math.cos(heading) * back, FL + up + Math.max(0, (player.car ? player.car.y : player.y) || 0) * 0.7, P.z - Math.sin(heading) * back);
   for (const tr of treesNear(tmp.x, tmp.z)) { const dx = tmp.x - tr.x, dz = tmp.z - tr.z, d = Math.hypot(dx, dz), m = tr.r + 0.7; if (d < m && d > 1e-3) { tmp.x = tr.x + dx / d * m; tmp.z = tr.z + dz / d * m; } } // keep the camera out of tree trunks
   const block = solidAt(tmp.x, tmp.z);
   if (block && player.car) tmp.y = Math.max(tmp.y, block.h + 2);
   if (!camReady) { camPos.copy(tmp); camReady = true; } else camPos.lerp(tmp, 1 - Math.exp(-(room ? 11 : 5) * dt));
-  if (!player.car) { const cx = camPos.x - P.x, cz = camPos.z - P.z, cd = Math.hypot(cx, cz), ok = cd > 0.01 ? rayWalls(P.x, P.z, cx / cd, cz / cd, cd + 0.3, true, 1.9) - 0.3 : cd; if (ok < cd) { const k = Math.max(0.2, ok) / cd; camPos.x = P.x + cx * k; camPos.z = P.z + cz * k; } if (room) camPos.y = Math.min(camPos.y, CEIL - 0.35); }
-  camLook.set(P.x + Math.cos(heading) * 3, (player.car ? 1.2 : room ? 1.25 : player.swim ? 0.6 : 1.4) + Math.max(0, (player.car ? player.car.y : player.y) || 0), P.z + Math.sin(heading) * 3);
+  if (!player.car) { const cx = camPos.x - P.x, cz = camPos.z - P.z, cd = Math.hypot(cx, cz), ok = cd > 0.01 ? rayWalls(P.x, P.z, cx / cd, cz / cd, cd + 0.3, true, 1.9, FL) - 0.3 : cd; if (ok < cd) { const k = Math.max(0.2, ok) / cd; camPos.x = P.x + cx * k; camPos.z = P.z + cz * k; } if (room) camPos.y = clamp(camPos.y, FL + 0.9, FL + (room.kind === "roof" ? 2.3 : CEIL - 0.35)); }
+  camLook.set(P.x + Math.cos(heading) * 3, (player.car ? 1.2 : room ? 1.25 : player.swim ? 0.6 : 1.4) + FL + Math.max(0, (player.car ? player.car.y : player.y) || 0), P.z + Math.sin(heading) * 3);
   if (sun.castShadow) { sun.target.position.set(P.x, 0, P.z); sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 260); }
   camera.position.copy(camPos);
   if (shake > 0) camera.position.add(tmp.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
@@ -3099,7 +3124,7 @@ function drawHud() {
     hx.fillStyle = "rgba(255,255,255,0.55)"; hx.font = "11px 'Trebuchet MS', sans-serif";
     hx.fillText(inv.order.filter((w) => inv.has[w]).map((w) => `${inv.order.indexOf(w) + 1}`).join(" "), 112, HUD_H - 26, 108);
     if (aimTarget) {
-      const v3 = new THREE.Vector3(aimTarget.x, 1.2, aimTarget.z).project(camera);
+      const v3 = new THREE.Vector3(aimTarget.x, 1.2 + highOf(aimTarget), aimTarget.z).project(camera);
       const sx = ((v3.x + 1) / 2) * HUD_W, sy = ((1 - v3.y) / 2) * HUD_H, r = 16;
       hx.strokeStyle = aimTarget.state === "attack" ? "#ff4f4f" : "#ffffff"; hx.lineWidth = 2.5;
       for (const [ax, ay] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { hx.beginPath(); hx.moveTo(sx + ax * r, sy + ay * (r - 7)); hx.lineTo(sx + ax * r, sy + ay * r); hx.lineTo(sx + ax * (r - 7), sy + ay * r); hx.stroke(); }
@@ -3255,7 +3280,7 @@ function frame(now) {
 
 let lastIn = performance.now();
 const interiors = makeInteriors(scene, PLANS, {
-  enter(P) { P.crew = []; if (peds.filter((p) => p.home).length > 12) return; for (const o of P.people.slice(0, 5)) { if (P.b.shop && o.kind === "guard") continue; const p = spawnPed(o.x, o.z, o.kind === "guard", o.kind === "guard" ? "cop" : "civ"); Object.assign(p, { x: o.x, z: o.z, a: o.a, state: "indoor", home: P, speed: 0 }); if (o.kind === "guard") p.state = "guard"; P.crew.push(p); } },
+  enter(P) { P.crew = []; if (peds.filter((p) => p.home).length > 12) return; for (const o of P.people.slice(0, 5)) {  const p = spawnPed(o.x, o.z, o.kind === "guard", o.kind === "guard" ? "cop" : "civ"); Object.assign(p, { x: o.x, z: o.z, a: o.a, state: "indoor", home: P, speed: 0, base: P.base }); if (o.kind === "guard") p.state = "guard"; P.crew.push(p); } },
   leave(P) { for (const p of P.crew || []) { const k = peds.indexOf(p); if (k >= 0) { scene.remove(p.mesh); peds.splice(k, 1); } } P.crew = []; for (const u of P.uses) if (u.kind === "fridge") u.done = false; },
   door(d) { const v = 0.05 * Math.max(0, 1 - Math.hypot(d.x - player.x, d.z - player.z) / 14); if (audio && v > 0.004) { window.SFXEngine.noise(audio, sfxGain, 0.12, 900, v * 2, "lowpass", 0.8); window.SFXEngine.tone(audio, sfxGain, 180, 0.12, "triangle", v, 120); } },
 });
@@ -3281,6 +3306,6 @@ applyGfx();
 window.__state = () => ({ hp: player.hp, weapon: inv.cur, ammo: { ...inv.ammo }, dead: peds.filter((p) => p.state === "dead").length, hostiles: peds.filter((p) => p.state === "attack").length, money, wanted, inCar: !!player.car, x: playerPos().x, z: playerPos().z, sp: playerSpeed(), story: storyIdx,
   mission: mission && mission.def.title, obj: mission && mission.obj, vehicles: vehicles.length, cops: vehicles.filter((v) => v.driver === "cop").length, peds: peds.length });
 window.__teleport = (x, z) => { const P = playerPos(); P.x = x; P.z = z; P.vx = 0; P.vz = 0; snapCamera(); };
-window.__debug = { renderer, PLANS, interiors, insideOf, rayWalls, wayTo, peds, inv, setDay: (v) => { dayT = v; }, get wanted() { return wanted; }, crime, get nearUse() { return nearUse; }, get robbing() { return robbing; }, get vehicles() { return vehicles; }, makeVehicle, spawnPed, clerks, player, camera, scene, sync, get pgun() { return pgun; }, startReload, setGfx: (v) => { gfx = v; applyGfx(); }, setDriverMesh, step: (n, dt = 1 / 30) => { for (let k = 0; k < n; k++) update(dt); }, RAMPS, SHOPS, ARMORY_SHOP, MYGARAGE, LAND, openArmory, openGarage, get robbing() { return robbing; }, setMap: (v) => { mapOpen = v; }, clearMission: () => { cleanupMission(); mission = null; dialog.t = 0; }, marisol, vance, inv, pickups, get peds() { return peds; }, player, spawnGang, setStory: (n) => { storyIdx = n; }, STORY_MARK, GARAGE, DOCKS, corner, starter, get car() { return player.car; }, get mission() { return mission; }, setDay: (t) => { dayT = t; }, wantedSet: (w) => { wanted = w; } };
+window.__debug = { renderer, sees, groundAt, get aimTarget() { return aimTarget; }, get base() { return player.base; }, get openMenu() { return menuOpen; }, PLANS, interiors, insideOf, rayWalls, wayTo, peds, inv, setDay: (v) => { dayT = v; }, get wanted() { return wanted; }, crime, get nearUse() { return nearUse; }, get robbing() { return robbing; }, get vehicles() { return vehicles; }, makeVehicle, spawnPed, clerks, player, camera, scene, sync, get pgun() { return pgun; }, startReload, setGfx: (v) => { gfx = v; applyGfx(); }, setDriverMesh, step: (n, dt = 1 / 30) => { for (let k = 0; k < n; k++) update(dt); }, RAMPS, SHOPS, ARMORY_SHOP, MYGARAGE, LAND, openArmory, openGarage, get robbing() { return robbing; }, setMap: (v) => { mapOpen = v; }, clearMission: () => { cleanupMission(); mission = null; dialog.t = 0; }, marisol, vance, inv, pickups, get peds() { return peds; }, player, spawnGang, setStory: (n) => { storyIdx = n; }, STORY_MARK, GARAGE, DOCKS, corner, starter, get car() { return player.car; }, get mission() { return mission; }, setDay: (t) => { dayT = t; }, wantedSet: (w) => { wanted = w; } };
 
 const weather104=scenic({renderer,scene,sun,resize,game:'bay',composer,aoPass,camera,update:c=>{gfx=Math.min(2,c.q);applyGfx();glowOn=c.lighting;blobMat.visible=!c.shadows}});
