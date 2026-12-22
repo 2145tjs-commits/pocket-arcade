@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.89 - Backrooms 6.29: Level 94 is now only the field, its grass and its own crooked houses, from the first step. The town, cars and trucks made for it, fountain, loose furniture and speaker music are gone. Wind and recorded footsteps instead. Houses hide you from the Animations at night.
+
 v12.88 - Backrooms 6.28: every level now has No Diving's look. Peeling paper, damp, mould and rust stains, puddles that reflect, haze lit by the lamps, sun through the Poolrooms' skylights, new pool tiles, and a body camera picture with deeper contrast. Low graphics leaves the grime out.
 
 v12.87 - New game: No Diving. Recovered body camera footage from an endless abandoned swimming pool, on a new engine written for it: path-traced light, sun through haze, moving water that throws light back on the walls, doorways that are not where you left them, and echoes worked out from each room's size.

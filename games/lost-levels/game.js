@@ -610,7 +610,7 @@ function buildTextures(images) {
     1: ['FIND THE GREEN SIGN', 'BLACK DOOR = WAY DOWN', 'FOLLOW THE ARROWS'],
     2: ['CLIMB THE LIT LADDER', 'THE WAY OUT IS UP', 'ARROWS -> LADDER'],
     3: ['SWIM FOR THE LIGHT', 'THE WHITE DOORWAY'],
-    4: ['GO TO THE CASTLE', 'INSIDE BEFORE DARK', 'THE HOUSES ARE SAFE', 'SMILE FOR THE CAMERA', 'IT MOVES WHEN YOU BLINK'],
+    4: ['ONE DOOR IS OPEN', 'GET OUT BEFORE DARK', 'KEEP A HOUSE BETWEEN YOU', 'THEY MOVE ON TWOS', 'STAY LOW IN THE GRASS'],
     5: ['THE LIGHTS GO OUT', 'KEEP MOVING IN THE DARK', 'THE IVY HIDES THE ARROWS', 'FOLLOW THE ARROWS', 'IT GROWS BACK'],
     6: ['=)', 'JOIN THE PARTY =)', "DON'T FORGET TO SMILE", 'HAPPY BIRTHDAY =)', 'THE EXIT IS NOT FUN', 'STAY FOR CAKE'],
     7: ['RUN FOR YOUR LIFE', 'RUN', "DON'T STOP", "DON'T LOOK BACK", 'KEEP RUNNING', 'IT IS RIGHT BEHIND YOU'],
@@ -692,10 +692,10 @@ const LEVELS = [
     bake: { amb: 0.004, I: 1.8, r0: 1.5, R: 9, col: [1, 0.62, 0.32] }, darkT: 0.54, wall: 'rust', floor: 'rustPlate', ceil: 'rustCeil', trim: 0x2a1c12, exitDist: 22, spawn: 28, speed: 4.3, notes: [5, 6], surface: 'metal', hum: 0.25, water: 0.012, battery: 0.02, dark: true },
   { name: 'LEVEL 37', sub: 'The Poolrooms', cs: 4, wh: 3.4, fog: 0xd8f0f4, fogD: 0.022, hemi: [0xe8fbff, 0xa8dce6, 0.7], amb: 0.18, light: 0xf2fbff, lightI: 1.5, lightD: 10,
     bake: { amb: 0.02, I: 0.40, r0: 3, R: 9, col: [1, 0.98, 0.88] }, darkT: 0.8, wall: 'tile', floor: 'tile', ceil: 'tile', trim: 0xd0dde0, exitDist: 16, spawn: 1e9, speed: 0, notes: [7], surface: 'tile', hum: 0, water: 0, battery: 0, dark: false },
-  // Level 94: outdoors. Grass hills and a little clay town under a blue sky, a castle floating over the way out.
+  // Level 94: outdoors. The field Theo and Emery sent: grass hills with its crooked houses under a blue sky.
   // Everything looks hand-made and moves on twos, like stop motion. Safe by day; after sunset an Animation comes out.
   { name: 'LEVEL 94', sub: 'Motion', cs: 6, wh: 3.0, fog: 0xcfe6ff, fogD: 0.0062, hemi: [0xdff0ff, 0x6f9a52, 18], amb: 0.5, light: 0xfff4d6, lightI: 0, lightD: 10,
-    bake: { amb: 0.42, I: 0, r0: 1, R: 1, col: [1, 0.97, 0.92] }, darkT: 9, wall: 'clay', floor: 'grass', ceil: 'clay', trim: 0x8a5a36, exitDist: 15, spawn: 1e9, hint: 'One of the houses on the hills leads out: its door stands open on light. After dark, hide indoors.', speed: 4.6, notes: [], surface: 'grass', hum: 0, water: 0.012, battery: 0.008, dark: false, outdoor: true },
+    bake: { amb: 0.42, I: 0, r0: 1, R: 1, col: [1, 0.97, 0.92] }, darkT: 9, wall: 'clay', floor: 'grass', ceil: 'clay', trim: 0x8a5a36, exitDist: 15, spawn: 1e9, hint: 'One of the houses on the hills leads out: its door stands open on light. After dark, stay low and keep a house between you and them.', speed: 4.6, notes: [], surface: 'grass', hum: 0, water: 0.012, battery: 0.008, dark: false, outdoor: true },
   // Level 0.1: the yellow rooms gone to seed. Moss underfoot, grass and ivy up the walls, warm bulbs instead of tubes, and now and then every light dies at once
   { name: 'LEVEL 0.1', sub: 'Overgrowth', base: 0, cs: 3.6, wh: 2.85, fog: 0xa9b06a, fogD: 0.028, hemi: [0xfff0c8, 0x6a7a3a, 1.05], amb: 0.34, light: 0xffc98a, lightI: 3.8, lightD: 11,
     bake: { amb: 0.07, I: 3.3, r0: 1.4, R: 8.8, col: [1, 0.84, 0.58] }, darkT: 0.62, wall: 'wallpaper', floor: 'moss', ceil: 'ceiling', trim: 0x5a4a28, exitDist: 20, spawn: 60, speed: 3.7, notes: [8], surface: 'grass', hum: 0.55, water: 0.016, battery: 0.014, soda: 0.008, ration: 0.002, dark: false, words: 5, grade: 5, hint: 'The lights go out. Keep moving.' },
@@ -876,7 +876,7 @@ function pillar(i, j) {
   if (L.run) return 0; // Level !'s obstacles are its own (runlevel.js)
   if (nearStart(i, j) || nearExit(i, j)) return 0;
   if (LV === 0) return chash(20, i, j) < 0.035 ? 0.32 : 0;
-  if (LV === 4) return MOTION.tree(i, j); // a lollipop tree in a garden
+  if (LV === 4) return 0;
   if (LV === 1) return ((i & 1) === 0 && (j & 1) === 0) ? 0.5 : 0;
   if (LV === 2) return boilerCenter(i, j) ? 0.85 : 0; // a boiler
   if (LV === 3) { if (abyss(i, j)) return mod(i, 4) === 2 && mod(j, 4) === 2 ? 1.6 : 0; const z = poolZone(i, j); return z === 3 ? (mod(i, 2) === 0 && mod(j, 2) === 0 ? 0.34 : 0) : z === 2 && chash(20, i, j) < 0.03 ? 0.4 : 0; }
@@ -942,14 +942,8 @@ function inHole(x, z) {
   }
   return false;
 }
-// Level 94: little clay houses, denser in the town patches, each with one doorway (a gap you walk through) and a roof
-function house(i, j) {
-  if (LV === 4) return MOTION.isHouse(i, j);
-  if (LV !== 4 || (Math.abs(i) <= 1 && Math.abs(j) <= 1) || nearExit(i, j)) return false;
-  const town = smooth((cnoise(i * 0.11, j * 0.11, 5) - 0.42) * 4);
-  return chash(150, i, j) < 0.04 + town * 0.3;
-}
-const houseDoor = (i, j) => (LV === 4 ? MOTION.houseDoor(i, j) : Math.floor(chash(151, i, j) * 4)); // 0 east, 1 west, 2 north, 3 south
+const house = () => false; // Level 94's houses are the field's own, placed by motion.js
+const houseDoor = (i, j) => Math.floor(chash(151, i, j) * 4); // 0 east, 1 west, 2 north, 3 south
 function doorEdge(kind, i, j) {
   if (kind === 0) return (house(i, j) && houseDoor(i, j) === 0) || (house(i + 1, j) && houseDoor(i + 1, j) === 1);
   return (house(i, j) && houseDoor(i, j) === 2) || (house(i, j + 1) && houseDoor(i, j + 1) === 3);
@@ -1925,56 +1919,7 @@ function blob(b, cx, cy, cz, rx, ry, rz, k, detail = 1) {
   }
   g.dispose();
 }
-function tree94(B, x, z, i, j) {
-  const h = 1.6 + chash(159, i, j) * 0.6;
-  cylinder(B.bark, x, 0, z, x, h, z, 0.17, 1);
-  blob(B.leaf, x, h + 0.85, z, 1.25, 1.05, 1.25, i * 31 + j);
-  blob(B.leaf, x + 0.55, h + 0.3, z + 0.35, 0.75, 0.6, 0.75, i * 17 + j * 3);
-}
 const WIN_UV = [[0, 0], [1, 0], [1, 1], [0, 1]];
-function town94(B, i, j, x0, z0, x1, z1, t, wh, pr) {
-  const cs = L.cs, xm = (x0 + x1) / 2, zm = (z0 + z1) / 2;
-  if (house(i, j)) {
-    // a gable roof with an overhang, the two triangle ends filled in with siding
-    const rh = 1.5 + chash(152, i, j) * 0.6, o = 0.35, eave = wh - 0.08;
-    if (chash(153, i, j) < 0.5) {
-      face(B.roof, [[x0 - o, eave, z1 + o], [x1 + o, eave, z1 + o], [x1 + o, wh + rh, zm], [x0 - o, wh + rh, zm]], [0, 1, 1]);
-      face(B.roof, [[x1 + o, eave, z0 - o], [x0 - o, eave, z0 - o], [x0 - o, wh + rh, zm], [x1 + o, wh + rh, zm]], [0, 1, -1]);
-      for (const [x, sx] of [[x1 + t, 1], [x0 - t, -1]]) face(B.wall, [[x, wh, z0 - t], [x, wh, z1 + t], [x, wh + rh, zm], [x, wh + rh, zm]], [sx, 0, 0]);
-    } else {
-      face(B.roof, [[x1 + o, eave, z0 - o], [x1 + o, eave, z1 + o], [xm, wh + rh, z1 + o], [xm, wh + rh, z0 - o]], [1, 1, 0]);
-      face(B.roof, [[x0 - o, eave, z1 + o], [x0 - o, eave, z0 - o], [xm, wh + rh, z0 - o], [xm, wh + rh, z1 + o]], [-1, 1, 0]);
-      for (const [z, sz] of [[z1 + t, 1], [z0 - t, -1]]) face(B.wall, [[x0 - t, wh, z], [x1 + t, wh, z], [xm, wh + rh, z], [xm, wh + rh, z]], [0, 0, sz]);
-    }
-    // a window on the outside of each wall that isn't the doorway or shared with the house next door (they light up at night)
-    const door = houseDoor(i, j);
-    for (const [side, ni, nj] of [[0, 1, 0], [1, -1, 0], [2, 0, 1], [3, 0, -1]]) {
-      if (side === door || house(i + ni, j + nj)) continue;
-      const w = 0.6, y0 = 1.15, y1 = 2.1, e = t + 0.025;
-      if (ni) { const x = ni > 0 ? x1 + e : x0 - e; face(B.win, [[x, y0, zm - w], [x, y0, zm + w], [x, y1, zm + w], [x, y1, zm - w]], [ni, 0, 0], 1, WIN_UV); }
-      else { const z = nj > 0 ? z1 + e : z0 - e; face(B.win, [[xm - w, y0, z], [xm + w, y0, z], [xm + w, y1, z], [xm - w, y1, z]], [0, 0, nj], 1, WIN_UV); }
-    }
-    return;
-  }
-  if (pr) { tree94(B, xm, zm, i, j); return; }
-  const r = chash(156, i, j);
-  if (r < 0.12) { // bushes
-    const bx = x0 + 0.9 + chash(157, i, j) * (cs - 1.8), bz = z0 + 0.9 + chash(158, i, j) * (cs - 1.8);
-    blob(B.leaf, bx, 0.3, bz, 0.62, 0.45, 0.62, i * 7 + j); blob(B.leaf, bx + 0.45, 0.24, bz + 0.25, 0.42, 0.34, 0.42, i * 7 + j + 3);
-  } else if (r < 0.17) { // a street lamp, lit after dark
-    const lx = x0 + 0.5, lz = z0 + 0.5;
-    cylinder(B.paint, lx, 0, lz, lx, 3.1, lz, 0.06, 0.35); blob(B.glow, lx, 3.28, lz, 0.22, 0.24, 0.22, 5, 1);
-  } else if (r < 0.23) { // a picket fence along the south side of the cell
-    const z = z0 + 0.3;
-    for (let x = x0 + 0.35; x < x1 - 0.25; x += 0.34) cylinder(B.paint, x, 0, z, x, 0.85, z, 0.045, 1);
-    cylinder(B.paint, x0 + 0.3, 0.35, z, x1 - 0.3, 0.35, z, 0.035, 0.95); cylinder(B.paint, x0 + 0.3, 0.68, z, x1 - 0.3, 0.68, z, 0.035, 0.95);
-  } else if (r < 0.26) { // a mailbox
-    cylinder(B.bark, xm + 1.4, 0, zm + 1.4, xm + 1.4, 1.0, zm + 1.4, 0.05, 1); blob(B.roof, xm + 1.4, 1.12, zm + 1.4, 0.18, 0.15, 0.3, 3, 1);
-  } else if (r < 0.33) { // a patch of flowers
-    for (let k = 0; k < 7; k++) { const fx = xm - 1.2 + chash(160 + k, i, j) * 2.4, fz = zm - 1.2 + chash(167 + k, i, j) * 2.4; cylinder(B.leaf, fx, 0, fz, fx, 0.36, fz, 0.016, 1); blob(k % 2 ? B.roof : B.paint, fx, 0.42, fz, 0.09, 0.07, 0.09, k, 0); }
-  }
-}
-
 /* ================= chunks ================= */
 const N = 8; // cells per chunk side
 const chunks = new Map();
@@ -2093,8 +2038,7 @@ function* buildChunkGen(cx, cz) {
       }
     }
     const pr = pillar(i, j);
-    if (LV === 4) { town94(B, i, j, x0, z0, x1, z1, t, wh, pr); MOTION.decor(B, i, j); }
-    else if (pr && L.run) junkPile(B, i, x0 + cs / 2, z0 + cs / 2, pr);
+    if (pr && L.run) junkPile(B, i, x0 + cs / 2, z0 + cs / 2, pr);
     else if (pr && LV === 2) boiler(B, x0 + cs / 2, z0 + cs / 2, wh, i, j);
     else if (pr) { const mx = x0 + cs / 2, mz = z0 + cs / 2; wallBox(B.wall, mx - pr, mz - pr, mx + pr, mz + pr, fy, wh, ts);
       if (LV === 0)trimBox(B.trim,mx-pr-.019,mz-pr-.019,mx+pr+.019,mz+pr+.019,.12);
@@ -3373,7 +3317,7 @@ const lerpAngle = (a, b, t) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - M
 
 /* ================= props, bounced light, moths ================= */
 const PROPS = createProps({ L: () => L, LID: () => LID, LV: () => LV, chash, mod, edge, floorAt, pillar, nearStart, nearExit, abyss, closet, poolCell, poolSteps, pit: pitCell, crawl: crawlHole, rack: rackEdge, boiler: boilerRoom, warehouse, office: officeLayout, baked: (m) => bakedMat(m),
-  fieldBusy: (i, j) => { const M = MOTION.M; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (M.round?.get((i + a) + ',' + (j + b))?.some((o) => !o.prop)) return true; return MOTION.isHouse(i, j) || !!MOTION.tree(i, j) || Math.hypot((i + 0.5) * L.cs - M.C.x, (j + 0.5) * L.cs - M.C.z) < 10; },
+  fieldBusy: (i, j) => { const M = MOTION.M; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (M.round?.get((i + a) + ',' + (j + b))?.some((o) => !o.prop)) return true; return Math.hypot((i + 0.5) * L.cs - M.C.x, (j + 0.5) * L.cs - M.C.z) < 10; },
   fieldSolid: (x, z, r, h) => { const M = MOTION.M, k = Math.floor(x / L.cs) + ',' + Math.floor(z / L.cs); let a = M.round.get(k); if (!a) M.round.set(k, (a = [])); a.push({ x, z, r, y1: floorAt(x, z) + h, prop: true }); } });
 let surfAlb = null, surfKey = '';
 function surfaceAlbedo() { // the average colour of this level's walls, floor and ceiling, read off their own textures
@@ -3410,7 +3354,7 @@ function updateMoths(dt) {
 MOTHS.flap = { value: 0 };
 
 /* ================= player ================= */
-// Level 94: hills, town, fields, castle and the Animations (motion.js)
+// Level 94: the field and the Animations (motion.js)
 const MOTION = createMotion({ THREE, get scene() { return scene; }, get TX() { return TX; }, get fieldHouse() { return fieldHouse; }, chash, box3, cylinder, quadN: (b, P, n, uv, c) => quadN(b, P, n, uv || FULL_UV, c || [1, 1, 1, 1]), nearExit: (i, j) => nearExit(i, j),
   seed: () => seed, get player() { return player; }, mobile: TIER.mobile, time: () => levelTime, toast: (t, d) => toast(t, d), die: (r) => die(r), meet: (id) => meet(id), rec: (g, o) => rec(g, o), los: (a, b, c, d) => losFast(a, b, c, d), bfs: (a, b, c, d, R) => bfs(a, b, c, d, R),
   audio: () => (AC && master && acoustics && noiseBuf ? { AC, master, send: acoustics.send, noiseBuf } : null) });
@@ -3597,7 +3541,6 @@ function updatePlayer(dt) {
   const wantSprint = keys.has('ShiftLeft') && f > 0 && !p.crouch && p.stamina > 0;
   const mon = iAmMonster();
   let speed = mon ? (wantSprint ? 6.2 : 3.9) : p.crouch ? 1.2 : wantSprint ? (L.run ? 5.2 : 4.8) : 2.5; if (inWater) speed *= 0.6;
-  if (LV === 4 && MOTION.inPit(p.x, p.z, p.y)) speed *= 0.55; // wading through the balls
   if (L.run && !DEV.on) { if (p.slideT > 0) speed = 1.2 + (p.slideV - 1.2) * clamp(p.slideT / 0.8, 0, 1) ** 0.7; if (p.tripT > 0) speed *= 0.35; if (p.softT > 0) speed *= 0.78; }
   const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
   let mx = fx * f + rx * s, mz = fz * f + rz * s; const ml = Math.hypot(mx, mz); if (ml > 0) { mx /= ml; mz /= ml; }
@@ -3648,7 +3591,7 @@ function updatePlayer(dt) {
   const sway=bobOn?Math.sin(phase)*gait*.022:0;
   p.roll=lerp(p.roll||0,bobOn?clamp(-(p.vx*rx+p.vz*rz)*.006,-.018,.018)+sway*.3:0,1-Math.exp(-6*dt));
   const nod=bobOn?Math.cos(phase*2)*gait*.0028+breath*.55-p.heel*.19:0;
-  const eyeY=Math.min(LV===4?1e9:mon?L.wh-.12:L.wh-(L.overhead||0)-.08,p.y+(p.jy||0)+p.h+bob); // Level 94 has hills and a castle 27 m up: no ceiling cap there
+  const eyeY=Math.min(LV===4?1e9:mon?L.wh-.12:L.wh-(L.overhead||0)-.08,p.y+(p.jy||0)+p.h+bob); // Level 94 has hills: no ceiling cap there
   camera.position.set(p.x+rx*sway,DEV.on?p.y+p.h:eyeY,p.z+rz*sway);
   camera.rotation.set(p.pitch+nod,p.yaw,p.roll,'YXZ');
   { // handheld: the camera is carried by someone, not mounted. A slow drift, a roll when you turn quickly, more when you run
@@ -3912,6 +3855,7 @@ function sfxStep(surface, run, crouch) {
   const v=(run?1:crouch ? .35:.68)*(.89+Math.random()*.22);
   const pan=(footSide*=-1)*.14,hz=95+Math.random()*17;
   if (rec(STEP_REC[surface] || 'stone', { vol: (surface === 'carpet' ? 0.75 : 0.5) * v, rate: run ? 1.05 : crouch ? 0.93 : 1, pan, vary: 0.06, freq: crouch ? 2400 : 0 })) {
+    if (surface === 'grass') return; // in the grass, the recording and nothing else
     tone(62 + Math.random() * 10, 0.09, 'sine', 0.06 * v, 42, pan); // your weight landing
     if (run) { burstNoise(0.13, 1500 + Math.random() * 600, 0.03 * v, 'bandpass', 0.8, -pan); if (Math.random() < 0.5) burstNoise(0.05, 4200, 0.012 * v, 'bandpass', 3, -pan); } // the suit and the kit on it
     return;
@@ -4177,7 +4121,7 @@ function updateAudio(dt) {
 }
 
 
-/* ================= Level 94: sky, sun, far hills, the floating castle ================= */
+/* ================= Level 94: sky, sun, far hills ================= */
 let motionTick = true;
 const OUT = { group: null, castle: null, fog: new THREE.Color(0xcfe6ff), night: 0, told: false, tick: 0, clouds: [],
   dayTop: new THREE.Color(0x4f9dff), dayBot: new THREE.Color(0xd2ebff), nightTop: new THREE.Color(0x070b26), nightBot: new THREE.Color(0x2a2452) };
@@ -4213,28 +4157,6 @@ function buildOutdoors() {
   const gt = TX.grass.clone(); gt.needsUpdate = true; gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(160, 160);
   const ground = new THREE.Mesh(new THREE.CircleGeometry(700, 48), new THREE.MeshLambertMaterial({ map: gt, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; g.add(ground); OUT.groundTex = gt;
-  // the castle, floating over the way out on a hill you can see through
-  const c = new THREE.Group(); c.visible = false; scene.add(c); OUT.castle = c;
-  const lam = (col) => new THREE.MeshLambertMaterial({ color: col, flatShading: true, fog: false });
-  const rock = new THREE.Mesh(new THREE.ConeGeometry(11, 14, 9), lam(0x8a6a4a)); rock.rotation.x = Math.PI; rock.position.y = 27; c.add(rock);
-  const lawn = new THREE.Mesh(new THREE.CylinderGeometry(11.4, 11, 1.4, 9), lam(0x6fbf55)); lawn.position.y = 34.6; c.add(lawn);
-  const keep = new THREE.Mesh(new THREE.BoxGeometry(8, 7, 8), lam(0xf4c6d2)); keep.position.y = 38.8; c.add(keep);
-  for (let k = 0; k < 16; k++) { const side = k >> 2, t = (k % 4) / 3 - 0.5, m = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), lam(0xf4c6d2)); const along = t * 6.4; m.position.set(side < 2 ? along : (side === 2 ? -4 : 4), 42.8, side < 2 ? (side === 0 ? -4 : 4) : along); c.add(m); }
-  const winM = lam(0x3a3050);
-  for (const [x, z, ry] of [[0, 4.02, 0], [0, -4.02, 0], [4.02, 0, Math.PI / 2], [-4.02, 0, Math.PI / 2]]) for (const dx of [-2, 2]) { const w = new THREE.Mesh(new THREE.BoxGeometry(1, 1.6, 0.1), winM); w.position.set(x + (ry ? 0 : dx), 39.5, z + (ry ? dx : 0)); w.rotation.y = ry; c.add(w); }
-  for (const [x, z] of [[-4.4, -4.4], [4.4, -4.4], [-4.4, 4.4], [4.4, 4.4]]) {
-    const tw = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.7, 11, 10), lam(0xe6d6f8)); tw.position.set(x, 40.5, z); c.add(tw);
-    const rf = new THREE.Mesh(new THREE.ConeGeometry(2.1, 4.2, 10), lam(0xe0525e)); rf.position.set(x, 48.1, z); c.add(rf);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2, 6), lam(0x444444)); pole.position.set(x, 51.1, z); c.add(pole);
-    const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.8), new THREE.MeshLambertMaterial({ color: 0xffd23f, side: THREE.DoubleSide, fog: false })); flag.position.set(x + 0.7, 51.6, z); c.add(flag);
-  }
-  const main = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.5, 15, 12), lam(0xfff0c8)); main.position.y = 45; c.add(main);
-  const mr = new THREE.Mesh(new THREE.ConeGeometry(3.1, 6.5, 12), lam(0x5a7bd8)); mr.position.y = 55.7; c.add(mr);
-  const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.13, roughness: 0.08, depthWrite: false, fog: false, side: THREE.DoubleSide }));
-  hill.scale.set(13, 21, 13); c.add(hill);
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.3, 27, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, toneMapped: false }));
-  beam.position.y = 13.5; c.add(beam);
-  c.traverse((o) => { o.userData.noShadow = true; });
 }
 // the day runs out: after about a minute and a half the sky goes to dusk, then night, and the windows light up
 function updateOutdoors(dt) {
@@ -4250,7 +4172,6 @@ function updateOutdoors(dt) {
   for (const cl of OUT.clouds) cl.material.opacity = lerp(0.95, 0.18, n);
   OUT.sunSprite.material.opacity = 1 - n;
   if (n > 0.04 && !OUT.told) { OUT.told = true; toast('The sun is going down. The Animations come out at night.', 4); }
-  if (OUT.castle) OUT.castle.visible = false; // the castle you can walk into replaces the old one
   if (LV === 4) MOTION.update(dt, n, state);
   // stop motion: the clay "boils" and things move 12 times a second
   OUT.tick += dt; motionTick = false;
@@ -4287,7 +4208,6 @@ function buildGrass() {
         vec4 wb = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         vec4 wp = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
         float hh = hillH(wb.xz); wb.y += hh; wp.y += hh;                        // up and over the hills
-        wp.y = wb.y + (wp.y - wb.y) * townBlade(wb.xz);                          // none on the streets
         float H = length(instanceMatrix[1].xyz), t = position.y, k = t * t;
         float h1 = fract(sin(dot(wb.xz, vec2(12.9898, 78.233))) * 43758.5453);
         // wind: a slow swell rolling across the field, a quicker flutter, and gusts
@@ -4381,7 +4301,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   else if (L.run) exitCell = { i: L.exitDist, j: 0 };
   else { const a = Math.random() * Math.PI * 2, d = L.exitDist + Math.floor(Math.random() * 5); exitCell = { i: Math.round(Math.cos(a) * d), j: Math.round(Math.sin(a) * d) }; }
   if (L.run) { RUNL.setup(seed, !!cp?.respawn); exitCell = RUNL.exitCell(); } else RUNL.stop();
-  if (LV === 4) { const keepCp = !!cp?.respawn && MOTION.M.cp; MOTION.setup(exitCell); MOTION.M.cp = keepCp; } else { MOTION.hide(false); MOTION.stop(); }
+  if (LV === 4) MOTION.setup(exitCell); else { MOTION.hide(false); MOTION.stop(); }
   if (LV === 3 && !netExit) exitCell = { i: Math.round(exitCell.i / 4) * 4 + 1, j: Math.round(exitCell.j / 4) * 4 + 1 }; // Level 3: in open water, one cell off two walkways
   MAPMEMO.big.clear(); MAPMEMO.closet.clear(); // halls and closets depend on where the exit is
   POOLMEMO.zone.clear(); POOLMEMO.cell.clear(); POOLMEMO.steps.clear(); // so do Level 37's pools and steps
@@ -4416,7 +4336,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
     if(choices.length)player.yaw=Math.atan2(-choices[0][0],-choices[0][1])+.136;
   }
   if (L.run) { const sp = RUNL.spawn(); player.x = sp.x; player.z = sp.z; player.yaw = sp.yaw; player.pitch = 0; }
-  if (LV === 4 && MOTION.M.cp) { const sp = MOTION.gateSpawn(); player.x = sp.x; player.z = sp.z; player.y = sp.y; player.yaw = sp.yaw; player.pitch = 0; } // caught in the castle: back at its gate // down the hall, away from what's coming (or just past the last fire door)
+   // down the hall, away from what's coming (or just past the last fire door)
   FV.lastYaw=player.yaw;FV.lastPitch=player.pitch;FV.lag.set(0,0);player.roll=player.heel=0;
   if (hallMesh) hallMesh.visible=false;
   clearSmilers(); nightshot = false; irLight.intensity = 0;
@@ -4445,7 +4365,7 @@ function setupLevel(n, keepInventory = true, netSeed = 0, netExit = null, cp = n
   if (!networkSession && !online()) save.reached = Math.max(save.reached || 0, ORDER.indexOf(n));
   levelTime = cp?.retry ? 0 : cp?.levelTime || 0; graceT = cp?.respawn ? 4 : 0; fadeLen = cp?.respawn ? 0.2 : 1; camShake = 0; DEATH = null;
   if (GRASS.mesh) { GRASS.mesh.visible = !!L.outdoor; GRASS.cx = GRASS.cz = 1e9; }
-  if (OUT.group) { OUT.group.visible = OUT.castle.visible = !!L.outdoor; OUT.told = false; OUT.tick = 0; if (L.outdoor) { OUT.castle.position.set((exitCell.i + 0.5) * L.cs, 0, (exitCell.j + 0.5) * L.cs); updateOutdoors(0); } }
+  if (OUT.group) { OUT.group.visible = !!L.outdoor; OUT.told = false; OUT.tick = 0; if (L.outdoor) { updateOutdoors(0); } }
   if (tallMesh) { if (!tallMesh.userData.face) toonFace(tallMesh); tallMesh.userData.face.visible = !!L.outdoor; }
   PROPS.reset(); clearMoths();
   GI.begin(!software && ArcQuality.lighting && !L.outdoor && !L.lightsOut);
@@ -4845,7 +4765,7 @@ function drawHUD() {
     g.shadowBlur=5;g.shadowColor='#100b04';g.shadowOffsetY=2;g.textAlign='center';
     g.font='bold 13px "Courier New",monospace';g.fillStyle='#ffda79';g.fillText(L.name.split('').join(' '),W/2,cy-33);
     g.font=Math.min(48,W*.11)+'px Tape,sans-serif';g.fillStyle='#fffbed';g.fillText(L.sub.toUpperCase(),W/2,cy+3);
-    g.font='600 14px system-ui';g.fillText(L.hint||['Follow the red arrows.','Keep quiet. It hears you.','Find the ladder under a lit hatch.','Stay on the walkways.','Reach the castle before dark.'][LV],W/2,cy+39);
+    g.font='600 14px system-ui';g.fillText(L.hint||['Follow the red arrows.','Keep quiet. It hears you.','Find the ladder under a lit hatch.','Stay on the walkways.','Find the open door before dark.'][LV],W/2,cy+39);
     g.restore();
   }
   if (metCard && state === 'play' && !online()) { // a caption the first time something hunts you
