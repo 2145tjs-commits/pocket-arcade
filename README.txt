@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.93 - Palmetto Heat 1.3: every building in Port Solace is open. Walk into homes, apartments, hotels, offices, cafes, bars, laundromats, shops, the armory, the police station, the hospital and the airport, with real rooms, furniture and people inside. Sleep in beds to heal, raid fridges, empty tills and search drawers, but the cops now come through the doors after you. The rifle is now a detailed AK-74 with four finishes and the pistol is a Glock 19, both with working reloads.
+
 v12.92 - Backrooms 6.31: walk into about a hundred houses in Level 94, with furnished rooms lit through their windows. New Poolrooms water: true rings and wakes that bounce off walls, bend reflections and throw light on the floor and ceiling. Every level has scanned clutter, fallen plaster and ceiling tiles; Level 0.1 grows real grass, Level Fun has aged wallpaper, Level ! has real wood doors.
 
 v12.91 - Backrooms 6.30: Level 94 rebuilt to look real. Thick grass out to the far hills that leans in tussocks, moves with the wind and parts round your legs; photographed day, sunset and night skies; a sun that casts shadows; the houses in scanned painted boards and clay tiles with glass that reflects the sky.
