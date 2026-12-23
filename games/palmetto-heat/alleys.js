@@ -3,6 +3,8 @@
 import * as THREE from "./vendor/three.module.js";
 import { mergeGeometries } from "../stormfall/vendor/utils/BufferGeometryUtils.js";
 
+import { onBrick } from "./brick.js";
+
 export const ALLEY = 5; // metres from wall to wall
 const rng = (s) => () => { s |= 0; s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const pick = (a, r) => a[Math.floor(r() * a.length)];
@@ -104,7 +106,7 @@ function quad(F, u, y, w, h, cell, out) {
 }
 export function makeAlleys(scene, blocks) {
   const r = rng(4242), chunks = new Map(), colliders = [], spots = [], list = [], glows = [];
-  const chunk = (x, z) => { const k = Math.floor(x / 120) + "," + Math.floor(z / 120); if (!chunks.has(k)) chunks.set(k, { solid: [], shiny: [], art: [], floor: [], brick: [], pud: [], bulb: [], glow: [], x: (Math.floor(x / 120) + 0.5) * 120, z: (Math.floor(z / 120) + 0.5) * 120 }); return chunks.get(k); };
+  const chunk = (x, z) => { const k = Math.floor(x / 120) + "," + Math.floor(z / 120); if (!chunks.has(k)) chunks.set(k, { solid: [], shiny: [], art: [], floor: [], pud: [], bulb: [], glow: [], x: (Math.floor(x / 120) + 0.5) * 120, z: (Math.floor(z / 120) + 0.5) * 120 }); return chunks.get(k); };
   const col = new THREE.Color();
   const paint = (g, c) => { col.set(c); const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let k = 0; k < n; k++) { a[k * 3] = col.r; a[k * 3 + 1] = col.g; a[k * 3 + 2] = col.b; } g.setAttribute("color", new THREE.BufferAttribute(a, 3)); return g; };
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S1 = new THREE.Vector3(1, 1, 1);
@@ -146,7 +148,6 @@ export function makeAlleys(scene, blocks) {
       if (!inAlley) { // the one street wall without windows is fair game too
         if (P.multi && P.entry && k === (P.entry.side + 1) % 4 && b.type === "city" && r() < 0.5) paintWall(chunk(mx, mz), F, 0.6, F.len - 0.6, b.district === "east" ? 0.35 : 0.6, true); continue; }
       const C = chunk(mx, mz); let u = 1.4;
-      { const g = quad(F, 0.02, 0, F.len - 0.04, 3.08, 0, 0.012), q = g.attributes.uv; q.setXY(0, 0, 0); q.setXY(1, F.len / 2, 0); q.setXY(2, F.len / 2, 1.54); q.setXY(3, 0, 1.54); C.brick.push(g); }
       paintWall(C, F, 0.5, F.len - 0.5, glades ? 0.25 : 0.68, glades);
       if (s.h > 9.5 && F.len > 8 && !glades && r() < 0.6) escape(C, F, F.len * (0.3 + r() * 0.4), s.h);
       if (F.len > 6 && r() < (glades ? 0.3 : 0.7)) { u = 2 + r() * (F.len - 4.5); const [x, z] = F.at(u, 0.72); if (!colliders.some((c) => Math.hypot(c.x - x, c.z - z) < 4.6)) dumpster(C, F, u); } // never two across from each other
@@ -169,16 +170,12 @@ export function makeAlleys(scene, blocks) {
     g.strokeStyle = "rgba(15,13,12,0.75)"; g.lineWidth = 1.6; for (let k = 0; k < 9; k++) { let x = q() * 512, y = q() * 512; g.beginPath(); g.moveTo(x, y); for (let j = 0; j < 9; j++) g.lineTo(x += (q() - 0.5) * 60, y += (q() - 0.3) * 40); g.stroke(); } g.fillStyle = "#b9b2a0"; for (let k = 0; k < 14; k++) { g.save(); g.translate(q() * 512, q() * 512); g.rotate(q() * 6); g.fillRect(0, 0, 5 + q() * 9, 4 + q() * 5); g.restore(); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; })();
   const glowT = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), G = g.createRadialGradient(32, 32, 1, 32, 32, 32); G.addColorStop(0, "rgba(255,214,150,0.9)"); G.addColorStop(0.4, "rgba(255,190,110,0.32)"); G.addColorStop(1, "rgba(255,170,90,0)"); g.fillStyle = G; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
-  const brick = (() => { const c = document.createElement("canvas"); c.width = c.height = 512; const g = c.getContext("2d"), q = rng(31), w = 64, h = 512 / 26; // painted brick: shade and mortar only, so the wall keeps its colour
-    for (let j = 0; j < 26; j++) for (let i = -1; i < 9; i++) { const x = i * w + (j % 2) * 32, v = q(); g.fillStyle = v < 0.5 ? `rgba(20,12,8,${0.03 + v * 0.3})` : `rgba(255,240,220,${(v - 0.5) * 0.28})`; g.fillRect(x + 1.5, j * h + 1.5, w - 3, h - 3); g.fillStyle = "rgba(255,255,255,0.13)"; g.fillRect(x + 1.5, j * h + 1.5, w - 3, 1.5); g.fillStyle = "rgba(10,6,4,0.36)"; g.fillRect(x - 1.5, j * h, 3, h); }
-    g.fillStyle = "rgba(10,6,4,0.36)"; for (let j = 0; j <= 26; j++) g.fillRect(0, j * h - 1.5, 512, 3); for (let k = 0; k < 26; k++) { const x = q() * 512, G = g.createLinearGradient(0, 0, 0, 512); G.addColorStop(0, "rgba(15,10,6,0)"); G.addColorStop(1, `rgba(15,10,6,${0.12 * q()})`); g.fillStyle = G; g.fillRect(x, 0, 6 + q() * 40, 512); }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; })();
-  const mats = { brick: new THREE.MeshStandardMaterial({ map: brick, transparent: true, depthWrite: false, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.15 }), shiny: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32 }), floor: new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+  const mats = { solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.15 }), shiny: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32 }), floor: new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
     pud: new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.04, metalness: 0.25, transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
-    art: new THREE.MeshStandardMaterial({ map: T, transparent: true, depthWrite: false, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), bulb: new THREE.MeshBasicMaterial({ color: 0xffd9a0 }), glow: new THREE.MeshBasicMaterial({ map: glowT, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }) };
+    art: onBrick(new THREE.MeshStandardMaterial({ map: T, transparent: true, depthWrite: false, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })), bulb: new THREE.MeshBasicMaterial({ color: 0xffd9a0 }), glow: new THREE.MeshBasicMaterial({ map: glowT, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }) };
   for (const C of chunks.values()) {
     C.group = new THREE.Group(); scene.add(C.group);
-    for (const k of ["floor", "brick", "pud", "solid", "shiny", "art", "bulb", "glow"]) { if (!C[k].length) continue; const m = new THREE.Mesh(mergeGeometries(C[k].map((g) => (g.index ? g.toNonIndexed() : g))), mats[k]); m.userData.noShadow = true; m.receiveShadow = k !== "bulb" && k !== "glow"; m.castShadow = k === "solid" || k === "shiny"; if (k === "art") m.renderOrder = 1; if (k === "brick") m.renderOrder = -1; C.group.add(m); C[k] = null; }
+    for (const k of ["floor", "pud", "solid", "shiny", "art", "bulb", "glow"]) { if (!C[k].length) continue; const m = new THREE.Mesh(mergeGeometries(C[k].map((g) => (g.index ? g.toNonIndexed() : g))), mats[k]); m.userData.noShadow = true; m.receiveShadow = k !== "bulb" && k !== "glow"; m.castShadow = k === "solid" || k === "shiny"; if (k === "art") m.renderOrder = 1; C.group.add(m); C[k] = null; }
   }
   const fresh = []; // walls painted while you play
   return { list, colliders, spots, chunks,

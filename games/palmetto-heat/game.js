@@ -17,6 +17,7 @@ import { makeSky, makeGrass, makeTrees, wind } from "./nature.js";
 import { buildGun as buildArcadeGun, casingMesh } from "../stormfall/guns.js";
 import { loadGuns, realGun, AK_STYLES } from "./realguns.js";
 import { makeAlleys, ALLEY } from "./alleys.js";
+import { brickWalls, brickDepth, NATURAL } from "./brick.js";
 import { makeCrimes } from "./crimes.js";
 import { planBuilding, makeInteriors, roomOf, nextDoor, support, climb, levelIndex, BODY, GH as CEIL } from "./interiors.js";
 import { spawnDebris, updateDebris, makeFlash, reloadScript, shotScript, KICK, CASE } from "../stormfall/soldier.js";
@@ -165,6 +166,9 @@ const beachPalms = [];
         add(x + l, z + t, w - l - rr, d - t - bb, h, col, r() < (district === "east" ? 0.7 : 0.45) ? pick(NEON, r) : null);
       }
     }
+    // brick: raw clay on most of the city, painted brick on shops and the pastel beach hotels, plaster and timber elsewhere
+    const q = rng(i * 911 + j * 77 + 3);
+    if (district !== "glades" && type !== "estate" && type !== "airport" && type !== "hospital" && type !== "park") for (const s of b.buildings) { const k = q(), raw = type === "city" && k < (district === "east" ? 0.25 : 0.72); s.brick = raw ? 1 : 2; if (raw) s.color = pick(NATURAL, q); }
     BLK.set(`${i},${j}`, b); LAND_LIST.push(b);
   }
 })();
@@ -365,7 +369,7 @@ let glowOn = gfx > 0;
 function applyGfx() {
   if (grass) grass.setLevel(renderer.software ? 0 : gfx);
   if (sky && sky.low !== (gfx < 2)) { sky.low = gfx < 2; sky.lowDetail = gfx < 2; }
-  glowOn = gfx > 0; aoPass.enabled = gfx > 1; blobMat.visible = gfx <= 1; renderer.shadowMap.enabled = gfx > 1; sun.castShadow = gfx > 1;
+  brickDepth(gfx > 0); glowOn = gfx > 0; aoPass.enabled = gfx > 1; blobMat.visible = gfx <= 1; renderer.shadowMap.enabled = gfx > 1; sun.castShadow = gfx > 1;
   try { localStorage.setItem("neonbay3d-gfx", String(gfx)); } catch { /* storage off */ }
   scene.traverse((o) => { if (o.isMaterial) o.needsUpdate = true; if (o.material) for (const mm of [].concat(o.material)) mm.needsUpdate = true; });
 }
@@ -560,11 +564,11 @@ function windowCanvas(lit) {
 const trimMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 const lampMat = new THREE.MeshBasicMaterial({ color: 0xffe2a8, toneMapped: false });
 const signMats = [];
-const buildingMat = new THREE.MeshStandardMaterial({ map: windowCanvas(false), emissiveMap: windowCanvas(true), emissive: 0xffffff,
-  emissiveIntensity: 0, vertexColors: true, roughness: 0.85, metalness: 0.05 });
+const buildingMat = brickWalls(new THREE.MeshStandardMaterial({ map: windowCanvas(false), emissiveMap: windowCanvas(true), emissive: 0xffffff,
+  emissiveIntensity: 0, vertexColors: true, roughness: 0.85, metalness: 0.05 }));
 
 function mergeBoxes(list, uvMode) {
-  const pos = [], nor = [], uv = [], col = [], idx = [];
+  const pos = [], nor = [], uv = [], col = [], idx = [], brk = [];
   const c = new THREE.Color();
   for (const b of list) {
     const geo = new THREE.BoxGeometry(b.w, b.h, b.d);
@@ -574,11 +578,11 @@ function mergeBoxes(list, uvMode) {
     const skip = b.hollow ? 12 : 0; // a hollow box has no top or bottom
     for (let k = 0; k < p.count; k++) {
       pos.push(p.getX(k), p.getY(k), p.getZ(k)); nor.push(n.getX(k), n.getY(k), n.getZ(k));
-      col.push(c.r, c.g, c.b);
+      col.push(c.r, c.g, c.b); if (uvMode) brk.push(b.brick || 0);
       const face = Math.floor(k / 4);              // 0 +x, 1 -x, 2 +y, 3 -y, 4 +z, 5 -z
       if (!uvMode || b.plain || face === 2 || face === 3) uv.push(0.01, 0.01);
-      else if (face < 2) uv.push(u.getX(k) * (b.d / 16), u.getY(k) * (b.h / 13));
-      else uv.push(u.getX(k) * (b.w / 16), u.getY(k) * (b.h / 13));
+      else if (face < 2) uv.push(u.getX(k) * Math.max(1, Math.round(b.d / 3.8)) / 4, u.getY(k) * Math.max(1, Math.round(b.h / 3.3)) / 4); // whole windows only
+      else uv.push(u.getX(k) * Math.max(1, Math.round(b.w / 3.8)) / 4, u.getY(k) * Math.max(1, Math.round(b.h / 3.3)) / 4);
     }
     for (let k = 0; k < geo.index.count; k++) if (!skip || k < 12 || k >= 24) idx.push(geo.index.getX(k) + base);
     geo.dispose();
@@ -587,14 +591,17 @@ function mergeBoxes(list, uvMode) {
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); if (uvMode) g.setAttribute("aBrick", new THREE.Float32BufferAttribute(brk, 1));
   g.setIndex(idx);
   return g;
 }
 (function buildMeshes() {
   const boxes = [], trims = [], panes = [];
   for (const col of blocks) for (const b of col) for (const s of b.buildings) {
-    boxes.push({ x: s.x, y: CEIL, z: s.z, w: s.w, h: s.h - CEIL, d: s.d, color: s.color, hollow: true }, ...s.plan.hut, ...s.plan.cap); boxes.push(...s.plan.outer); panes.push(...s.plan.panes);
+    boxes.push({ x: s.x, y: CEIL, z: s.z, w: s.w, h: s.h - CEIL, d: s.d, color: s.color, hollow: true, brick: s.brick }, ...s.plan.hut, ...s.plan.cap); boxes.push(...s.plan.outer.map((o) => (o.brick ? { ...o, brick: s.brick } : o)));
+    if (s.brick && !s.trim) { // a stepped stone cornice along the top, and a stone band over the ground floor
+      const st = pick(["#cfc3ab", "#b9ad98", "#a79c8b", "#d8cfbd"], rng(Math.round(s.x * 7 + s.z * 13))); for (const [y, h, e] of [[s.h - 0.5, 0.2, 0.1], [s.h - 0.3, 0.16, 0.2], [s.h - 0.14, 0.18, 0.32], [3.02, 0.2, 0.09]]) boxes.push({ x: s.x - e, z: s.z - e, w: s.w + 2 * e, d: 0.6 + e, y, h, color: st, plain: true }, { x: s.x - e, z: s.z + s.d - 0.6, w: s.w + 2 * e, d: 0.6 + e, y, h, color: st, plain: true }, { x: s.x - e, z: s.z + 0.6, w: 0.6 + e, d: s.d - 1.2, y, h, color: st, plain: true }, { x: s.x + s.w - 0.6, z: s.z + 0.6, w: 0.6 + e, d: s.d - 1.2, y, h, color: st, plain: true });
+    } panes.push(...s.plan.panes);
     if (s.trim) {
       const t = 0.35, y = s.h - 0.2;
       trims.push({ x: s.x - 0.05, y, z: s.z - 0.05, w: s.w + 0.1, h: t, d: t, color: s.trim }, { x: s.x - 0.05, y, z: s.z + s.d - t + 0.05, w: s.w + 0.1, h: t, d: t, color: s.trim },

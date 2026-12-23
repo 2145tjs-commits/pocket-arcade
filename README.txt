@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.96 - Palmetto Heat 1.6: real brick. Buildings across Port Solace now have detailed brick walls with raised bricks, sandy mortar, chips, cracks, rain stains and moss, in mixed clay colours or worn paint. Upper windows have frames, curtains, stone sills and brick lintels, rooftops have stone cornices, and graffiti follows the bricks underneath.
+
 v12.95 - Palmetto Heat 1.5: alleys, graffiti and other criminals. Nearly 100 alleys now run between the buildings, with dumpsters, fire escapes, washing lines, puddles and lamps, and the walls are covered in original graffiti. Muggers, purse snatchers, carjackers, store robbers, car thieves, rival gangs and taggers now pull their own jobs. The police chase, fight and arrest them, and you can step in for a reward or stay out of it.
 
 v12.94 - Palmetto Heat 1.4: go upstairs. Buildings now have real stairs, over 1,200 furnished floors and rooftops, and anything with three floors or more has an elevator. Shoot down at the street from the roof, look for rooftop stashes, and watch the edge: falls hurt. The cops will climb up after you.
