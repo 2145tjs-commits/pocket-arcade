@@ -330,7 +330,8 @@ function checkWin() {
 }
 function chat(p, text) {
   if (!G || G.phase !== 'meeting' || !p.alive) return;
-  text = String(text).slice(0, 80); if (!text.trim()) return;
+  if (typeof text !== 'string') return; text = text.replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 80); if (!text) return;
+  const now = performance.now(); if (now - (p.saidAt || -1e4) < 700) return; p.saidAt = now; // one line at a time
   emitAll({ e: 'chat', from: p.id, text });
 }
 function tick(dt) {
@@ -867,12 +868,12 @@ function hostPeer() {
   };
   peer.onmsg = (m) => {
     entry.last = performance.now();
-    if (m.t === 'hello') { if (NET.lobby.length >= 10 || G) { peer.send({ t: 'full' }); return; } NET.lobby.push({ id: entry.id, name: String(m.name || 'Player').slice(0, 12), color: freeColor(m.color | 0) }); lobbyChanged(); return; }
+    if (m.t === 'hello') { if (NET.lobby.some((p) => p.id === entry.id)) return; if (NET.lobby.length >= 10 || G) { peer.send({ t: 'full' }); return; } NET.lobby.push({ id: entry.id, name: String(m.name || 'Player').slice(0, 12), color: freeColor(m.color | 0) }); lobbyChanged(); return; }
     const p = G && player(entry.id); if (!p) return;
     if (m.t === 'pos') { // trust the guest's own movement, within reason
-      if (G.phase !== 'play' || p.inVent) return;
+      if (G.phase !== 'play' || p.inVent || !Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
       const d = Math.hypot(m.x - p.x, m.y - p.y);
-      if (d < 3 && (!p.alive || isFloor(G.map, m.x, m.y))) { p.x = m.x; p.y = m.y; p.dir = m.dir; p.moving = !!m.mv; if (p.moving) p.walk += 0.6; }
+      if (d < 3 && (!p.alive || isFloor(G.map, m.x, m.y))) { p.x = m.x; p.y = m.y; p.dir = Number.isFinite(m.dir) ? m.dir : 1; p.moving = !!m.mv; if (p.moving) p.walk += 0.6; }
     } else if (m.t === 'a') act(p, m.a, m.v);
     else if (m.t === 'chat') chat(p, m.text);
   };

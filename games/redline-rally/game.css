@@ -72,3 +72,6 @@ td .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; m
   .garage { padding: 18px; } h1 { font-size: 38px; }
   .hl .big { font-size: 44px; } .speedo span { font-size: 50px; } #map { width: 120px; height: 120px; } .keys { display: none; }
 }
+
+/* leave room for the pause button on touch screens */
+@media (pointer: coarse) { .hr { padding-right: 58px; } }

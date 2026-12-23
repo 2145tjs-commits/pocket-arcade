@@ -68,8 +68,17 @@ export class Peer {
     });
   }
   _closed() { if (!this.closed) { this.closed = true; this.onclose && this.onclose(); } }
+  // Everything another player sends comes through here: size and speed limits, plain objects only, and a bad
+  // message can never throw into the game.
+  _take(raw) {
+    if (typeof raw !== 'string' || raw.length > 262144) return;
+    const now = performance.now(); if (!this._t0 || now - this._t0 > 1000) { this._t0 = now; this._n = 0; } if (++this._n > 600) return;
+    let m; try { m = JSON.parse(raw); } catch (e) { return; }
+    if (!m || typeof m !== 'object' || Array.isArray(m) || typeof m.t !== 'string') return;
+    try { if (this.onmsg) this.onmsg(m); } catch (e) { if (!this._warned) { this._warned = true; console.warn('Ignored a bad message from another player:', e); } }
+  }
   _wire(ch) {
-    ch.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } this.onmsg && this.onmsg(m); };
+    ch.onmessage = (e) => this._take(e.data);
     ch.onopen = () => {
       if (!this.opened && !this.viaRelay && this.rel && this.fast && this.rel.readyState === 'open' && this.fast.readyState === 'open') { this.opened = true; this.onopen && this.onopen(); }
     };
@@ -106,7 +115,7 @@ export class Peer {
       if (this.opened || this.closed) return;
       let ws; try { ws = this.ws = new WebSocket(RELAY_URL.replace(/^http/, 'ws') + '/r/' + key); } catch (e) { return; }
       ws.onmessage = (e) => {
-        const d = String(e.data);
+        const d = typeof e.data === 'string' ? e.data : '';
         if (d === '_up') {
           if (this.opened) return;
           const ch = (l) => ({ readyState: 'open', send: (s) => { if (ws.readyState === 1) ws.send(l + s); } });
@@ -116,8 +125,7 @@ export class Peer {
         }
         if (d === '_down') { if (this.viaRelay) this._closed(); return; }
         if (!this.viaRelay) return;
-        let m; try { m = JSON.parse(d.slice(1)); } catch (e2) { return; }
-        this.onmsg && this.onmsg(m);
+        this._take(d.slice(1));
       };
       ws.onclose = () => { if (this.viaRelay) this._closed(); };
     }, RELAY_WAIT);

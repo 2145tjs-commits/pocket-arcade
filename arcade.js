@@ -159,19 +159,19 @@
 const aurl = (p) => { try { return chrome.runtime.getURL(p); } catch { return p; } };
 // Pocket Arcade launcher: shared by the toolbar popup and the full-tab arcade page.
 const GAMES = [
-  { id: 'lumenfall', ver: '2.1', name: 'Lumenfall', tag: 'Voxel survival', blurb: 'Punch trees, craft tools, mine for iron and survive the night against zombies in a blocky world lit with soft shadows, rippling water, caustics and god rays.', color: '#ff7a59', badges: ['3D', 'Survival', 'New'] },
-  { id: 'frostline', ver: '1.9', name: 'Whiteout', tag: 'Survival shooter', blurb: 'Fight the creatures loose in the Coolant Vault in third person, or defend the snowy Alpine Outpost from drones in first person.', color: '#72e4db', badges: ['3D', 'Solo', 'FPS / TPS'] },
-  { id: 'stormfall', ver: '2.13', name: 'Stormfall', tag: '3D battle royale', blurb: 'Skydive onto a hilly island, loot chests, build forts and be the last one standing. Play online with friends.', color: '#8a5cff', badges: ['3D', 'Online', 'Building'] },
-  { id: 'palmetto-heat', ver: '1.7', name: 'Palmetto Heat', tag: 'Open-world crime', blurb: 'Two heroes, one sunny coastal city. Switch between Rosa and Dex with Tab, steal cars, rob stores, lose the cops in the swampy Glades and take down Silas Crane in seven story missions.', color: '#ff7a59', badges: ['3D', 'Story', 'Open world'] },
-  { id: 'neon-bay-3d', ver: '4.7', name: 'Neon Bay 3D', tag: 'Open-world city', blurb: 'Cruise a neon beach city with missions, cars, bikes, shops to rob, an armory, a garage and the bay all around.', color: '#ff4fd8', badges: ['3D', 'Story', 'Cars'] },
-  { id: 'redline-rally', ver: '1.4', name: 'Redline Rally', tag: '3D circuit racing', blurb: 'Race five rivals round a twisting mountain circuit. Pick your car and paint, drift the hairpins with the handbrake and chase the lap record.', color: '#ff4a3d', badges: ['3D', 'Racing', 'Cars'] },
-  { id: 'nitro-pitch', ver: '2.23', name: 'Nitro Pitch', tag: '3D car soccer', blurb: 'Drive the walls, flip, aerial and boost to smash a giant ball into the goal. 1v1, 2v2, 3v3, split screen and free play.', color: '#3fa9ff', badges: ['3D', 'Sports', 'Aerials'] },
-  { id: 'nitro-pitch-mini', ver: '1.7', name: 'Nitro Pitch Mini', tag: 'Top-down car soccer', blurb: 'Steer toward your pointer and boost. Hoops, hockey and power-up modes, a garage and online play.', color: '#ffb733', badges: ['2D', 'Online', 'Modes'] },
-  { id: 'pocket-rumble', ver: '1.7', name: 'Pocket Rumble', tag: 'Hero brawler', blurb: 'Pick a hero and a weapon, then brawl in Crystal Rush, Last Stand, Banner Run or Totem Hold against bots you can tune.', color: '#5fd35f', badges: ['2D', 'Heroes'] },
-  { id: 'odd-one-out', ver: '1.3', name: 'Odd One Out', tag: 'Social deduction', blurb: 'Do your tasks and watch your back: one of you is secretly taking the crew out. Call meetings, vote, and pick from four maps. Solo with bots or online with a code.', color: '#e8433f', badges: ['2D', 'Online', 'New'] },
-  { id: 'lucky-lane', ver: '1.3', name: 'Lucky Lane', tag: 'Casino lounge (play chips)', blurb: "Blackjack, slots, Plinko, dice and Texas Hold'em against five bots, with free play chips. No real money, nothing to buy, and free chips whenever you run low. Works on phones too.", color: '#f4c64e', badges: ['2D', 'Cards', 'Play chips'] },
-  { id: 'no-diving', ver: '1.0', name: 'No Diving', tag: 'Found footage, first person', blurb: 'Recovered body camera footage from an endless abandoned swimming pool. Wade, look around, and do not trust the doors. No monsters. Best on a computer with headphones.', color: '#7fc4bb', badges: ['3D', 'Horror', 'New'] },
-  { id: 'lost-levels', ver: '6.31', name: 'Backrooms', tag: 'First-person horror', blurb: 'Follow the red arrows through four levels and hide when the lights flicker. Resume your solo run from a checkpoint, or let a friend play the monster online.', color: '#d8c878', badges: ['3D', 'Horror', 'Story'] },
+  { id: 'lumenfall', ver: '2.2', name: 'Lumenfall', tag: 'Voxel survival', blurb: 'Punch trees, craft tools, mine for iron and survive the night against zombies in a blocky world lit with soft shadows, rippling water, caustics and god rays.', color: '#ff7a59', badges: ['3D', 'Survival', 'New'] },
+  { id: 'frostline', touch: true, ver: '1.9', name: 'Whiteout', tag: 'Survival shooter', blurb: 'Fight the creatures loose in the Coolant Vault in third person, or defend the snowy Alpine Outpost from drones in first person.', color: '#72e4db', badges: ['3D', 'Solo', 'FPS / TPS'] },
+  { id: 'stormfall', ver: '2.14', name: 'Stormfall', tag: '3D battle royale', blurb: 'Skydive onto a hilly island, loot chests, build forts and be the last one standing. Play online with friends.', color: '#8a5cff', badges: ['3D', 'Online', 'Building'] },
+  { id: 'palmetto-heat', touch: true, ver: '1.7', name: 'Palmetto Heat', tag: 'Open-world crime', blurb: 'Two heroes, one sunny coastal city. Switch between Rosa and Dex with Tab, steal cars, rob stores, lose the cops in the swampy Glades and take down Silas Crane in seven story missions.', color: '#ff7a59', badges: ['3D', 'Story', 'Open world'] },
+  { id: 'neon-bay-3d', touch: true, ver: '4.7', name: 'Neon Bay 3D', tag: 'Open-world city', blurb: 'Cruise a neon beach city with missions, cars, bikes, shops to rob, an armory, a garage and the bay all around.', color: '#ff4fd8', badges: ['3D', 'Story', 'Cars'] },
+  { id: 'redline-rally', touch: true, ver: '1.5', name: 'Redline Rally', tag: '3D circuit racing', blurb: 'Race five rivals round a twisting mountain circuit. Pick your car and paint, drift the hairpins with the handbrake and chase the lap record.', color: '#ff4a3d', badges: ['3D', 'Racing', 'Cars'] },
+  { id: 'nitro-pitch', touch: true, ver: '2.24', name: 'Nitro Pitch', tag: '3D car soccer', blurb: 'Drive the walls, flip, aerial and boost to smash a giant ball into the goal. 1v1, 2v2, 3v3, split screen and free play.', color: '#3fa9ff', badges: ['3D', 'Sports', 'Aerials'] },
+  { id: 'nitro-pitch-mini', touch: true, ver: '1.8', name: 'Nitro Pitch Mini', tag: 'Top-down car soccer', blurb: 'Steer toward your pointer and boost. Hoops, hockey and power-up modes, a garage and online play.', color: '#ffb733', badges: ['2D', 'Online', 'Modes'] },
+  { id: 'pocket-rumble', touch: true, ver: '1.8', name: 'Pocket Rumble', tag: 'Hero brawler', blurb: 'Pick a hero and a weapon, then brawl in Crystal Rush, Last Stand, Banner Run or Totem Hold against bots you can tune.', color: '#5fd35f', badges: ['2D', 'Heroes'] },
+  { id: 'odd-one-out', touch: true, ver: '1.4', name: 'Odd One Out', tag: 'Social deduction', blurb: 'Do your tasks and watch your back: one of you is secretly taking the crew out. Call meetings, vote, and pick from four maps. Solo with bots or online with a code.', color: '#e8433f', badges: ['2D', 'Online', 'New'] },
+  { id: 'lucky-lane', touch: true, ver: '1.3', name: 'Lucky Lane', tag: 'Casino lounge (play chips)', blurb: "Blackjack, slots, Plinko, dice and Texas Hold'em against five bots, with free play chips. No real money, nothing to buy, and free chips whenever you run low. Works on phones too.", color: '#f4c64e', badges: ['2D', 'Cards', 'Play chips'] },
+  { id: 'no-diving', touch: true, ver: '1.1', name: 'No Diving', tag: 'Found footage, first person', blurb: 'Recovered body camera footage from an endless abandoned swimming pool. Wade, look around, and do not trust the doors. No monsters. Best on a computer with headphones.', color: '#7fc4bb', badges: ['3D', 'Horror', 'New'] },
+  { id: 'lost-levels', touch: true, ver: '6.32', name: 'Backrooms', tag: 'First-person horror', blurb: 'Follow the red arrows through four levels and hide when the lights flicker. Resume your solo run from a checkpoint, or let a friend play the monster online.', color: '#d8c878', badges: ['3D', 'Horror', 'Story'] },
   { id: 'backrooms-godot', ver: '0.2', name: 'Backrooms (Godot)', tag: 'First-person horror, Godot beta', blurb: 'The same five levels and monsters, rebuilt in the Godot engine. A beta to compare with the original: the first load is about 25 MB.', color: '#c9b45a', badges: ['3D', 'Horror', 'Godot'] },
 ];
 const STATS_KEY = 'pocket-arcade';
@@ -196,14 +196,24 @@ function ago(t) {
   const d = Math.round(h / 24); return d === 1 ? 'yesterday' : `${d} days ago`;
 }
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// filters above the list, and a note on phones for games that still need a keyboard
+const ONTOUCH = matchMedia('(pointer: coarse)').matches;
+const FILTERS = [['All', () => true], ['3D', (g) => g.badges.includes('3D')], ['2D', (g) => g.badges.includes('2D')], ['Online', (g) => ONLINE.includes(g.id)], ['Horror', (g) => g.badges.includes('Horror')], ['Works on phones', (g) => g.touch]];
+const ONLINE = ['lumenfall', 'stormfall', 'nitro-pitch', 'nitro-pitch-mini', 'odd-one-out', 'lost-levels'];
+let filter = 0;
+function renderFilters() {
+  const box = document.getElementById('filters'); if (!box) return; box.innerHTML = '';
+  FILTERS.forEach(([name, test], i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = `${name} ${GAMES.filter(test).length}`; b.setAttribute('aria-pressed', i === filter); b.onclick = () => { filter = i; renderFilters(); box.children[i].focus(); render(document.getElementById('grid')); select(GAMES.findIndex(FILTERS[i][1])); }; box.appendChild(b); });
+}
 function render(root) {
   root.innerHTML = '';
   GAMES.forEach((g, i) => {
+    if (!FILTERS[filter][1](g)) return;
     const li = document.createElement('li'), row = document.createElement('button');
     row.className = 'row'; row.style.setProperty('--c', g.color); row.dataset.i = i;
     const st = stats[g.id];
     row.innerHTML = `<img src="games/${g.id}/icons/icon128.png" alt=""><span><span class="name">${esc(g.name)}</span><span class="tag">${esc(g.tag)}</span></span>
-      <span class="side">${st ? `played ${ago(st.last)}` : ''}</span>`;
+      <span class="side">${ONTOUCH && !g.touch ? 'needs a keyboard' : st ? `played ${ago(st.last)}` : ''}</span>`;
     row.addEventListener('mouseenter', () => select(i, true));
     row.addEventListener('focus', () => select(i, true));
     row.addEventListener('click', () => launch(g));
@@ -217,7 +227,7 @@ function showDetail(g) {
   d.innerHTML = `<img src="games/${g.id}/icons/icon128.png" alt="">
     <h2>${esc(g.name)}</h2><p class="tag">${esc(g.tag)}</p>
     <p class="blurb">${esc(g.blurb)}</p>
-    <dl><dt>Type</dt><dd>${g.badges.map(esc).join(', ')}</dd><dt>Version</dt><dd>${esc(g.ver)}</dd>
+    <dl><dt>Type</dt><dd>${g.badges.map(esc).join(', ')}</dd><dt>Controls</dt><dd>${g.touch ? 'Keyboard or touch' : 'Keyboard and mouse'}</dd><dt>Version</dt><dd>${esc(g.ver)}</dd>
     <dt>Played</dt><dd>${st ? `${st.plays} time${st.plays === 1 ? '' : 's'}, last ${ago(st.last)}` : 'not yet'}</dd></dl>
     <button class="play">Play ${esc(g.name)} <kbd>Enter</kbd></button>`;
   d.querySelector('.play').onclick = () => launch(g);
@@ -243,13 +253,14 @@ function stopPlaying() {
 }
 
 let sel = 0;
-function select(i) {
-  const rows = [...document.querySelectorAll('.row')];
-  if (!rows.length) return;
-  sel = (i + rows.length) % rows.length;
-  rows.forEach((c, k) => c.classList.toggle('sel', k === sel));
+const shown = () => GAMES.map((g, i) => i).filter((i) => FILTERS[filter][1](GAMES[i]));
+function select(i) { // i is a place in GAMES; anything filtered out falls back to the first one showing
+  const l = shown(); if (!l.length) return;
+  sel = l.includes(i) ? i : l[0];
+  document.querySelectorAll('.row').forEach((c) => c.classList.toggle('sel', +c.dataset.i === sel));
   showDetail(GAMES[sel]);
 }
+const step = (d) => { const l = shown(); select(l[(l.indexOf(sel) + d + l.length) % l.length]); const r = document.querySelector('.row.sel'); if (r) { r.scrollIntoView({ block: 'nearest' }); if (document.activeElement && document.activeElement.classList.contains('row')) r.focus({ preventScroll: true }); } };
 
 document.addEventListener('DOMContentLoaded', () => {
   // teal hexagons down both margins (full arcade page only), fading out toward the middle
@@ -282,14 +293,15 @@ document.addEventListener('DOMContentLoaded', () => {
     bub.appendChild(i);
   }
   document.body.prepend(bub);
-  render(document.getElementById('grid'));
+  renderFilters(); render(document.getElementById('grid'));
   const recent = [...GAMES].sort((a, b) => (stats[b.id]?.last || 0) - (stats[a.id]?.last || 0))[0];
   select(stats[recent.id] ? GAMES.indexOf(recent) : 0);
   const gc = document.getElementById('gameCount'); if (gc) gc.textContent = GAMES.length;
   addEventListener('keydown', (e) => {
-    if (playing) return;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { select(sel + 1); document.querySelectorAll('.row')[sel].scrollIntoView({ block: 'nearest' }); }
-    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { select(sel - 1); document.querySelectorAll('.row')[sel].scrollIntoView({ block: 'nearest' }); }
+    if (playing || e.ctrlKey || e.metaKey || e.altKey) return;
+    const el = e.target; if (el.closest && (el.closest('#chat') || ((e.key === 'Enter' || e.key === ' ') && el.closest('a, button:not(.row)')))) return; // links and other buttons keep their own Enter
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') step(1);
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') step(-1);
     else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); launch(GAMES[sel]); }
     else return;
     e.preventDefault();
@@ -298,7 +310,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '12.97'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '12.98'; /* the website's version: keep it equal to manifest.json */ try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

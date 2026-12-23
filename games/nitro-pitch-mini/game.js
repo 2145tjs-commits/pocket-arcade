@@ -536,8 +536,7 @@ function relayLater(pc, offerSdp, answerSdp) {
       }
       if (!net.viaRelay) return;
       if (d === "_down") { lostConnection(); return; }
-      let m; try { m = JSON.parse(d.slice(1)); } catch { return; }
-      if (d[0] === "c") onCtl(m); else onState(m);
+      takeMsg(d.slice(1), d[0] === "c" ? onCtl : onState);
     };
     ws.onclose = () => { if (net.viaRelay && net.ws === ws) lostConnection(); };
   }, 4000);
@@ -551,8 +550,8 @@ function newPeer(role) {
   net.st = pc.createDataChannel("st", { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
   net.ctl.onopen = onConnected;
   net.ctl.onclose = () => lostConnection();
-  net.ctl.onmessage = (e) => onCtl(JSON.parse(e.data));
-  net.st.onmessage = (e) => onState(JSON.parse(e.data));
+  net.ctl.onmessage = (e) => takeMsg(e.data, onCtl);
+  net.st.onmessage = (e) => takeMsg(e.data, onState);
   pc.onconnectionstatechange = () => { if (pc.connectionState === "failed") lostConnection(); };
   return pc;
 }
@@ -619,6 +618,13 @@ function lostConnection() {
 function sendCtl(msg) { if (net.ctl && net.ctl.readyState === "open") net.ctl.send(JSON.stringify(msg)); }
 function sendSt(msg) { if (net.st && net.st.readyState === "open") net.st.send(JSON.stringify(msg)); }
 
+// a malformed message from the other player is dropped instead of breaking the match
+function takeMsg(raw, to) {
+  if (typeof raw !== "string" || raw.length > 65536) return;
+  let m; try { m = JSON.parse(raw); } catch { return; }
+  if (!m || typeof m !== "object" || Array.isArray(m)) return;
+  try { to(m); } catch (e) { console.warn("Ignored a bad message", e); }
+}
 function onCtl(msg) {
   net.lastSeen = performance.now();
   if (net.role === "host" && msg.k === "look") { net.remoteLook = cleanLook(msg.look); return; }
@@ -645,7 +651,7 @@ function snapshot() {
 
 function onState(msg) {
   net.lastSeen = performance.now();
-  if (net.role === "host" && msg.k === "i") { net.remoteInput = msg; return; }
+  if (net.role === "host" && msg.k === "i") { const n = (v) => (Number.isFinite(v) ? v : 0); net.remoteInput = { ...msg, px: n(msg.px), py: n(msg.py) }; return; }
   if (net.role !== "guest" || msg.k !== "s" || msg.c.length !== cars.length) return;
   const prevPhase = phase, prevGoals = score[0] + score[1], prevCount = Math.ceil(phaseT);
   phase = msg.ph; phaseT = msg.pt; clock = msg.cl; overtime = msg.ot; lastScorer = msg.ls;

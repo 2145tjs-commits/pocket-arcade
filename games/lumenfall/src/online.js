@@ -64,19 +64,20 @@ Object.assign(Game, {
       return;
     }
     if (!g.ready) return;
-    const rp = this.remotes.get(g.id);
-    if (m.t === 'p') { if (rp && Array.isArray(m.p)) rp.setState(m); m.id = g.id; this.broadcast(m, true, g.id); }
-    else if (m.t === 'set') { if (BLOCKS[m.id] && Number.isFinite(m.x + m.y + m.z)) { this.world.applyEdit(m.x, m.y, m.z, m.id); this.broadcast(m, false, g.id); } }
-    else if (m.t === 'drop') { if (ITEMS[m.id] && Array.isArray(m.pos) && m.n > 0) this.spawnDrop(m.id, Math.min(64, m.n | 0), m.dur === null ? undefined : m.dur, m.pos, m.vel, m.pd); }
-    else if (m.t === 'shoot') { if (Array.isArray(m.pos) && Array.isArray(m.vel)) this.arrows.push(new Arrow(m.pos, m.vel, 'remote' + g.id, Math.min(9, +m.dmg || 2))); }
-    else if (m.t === 'copen') { if (typeof m.x === 'number') g.peer.send({ t: 'cdata', key: m.key, slots: this.world.containerAt(m.x, m.y, m.z) }); }
-    else if (m.t === 'cset') { if (Array.isArray(m.slots) && m.slots.length === 27) { this.world.containers.set(m.key, m.slots); if (this.openChest && this.openChest.key === m.key) { this.openChest.slots = m.slots; UI.renderInventory(); } this.broadcast(m, false, g.id); } }
-    else if (m.t === 'prime') { if (Number.isFinite(m.x + m.y + m.z)) this.primeTNT(m.x, m.y, m.z, 4); }
+    const rp = this.remotes.get(g.id), v3 = a => Array.isArray(a) && a.length === 3 && a.every(q => Number.isFinite(q) && Math.abs(q) < 1e7); // three sane numbers
+    const cell = [m.x, m.y, m.z].every(Number.isInteger), stack = q => q === null || q === undefined || (typeof q === 'object' && !!ITEMS[q.id] && Number.isInteger(q.count) && q.count > 0 && q.count <= 64);
+    if (m.t === 'p') { if (!rp || !v3(m.p) || !Number.isFinite(m.y)) return; rp.setState(m); m.id = g.id; this.broadcast(m, true, g.id); }
+    else if (m.t === 'set') { if (BLOCKS[m.id] && cell) { this.world.applyEdit(m.x, m.y, m.z, m.id); this.broadcast(m, false, g.id); } }
+    else if (m.t === 'drop') { if (ITEMS[m.id] && v3(m.pos) && (m.vel === undefined || m.vel === null || v3(m.vel)) && m.n > 0) this.spawnDrop(m.id, Math.min(64, m.n | 0), m.dur === null ? undefined : m.dur, m.pos, m.vel, m.pd); }
+    else if (m.t === 'shoot') { if (v3(m.pos) && v3(m.vel) && this.arrows.length < 300) this.arrows.push(new Arrow(m.pos, m.vel, 'remote' + g.id, Math.min(9, +m.dmg || 2))); }
+    else if (m.t === 'copen') { if (cell) g.peer.send({ t: 'cdata', key: m.key, slots: this.world.containerAt(m.x, m.y, m.z) }); }
+    else if (m.t === 'cset') { if (typeof m.key === 'string' && m.key.length < 48 && Array.isArray(m.slots) && m.slots.length === 27 && m.slots.every(stack)) { this.world.containers.set(m.key, m.slots); if (this.openChest && this.openChest.key === m.key) { this.openChest.slots = m.slots; UI.renderInventory(); } this.broadcast(m, false, g.id); } }
+    else if (m.t === 'prime') { if (cell && this.tnts.length < 200) this.primeTNT(m.x, m.y, m.z, 4); }
     else if (m.t === 'hit') {
       const mob = this.mobs.find(x => x.nid === m.m);
       if (mob && mob.damage(Math.min(10, +m.dmg || 1), m.from)) { if (mob.dead) this.mobDrops(mob); }
     } else if (m.t === 'chat') {
-      const text = String(m.text || '').slice(0, 160); if (!text) return;
+      const text = String(m.text || '').slice(0, 160), now = performance.now(); if (!text || now - (g.saidAt || -1e4) < 600) return; g.saidAt = now;
       this.broadcast({ t: 'chat', name: g.name, text }); this.chatLine(text, '', g.name);
     }
   },

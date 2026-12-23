@@ -1152,7 +1152,7 @@ function drawHUD() {
   // per-view boost gauge
   views.forEach((v) => {
     if (!v.car) return;
-    const [x0, y0, vw, vh] = v.rect, c = v.car, cx = x0 + vw - 74, cy = y0 + vh - 74, rr = 52;
+    const [x0, y0, vw, vh] = v.rect, c = v.car, cx = x0 + vw - (window.__touch ? 310 : 74), cy = y0 + vh - 74, rr = 52; // left of the touch buttons on phones
     g.fillStyle = 'rgba(6,10,24,.55)'; g.beginPath(); g.arc(cx, cy, rr - 8, 0, Math.PI * 2); g.fill();
     g.lineWidth = 12; g.strokeStyle = 'rgba(10,14,30,.6)'; g.beginPath(); g.arc(cx, cy, rr, Math.PI * 0.75, Math.PI * 2.25); g.stroke();
     g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.35)'; for (let k = 0; k <= 10; k++) { const a = Math.PI * 0.75 + Math.PI * 1.5 * (k / 10), r0 = rr + 9, r1 = rr + (k % 5 ? 13 : 17); g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.stroke(); }
@@ -1592,7 +1592,7 @@ function hostPeer() {
     if (!running) hostLobbyChanged();
   };
   peer.onmsg = (m) => {
-    if (m.t === 'hello') { if (NET.players.length >= 6 || running) { peer.send({ t: 'full' }); return; } addNetPlayer(entry.id, m.name, m.style, m.look); hostLobbyChanged(); }
+    if (m.t === 'hello') { if (NET.players.some((p) => p.id === entry.id)) return; if (NET.players.length >= 6 || running) { peer.send({ t: 'full' }); return; } addNetPlayer(entry.id, m.name, m.style, m.look); hostLobbyChanged(); }
     else if (m.t === 'team') { if (!running) switchTeam(entry.id); }
     else if (m.t === 'i' && entry.carId != null && m.i) NET.inputs.set(entry.carId, cleanInput(m.i));
   };

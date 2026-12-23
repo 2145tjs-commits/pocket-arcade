@@ -5338,8 +5338,8 @@ async function hostAccept() {
   $$('hostIn').value = '';
 }
 function hostMsg(entry, m) {
-  if (m.t === 'hello') { entry.name = (m.name || 'Friend').slice(0, 14); const pl = addPlayer(entry.id, entry.name); pl.name = entry.name; refreshLobby(); }
-  else if (m.t === 'in') { const pl = NET.players.get(entry.id); if (pl) Object.assign(pl, { x: m.x, y: m.y, z: m.z, yaw: m.yaw, light: !!m.li, crouch: !!m.cr, got: true }); }
+  if (m.t === 'hello') { entry.name = String(m.name || 'Friend').slice(0, 14); const pl = addPlayer(entry.id, entry.name); pl.name = entry.name; refreshLobby(); }
+  else if (m.t === 'in' && [m.x, m.y, m.z, m.yaw].every(Number.isFinite)) { const pl = NET.players.get(entry.id); if (pl) Object.assign(pl, { x: m.x, y: m.y, z: m.z, yaw: m.yaw, light: !!m.li, crouch: !!m.cr, got: true }); }
 }
 function hostStart() {
   const ids = [...NET.players.keys()];

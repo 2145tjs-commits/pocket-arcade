@@ -30,6 +30,8 @@
     .tc-pause { position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); width: 44px; height: 44px; font-size: 18px; }
     .tc-joy { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .35); background: rgba(0, 0, 0, .2); display: none; }
     .tc-joy i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(25, 195, 177, .7); }
+    .tc-layer.menu .tc-b { display: none; } /* a menu is open: keep out of its way */
+    html.tc-play #arc-visual { display: none; }
     .tc-hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font-size: 11px; color: rgba(255, 255, 255, .55); }`;
   document.head.appendChild(css);
   const layer = document.createElement('div'); layer.className = 'tc-layer';
@@ -46,6 +48,12 @@
   layer.appendChild(mk('II', cfg.pause || 'Escape', 'tc-pause'));
   const add = () => document.body.appendChild(layer);
   if (document.body) add(); else addEventListener('DOMContentLoaded', add);
+
+  // While one of the game's own menus covers the middle of the screen, hide the round buttons (and any held stick).
+  // During play, hide the Graphics button instead: it would sit under them.
+  const inMenu = () => { const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return !!el && !isGameSurface(el) && !layer.contains(el); };
+  let menu = null;
+  setInterval(() => { const m = inMenu(); if (m === menu) return; menu = m; layer.classList.toggle('menu', m); document.documentElement.classList.toggle('tc-play', !m); if (m) { setDirs(0, 0); joy.style.display = 'none'; roles.clear(); } }, 200);
 
   // which touch is doing what
   const roles = new Map(); // touch id -> { kind, x0, y0, x, y }

@@ -1,20 +1,34 @@
 // Pocket Arcade chat: a small live chat box in the corner of the home page.
-// Messages travel over public Nostr chat relays and a public ntfy.sh topic (secure WebSockets on port 443),
-// so it works on networks that block peer-to-peer connections. The last 12 hours show as history.
+// Messages travel over public Nostr chat relays and a public ntfy.sh topic (secure WebSockets on port 443), so it works on
+// networks that block peer-to-peer connections. There is no server of ours and no moderator behind it, so every browser
+// checks everything it receives: signature, shape, size, age and rate. Nothing connects until someone agrees to join.
 (function chat() {
   if (!document.body.classList.contains('big')) return; // full arcade page only, not the extension popup
   const MAX_LEN = 200, KEEP = 60, GAP = 1500; // characters per message, messages kept, ms between messages
   const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage off */ } } };
 
-  // ---- tidy up what people type: length, links, a few bad words ----
-  const BAD = ['fuck', 'shit', 'bitch', 'cunt', 'dick', 'pussy', 'asshole', 'nigg', 'fag', 'retard', 'whore', 'slut'];
-  const clean = (s, n) => {
-    s = String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
-    s = s.replace(/\b(?:https?:\/\/|www\.)\S+/gi, '[link removed]').replace(/\b\S+\.(?:com|net|org|gg|io|xyz|ly|co|me|tv)(?:\/\S*)?\b/gi, '[link removed]');
-    for (const w of BAD) s = s.replace(new RegExp(w + '\\w*', 'gi'), (m) => '*'.repeat(m.length));
-    return s;
+  // ---- tidy up text: hidden characters, links, private details, bad words ----
+  const tidy = (s, n) => String(typeof s === 'string' ? s : '').normalize('NFKC')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\uffff]/g, ' ') // control, zero-width and text-direction tricks
+    .replace(/(\p{M}{2})\p{M}+/gu, '$1').replace(/\s+/g, ' ').trim().slice(0, n);
+  const LEET = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's', '!': 'i' };
+  const ANYWHERE = /fuck|bitch|cunt|pussy|asshole|n[i]gg(?:a|er)|faggot|whore|rapist/g; // never part of an ordinary word
+  const WHOLE = /(?<![a-z])(?:shit\w*|bullshit|dick(?:s|head\w*)?|cock(?:s|sucker\w*)?|fags?|retard(?:s|ed)?|sluts?|tits|porn\w*|nudes?|kys|rape[ds]?|nazis?)(?![a-z])/g; // only as words, so "Dickens" is fine
+  const mask = (s) => {
+    const flat = [...s.toLowerCase()].map((c) => LEET[c] || c); if (flat.length !== s.length) return s.replace(ANYWHERE, (m) => '*'.repeat(m.length));
+    const t = flat.join(''), out = [...s]; for (const re of [ANYWHERE, WHOLE]) for (const m of t.matchAll(re)) for (let k = 0; k < m[0].length; k++) out[m.index + k] = '*';
+    return out.join('');
   };
-  const cleanName = (s) => clean(s, 16) || 'Player';
+  const LINK = /\b(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|gg|io|xyz|ly|co|me|tv|app|dev|link|site|ru|info)(?:\/\S*)?\b/gi;
+  const EMAIL = /[\w.+-]+\s*(?:@|\(at\)|\[at\])\s*[\w-]+\s*(?:\.|\(dot\)|\[dot\])\s*\w{2,}/i, PHONE = /(?:\+?\d[\s().-]{0,2}){7,}/;
+  const STREET = /\b\d{1,5}\s+(?:[a-z]+\s+){1,3}(?:street|st|avenue|ave|road|rd|lane|ln|drive|dr|court|ct|boulevard|blvd|way)\b/i;
+  const SAYS = /\b(?:my (?:real |full |last )?name(?: is|'s)|i (?:live|go to school) (?:at|on|in)|my (?:address|school|phone|number|password) is|i'?m \d{1,2} (?:years|yrs|yo\b))/i;
+  const privateIn = (s) => EMAIL.test(s) ? 'an email address' : PHONE.test(s) ? 'a phone number' : STREET.test(s) ? 'a street address' : SAYS.test(s) ? 'personal details' : '';
+  const clean = (s, n) => { s = tidy(s, n); if (EMAIL.test(s) || PHONE.test(s) || STREET.test(s)) return '[hidden: looked like private information]'; return mask(s.replace(LINK, '[link removed]')); };
+  const RESERVED = /admin|moderator|\bmod\b|owner|staff|official|pocket ?arcade|system/i;
+  const cleanName = (s) => { s = tidy(s, 16); return !s || privateIn(s) || RESERVED.test(s) ? 'Player' : mask(s.replace(LINK, '')).trim() || 'Player'; };
+  const NICK = [['Neon', 'Turbo', 'Pixel', 'Lucky', 'Frosty', 'Cosmic', 'Salty', 'Rapid', 'Mellow', 'Sunny'], ['Gator', 'Comet', 'Otter', 'Rocket', 'Panda', 'Falcon', 'Taco', 'Wizard', 'Shark', 'Moose']];
+  const nick = () => NICK.map((l) => l[Math.floor(Math.random() * l.length)]).join('') + Math.floor(10 + Math.random() * 90);
 
   // ---- the box ----
   const box = document.createElement('aside');
@@ -24,54 +38,77 @@
     <div class="chatPanel" hidden>
       <div class="chatHead"><b>Chat</b><span class="chatStatus">connecting…</span><button type="button" class="chatMin" aria-label="Close chat">✕</button></div>
       <ol class="chatLog" aria-live="polite"></ol>
-      <form class="chatName" autocomplete="off"><input maxlength="16" placeholder="Pick a name" aria-label="Your name"><button>Join</button></form>
+      <form class="chatName" autocomplete="off">
+        <div class="chatWarn"><b>Before you join</b>
+          <p>This chat is <b>public</b>. Anyone can read it, and copies can stay online after it clears here.</p>
+          <p>Never share your real name, age, school, address, phone number, email, photos or passwords. Don't agree to meet anyone.</p>
+          <p>Nobody moderates it live. Use Block and Report on a message, and tell an adult you trust if something feels wrong.</p></div>
+        <label>Made-up nickname, not your real name<span class="chatRow"><input maxlength="16" aria-label="Made-up nickname"><button type="button" class="chatDice" title="Pick another nickname" aria-label="Pick another nickname">↻</button></span></label>
+        <button class="chatJoin">I understand, join</button></form>
       <form class="chatSend" autocomplete="off" hidden><input maxlength="${MAX_LEN}" placeholder="Say something…" aria-label="Message"><button>Send</button></form>
-      <p class="chatNote">Be nice. No links. Chat is public and clears after 12 hours.</p>
+      <p class="chatNote" hidden><b>Public chat.</b> Never share private information. <button type="button" class="chatRules">Safety info</button><button type="button" class="chatUnblock" hidden></button></p>
     </div>`;
   document.body.appendChild(box);
   const $ = (s) => box.querySelector(s);
   const tab = $('.chatTab'), panel = $('.chatPanel'), log = $('.chatLog'), statusEl = $('.chatStatus'), countEl = $('.chatCount'), badge = $('.chatBadge');
   const nameForm = $('.chatName'), sendForm = $('.chatSend');
   box.addEventListener('keydown', (e) => e.stopPropagation()); // typing here mustn't drive the game menu
-  let name = store.get('pa-chat-name', '');
+  const OK = 'pa-chat-ok-3'; // set once someone has read the safety note; nothing connects before that
+  let agreed = store.get(OK, '') === '1', name = agreed ? cleanName(store.get('pa-chat-name', '')) : '';
   let unread = 0, isOpen = store.get('pa-chat-open', '0') === '1';
-  const setOpen = (v) => {
+  const note = $('.chatNote'), nameIn = nameForm.querySelector('input'), sendIn = sendForm.querySelector('input');
+  const setOpen = (v, focus) => {
     isOpen = v; panel.hidden = !v; tab.hidden = v; store.set('pa-chat-open', v ? '1' : '0');
-    if (v) { unread = 0; badge.hidden = true; log.scrollTop = log.scrollHeight; (name ? sendForm : nameForm).querySelector('input').focus(); }
+    if (v) { unread = 0; badge.hidden = true; log.scrollTop = log.scrollHeight; if (focus && name) sendIn.focus(); }
   };
-  tab.onclick = () => setOpen(true);
-  $('.chatMin').onclick = () => setOpen(false);
-  const showForms = () => { nameForm.hidden = !!name; sendForm.hidden = !name; };
-  if (name) nameForm.querySelector('input').value = name;
-  nameForm.onsubmit = (e) => { e.preventDefault(); name = cleanName(nameForm.querySelector('input').value); store.set('pa-chat-name', name); showForms(); sendForm.querySelector('input').focus(); say('join'); };
+  tab.onclick = () => setOpen(true, true);
+  $('.chatMin').onclick = () => { setOpen(false); tab.focus(); };
+  const showForms = () => { nameForm.hidden = !!name; sendForm.hidden = note.hidden = log.hidden = !name; if (!name) { nameIn.value = tidy(store.get('pa-chat-name', ''), 16) || nick(); status('not joined'); } };
+  $('.chatDice').onclick = () => { nameIn.value = nick(); };
+  $('.chatRules').onclick = () => { name = ''; showForms(); };
+  nameForm.onsubmit = (e) => { e.preventDefault(); name = cleanName(nameIn.value); store.set('pa-chat-name', name); store.set(OK, '1'); agreed = true; showForms(); sendIn.focus(); if (isLive()) say('join'); else go(); };
 
   const hue = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
   const fmt = (ts) => { const d = new Date(ts); return `${((d.getHours() + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, '0')}`; };
   let history = []; // what this browser has seen (the last 12 hours from ntfy, then live)
-  const draw = (m) => {
+  const SET = (k) => { try { const a = JSON.parse(store.get(k, '[]')); return new Set(Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(-300) : []); } catch { return new Set(); } };
+  const blocked = SET('pa-chat-blocked'), reported = SET('pa-chat-reported'), flags = new Map(); // message id -> the people who reported it
+  const HIDE_AT = 3; // reports from this many different people fold a message away for everyone
+  const showBlocked = () => { const b = $('.chatUnblock'); b.hidden = !blocked.size; b.textContent = `Unblock all (${blocked.size})`; };
+  const redraw = () => { log.textContent = ''; for (const m of history) draw(m, true); log.scrollTop = log.scrollHeight; showBlocked(); };
+  const block = (m) => { blocked.add(m.pk); store.set('pa-chat-blocked', JSON.stringify([...blocked])); redraw(); };
+  $('.chatUnblock').onclick = () => { blocked.clear(); store.set('pa-chat-blocked', '[]'); redraw(); };
+  const report = (m) => { if (!reported.has(m.id)) { reported.add(m.id); store.set('pa-chat-reported', JSON.stringify([...reported].slice(-300))); say('rep', m.id); } block(m); status('reported and blocked'); };
+  const draw = (m, quiet) => {
+    if (blocked.has(m.pk)) return;
     const li = document.createElement('li');
     if (m.k === 'sys') { li.className = 'sys'; li.textContent = m.x; }
     else {
-      const who = document.createElement('b'); who.textContent = m.n; who.style.color = `hsl(${hue(m.n)} 70% 65%)`;
+      const who = document.createElement('b'); who.textContent = m.n; who.style.color = `hsl(${hue(m.pk)} 70% 65%)`;
+      const id = document.createElement('i'); id.textContent = '#' + m.pk.slice(0, 4); id.title = 'Two people can pick the same name, but never the same tag';
       const t = document.createElement('time'); t.textContent = fmt(m.ts);
       const txt = document.createElement('span'); txt.textContent = m.x;
-      li.append(who, txt, t);
+      li.append(who, id, txt, t);
+      if ((flags.get(m.id)?.size || 0) >= HIDE_AT) { txt.textContent = ''; const s = document.createElement('button'); s.type = 'button'; s.className = 'chatFold'; s.textContent = 'Hidden after reports. Show'; s.onclick = () => { txt.textContent = m.x; }; txt.append(s); }
+      if (m.pk !== pk) { const acts = document.createElement('span'); acts.className = 'chatActs'; for (const [label, f] of [['Block', block], ['Report', report]]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.setAttribute('aria-label', `${label} ${m.n}`); b.onclick = () => f(m); acts.append(b); } li.append(acts); }
     }
     const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.appendChild(li); while (log.children.length > KEEP) log.firstChild.remove();
-    if (atEnd || m.mine) log.scrollTop = log.scrollHeight;
-    if (!isOpen && m.k !== 'sys') { unread++; badge.textContent = unread > 9 ? '9+' : unread; badge.hidden = false; }
+    if (atEnd || m.pk === pk) log.scrollTop = log.scrollHeight;
+    if (!quiet && !isOpen && m.k !== 'sys') { unread++; badge.textContent = unread > 9 ? '9+' : unread; badge.hidden = false; }
   };
-  const addMsg = (m) => { if (history.some((h) => h.id === m.id)) return; history.push(m); if (history.length > KEEP) history.shift(); draw(m); };
-  const setHistory = (list) => { const seen = new Set(history.map((h) => h.id)); for (const m of list) if (!seen.has(m.id)) { history.push(m); draw(m); } history.sort((a, b) => a.ts - b.ts); history = history.slice(-KEEP); };
+  const addMsg = (m) => {
+    if (history.some((h) => h.id === m.id)) return; const late = history.length && m.ts < history[history.length - 1].ts;
+    history.push(m); history.sort((a, b) => a.ts - b.ts); if (history.length > KEEP) history.shift(); late ? redraw() : draw(m);
+  };
   const setCount = (n) => { countEl.textContent = n ? `${n} here` : ''; statusEl.textContent = n ? `${n} here` : statusEl.textContent; box.classList.toggle('live', n > 0); };
   const status = (s) => { statusEl.textContent = s; };
 
   // ---- the room ----
   // Main road: Nostr public chat relays (NIP-28 channel messages, signed with a throwaway key kept in this browser).
-  // Second road: a public ntfy.sh topic. Every message goes down both; duplicates are dropped by message id.
+  // Second road: a public ntfy.sh topic carrying the same signed event. Duplicates are dropped by event id.
   // Both are plain secure WebSockets on port 443, so no peer-to-peer connection is needed.
-  // BIP340 Schnorr over secp256k1 with BigInt (enough to sign Nostr events)
+  // BIP340 Schnorr over secp256k1 with BigInt (enough to sign and check Nostr events)
     const SCH = (() => {
     const P = 2n ** 256n - 0x1000003d1n, N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
     const Gx = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n, Gy = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n;
@@ -88,7 +125,7 @@
       const X3 = md(r * r - J - 2n * V);
       return [X3, md(r * (V - X3) - 2n * S1 * J), md(((Z1 + Z2) ** 2n - Z1Z1 - Z2Z2) * H)];
     };
-    const mul = (k) => { let R = [0n, 1n, 0n], Q = [Gx, Gy, 1n]; while (k > 0n) { if (k & 1n) R = add(R, Q); Q = dbl(Q); k >>= 1n; } return R; };
+    const mul = (k, at = [Gx, Gy, 1n]) => { let R = [0n, 1n, 0n], Q = at; while (k > 0n) { if (k & 1n) R = add(R, Q); Q = dbl(Q); k >>= 1n; } return R; };
     const aff = ([X, Y, Z]) => { const zi = inv(Z), z2 = md(zi * zi); return [md(X * z2), md(Y * z2 * zi)]; };
     const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
     const unhex = (h) => new Uint8Array(h.match(/../g).map((x) => parseInt(x, 16)));
@@ -106,17 +143,24 @@
       const e = md(num(await tagged('BIP0340/challenge', b32(rx), b32(px), msg)), N);
       return cat(b32(rx), b32(md(k + e * d, N)));
     }
-    return { pub, sign, sha, hex, unhex };
+    const pow = (b, e) => { let r = 1n; b = md(b); while (e > 0n) { if (e & 1n) r = md(r * b); b = md(b * b); e >>= 1n; } return r; };
+    async function verify(sig, msg, pk) {
+      const x = num(pk), r = num(sig.slice(0, 32)), s = num(sig.slice(32)); if (x >= P || r >= P || s >= N) return false;
+      const c = md(x * x * x + 7n), y0 = pow(c, (P + 1n) / 4n); if (md(y0 * y0) !== c) return false; const y = y0 & 1n ? P - y0 : y0;
+      const e = md(num(await tagged('BIP0340/challenge', b32(r), pk, msg)), N), R = add(mul(s), mul(md(-e, N), [x, y, 1n])); if (!R[2]) return false;
+      const [rx, ry] = aff(R); return rx === r && !(ry & 1n);
+    }
+    return { pub, sign, verify, sha, hex, unhex };
   })();
   const RELAYS = ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://relay.snort.social', 'wss://nos.lol'];
-  const TOPIC = 'pocket-arcade-tgs-chat-v2', NTFY = 'https://ntfy.sh/' + TOPIC;
+  const TOPIC = 'pocket-arcade-tgs-chat-v3', NTFY = 'https://ntfy.sh/' + TOPIC;
   const HOURS = 12, ACTIVE = 15 * 60 * 1000; // history window; someone counts as "here" for 15 min after they speak or join
+  const html = document.documentElement;
   let stopped = false, started = false, lastSent = 0, ntfyId = '', chan = null, keyHex = store.get('pa-chat-key', '');
   if (!/^[0-9a-f]{64}$/.test(keyHex)) { keyHex = SCH.hex(crypto.getRandomValues(new Uint8Array(32))); store.set('pa-chat-key', keyHex); }
   const sk = SCH.unhex(keyHex), pk = SCH.hex(SCH.pub(sk));
   const enc = new TextEncoder();
   const ready = SCH.sha(enc.encode(TOPIC)).then((h) => { chan = SCH.hex(h); });
-  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const seenAt = new Map();
   const roads = new Map(); // url -> { ws, up }
   const isLive = () => [...roads.values()].some((r) => r.up);
@@ -126,43 +170,68 @@
     if (live && !n) status('online'); else if (!live) status(started ? 'reconnecting…' : 'connecting…');
   };
   setInterval(recount, 30000);
-  const take = (raw, tsSec) => { // one message from either road -> a chat line
-    let d; try { d = JSON.parse(raw); } catch { return; }
-    if (!d || d.v !== 2 || typeof d.id !== 'string') return;
-    const ts = Math.min(Date.now(), (tsSec || 0) * 1000 || Date.now()), n = cleanName(d.n);
-    if (Date.now() - ts > HOURS * 3600e3) return;
-    seenAt.set(n, Math.max(seenAt.get(n) || 0, ts));
-    if (d.k === 'join') addMsg({ id: d.id.slice(0, 24), k: 'sys', x: `${n} joined`, ts, ev: 'in', who: n });
-    else { const x = clean(d.x, MAX_LEN); if (x) addMsg({ id: d.id.slice(0, 24), n, x, ts, mine: n === name && Date.now() - ts < 5000 }); }
-    history.sort((a, b) => a.ts - b.ts);
-    recount();
+  // Everything that arrives goes through here. A message has to be a small, well-formed event for this room, recent,
+  // correctly signed by the key it claims, and within the speed limits, or it is dropped without a trace.
+  const HEX = (s, n) => typeof s === 'string' && s.length === n && /^[0-9a-f]+$/.test(s);
+  const known = new Set(), rate = new Map(), lastText = new Map(); let queue = [], working = false;
+  const idOf = async (ev) => SCH.hex(await SCH.sha(enc.encode(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content]))));
+  const allowed = (key, ts) => { // each person: 6 in 15 s and 40 in the whole window; everyone together: 30 in 15 s
+    for (const [k, max] of [[key, 6], ['all', 30]]) { const l = (rate.get(k) || []).filter((t) => Math.abs(ts - t) < 15000); if (l.length >= max) return false; }
+    const n = rate.get('n' + key) || 0; if (n >= 40) return false; rate.set('n' + key, n + 1);
+    for (const k of [key, 'all']) { const l = rate.get(k) || []; l.push(ts); rate.set(k, l.slice(-200)); } return true;
   };
+  function take(ev) {
+    if (!ev || typeof ev !== 'object' || ev.kind !== 42 || !HEX(ev.id, 64) || !HEX(ev.pubkey, 64) || !HEX(ev.sig, 128) || !Number.isInteger(ev.created_at)) return;
+    if (typeof ev.content !== 'string' || ev.content.length > 1200 || !Array.isArray(ev.tags) || ev.tags.length > 8 || !ev.tags.some((t) => Array.isArray(t) && t[0] === 'e' && t[1] === chan)) return;
+    if (known.has(ev.id) || queue.length > 300) return; const ts = ev.created_at * 1000, now = Date.now(); if (ts > now + 120e3 || now - ts > HOURS * 3600e3) return;
+    known.add(ev.id); if (known.size > 2000) known.delete(known.values().next().value); queue.push(ev); work();
+  }
+  async function work() { // checking signatures is slow maths, so take them one at a time and let the page breathe
+    if (working) return; working = true;
+    while (queue.length) { const ev = queue.shift(); try { if (!blocked.has(ev.pubkey) && await idOf(ev) === ev.id && (ev.pubkey === pk || await SCH.verify(SCH.unhex(ev.sig), SCH.unhex(ev.id), SCH.unhex(ev.pubkey)))) accept(ev); } catch { /* not a real event */ } await new Promise((r) => setTimeout(r, 0)); }
+    working = false;
+  }
+  function accept(ev) {
+    let d; try { d = JSON.parse(ev.content); } catch { return; }
+    if (!d || typeof d !== 'object' || d.v !== 3) return;
+    const ts = Math.min(Date.now(), ev.created_at * 1000), key = ev.pubkey, n = cleanName(d.n); if (!allowed(key, ts)) return;
+    if (d.k === 'rep') { if (!HEX(d.t, 64)) return; const f = flags.get(d.t) || new Set(); f.add(key); flags.set(d.t, f); if (flags.size > 500) flags.delete(flags.keys().next().value); if (f.size === HIDE_AT) redraw(); return; }
+    seenAt.set(key, Math.max(seenAt.get(key) || 0, ts));
+    if (d.k === 'join') { if (key !== pk) addMsg({ id: ev.id, pk: key, k: 'sys', x: `${n} joined`, ts }); }
+    else { const x = clean(d.x, MAX_LEN), was = lastText.get(key); if (!x || (was && was.x === x && Math.abs(ts - was.ts) < 30000)) return; lastText.set(key, { x, ts }); addMsg({ id: ev.id, pk: key, n, x, ts }); }
+    recount();
+  }
   const nostrEvent = async (content) => {
     await ready;
-    const ev = { pubkey: pk, created_at: Math.floor(Date.now() / 1000), kind: 42, tags: [['e', chan, '', 'root']], content };
+    const ev = { pubkey: pk, created_at: Math.floor(Date.now() / 1000), kind: 42, tags: [['e', chan, '', 'root'], ['expiration', String(Math.floor(Date.now() / 1000) + HOURS * 3600)]], content }; // relays that support it delete the message after the 12 hours
     ev.id = SCH.hex(await SCH.sha(enc.encode(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content]))));
     ev.sig = SCH.hex(await SCH.sign(SCH.unhex(ev.id), sk, crypto.getRandomValues(new Uint8Array(32))));
     return ev;
   };
   const post = async (body) => {
-    const s = JSON.stringify(body); let sent = 0;
-    take(s, Date.now() / 1000); // show it straight away
-    try { const ev = await nostrEvent(s); for (const [u, r] of roads) if (u !== 'ntfy' && r.up) { try { r.ws.send(JSON.stringify(['EVENT', ev])); sent++; } catch { /* closing */ } } } catch { /* signing failed */ }
-    fetch(NTFY, { method: 'POST', body: s }).catch(() => {});
-    return sent > 0 || roads.get('ntfy')?.up;
+    let sent = 0, ev; try { ev = await nostrEvent(JSON.stringify(body)); } catch { return false; }
+    take(ev); // show it straight away
+    for (const [u, r] of roads) if (u !== 'ntfy' && r.up) { try { r.ws.send(JSON.stringify(['EVENT', ev])); sent++; } catch { /* closing */ } }
+    try { if ((await fetch(NTFY, { method: 'POST', body: JSON.stringify(ev) })).ok) sent++; } catch { /* that road is down */ }
+    return sent > 0;
   };
   const say = (what, text) => {
     if (!name) return;
     if (what === 'join') { const k = 'pa-chat-joined', last = +store.get(k, '0'); if (Date.now() - last < ACTIVE) return; store.set(k, String(Date.now())); }
-    post(what === 'msg' ? { v: 2, id: newId(), n: name, x: text } : { v: 2, id: newId(), n: name, k: 'join' }).then((ok) => { if (!ok) status('couldn’t send — try again'); });
+    post(what === 'msg' ? { v: 3, n: name, x: text } : what === 'rep' ? { v: 3, n: name, k: 'rep', t: text } : { v: 3, n: name, k: 'join' }).then((ok) => { if (!ok) status('couldn’t send, try again'); });
   };
+  const sentAt = []; let lastSaid = '';
+  const nope = (why) => { status(why); box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake'); };
   sendForm.onsubmit = (e) => {
     e.preventDefault();
-    const inp = sendForm.querySelector('input'), text = clean(inp.value, MAX_LEN);
+    const raw = tidy(sendIn.value, MAX_LEN), text = clean(raw, MAX_LEN), now = Date.now(), bad = privateIn(raw);
     if (!text) return;
-    if (Date.now() - lastSent < GAP) { box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake'); return; }
-    if (!isLive()) { status('not connected yet…'); return; }
-    lastSent = Date.now(); inp.value = ''; say('msg', text);
+    if (bad) { nope(`not sent: that looks like ${bad}`); return; } // keep private things off a public chat, even by accident
+    while (sentAt.length && now - sentAt[0] > 30000) sentAt.shift();
+    if (now - lastSent < GAP || sentAt.length >= 8) { nope('slow down a little'); return; }
+    if (text === lastSaid && now - lastSent < 30000) { nope('you just said that'); return; }
+    if (!isLive()) { nope('not connected yet…'); return; }
+    lastSent = now; sentAt.push(now); lastSaid = text; sendIn.value = ''; say('msg', text);
   };
   let joinedOnce = false;
   const upNow = (r) => { r.up = true; r.fails = 0; recount(); if (!joinedOnce) { joinedOnce = true; say('join'); } };
@@ -172,7 +241,7 @@
     let ws; try { ws = r.ws = new WebSocket(open()); } catch { r.fails++; setTimeout(() => road(url, open, onmsg), 5000); return; }
     const guard = setTimeout(() => { if (!r.up) ws.close(); }, 9000);
     ws.onopen = () => { if (url !== 'ntfy') { ws.send(JSON.stringify(['REQ', 'pa', { kinds: [42], '#e': [chan], since: Math.floor(Date.now() / 1000) - HOURS * 3600, limit: 80 }])); upNow(r); } };
-    ws.onmessage = (e) => onmsg(e.data, r);
+    ws.onmessage = (e) => { if (typeof e.data === 'string' && e.data.length < 16384) onmsg(e.data, r); };
     ws.onclose = () => {
       clearTimeout(guard); if (r.ws !== ws) return;
       r.up = false; r.fails++; recount();
@@ -182,21 +251,20 @@
   function connect() {
     started = true; status('connecting…');
     ready.then(() => {
-      for (const u of RELAYS) road(u, () => u, (data) => { let m; try { m = JSON.parse(data); } catch { return; } if (m[0] === 'EVENT' && m[2] && m[2].kind === 42) take(m[2].content, m[2].created_at); });
+      for (const u of RELAYS) road(u, () => u, (data) => { let m; try { m = JSON.parse(data); } catch { return; } if (Array.isArray(m) && m[0] === 'EVENT') take(m[2]); });
       road('ntfy', () => NTFY.replace('https:', 'wss:') + '/ws?since=' + (ntfyId || HOURS + 'h'), (data, r) => {
-        let ev; try { ev = JSON.parse(data); } catch { return; }
+        let ev; try { ev = JSON.parse(data); } catch { return; } if (!ev) return;
         if (ev.event === 'open') upNow(r);
-        else if (ev.event === 'message' && typeof ev.message === 'string') { if (ev.id) ntfyId = ev.id; take(ev.message, ev.time); }
+        else if (ev.event === 'message' && typeof ev.message === 'string') { if (ev.id) ntfyId = ev.id; let inner; try { inner = JSON.parse(ev.message); } catch { return; } take(inner); }
       });
     });
   }
 
-  // wait until the arcade is unlocked, then connect
-  showForms(); setOpen(isOpen);
-  const go = () => { if (go.done) return; go.done = true; connect(); };
-  const html = document.documentElement;
+  // connect once the arcade is unlocked and the visitor has agreed to join
+  showForms(); setOpen(isOpen); showBlocked();
+  const go = () => { if (go.done || !agreed || !html.classList.contains('open')) return; go.done = true; connect(); };
   if (html.classList.contains('open')) go();
   else new MutationObserver((_, o) => { if (html.classList.contains('open')) { o.disconnect(); go(); } }).observe(html, { attributes: true, attributeFilter: ['class'] });
   addEventListener('pagehide', () => { stopped = true; for (const r of roads.values()) try { r.ws && r.ws.close(); } catch { /* gone */ } });
-  window.__chat = { get history() { return history; }, get open() { return isLive(); }, get roads() { return Object.fromEntries([...roads].map(([u, r]) => [u, r.up])); } };
+  window.__chat = { take, clean, cleanName, privateIn, get chan() { return chan; }, get history() { return history; }, get open() { return isLive(); }, get roads() { return Object.fromEntries([...roads].map(([u, r]) => [u, r.up])); } };
 })();

@@ -3029,6 +3029,7 @@ function hostOnMsg(e, m) {
   if (m.t === 'hello') { e.name = String(m.name || 'Friend').slice(0, 14); e.look = OUTFITS[clamp(m.outfit | 0, 0, OUTFITS.length - 1)]; refreshLobby(); return; }
   const c = e.char; if (!c || !c.alive || phase !== 'play') return;
   if (m.t === 'in') {
+    const v3 = (a) => Array.isArray(a) && a.length >= 3 && a.slice(0, 3).every(Number.isFinite); if (!v3(m.p) || !v3(m.v) || !v3(m.o) || !v3(m.d) || !Number.isFinite(m.yaw) || !Number.isFinite(m.pitch) || typeof m.st !== 'string') return;
     if (c.state !== 'ship' || m.st !== 'ship') { c.x = m.p[0]; c.y = m.p[1]; c.z = m.p[2]; c.vx = m.v[0]; c.vy = m.v[1]; c.vz = m.v[2]; c.state = m.st; c.grounded = !!m.g; }
     c.yaw = m.yaw; c.pitch = m.pitch; c.sprint = !!m.sp; c.emote = !!m.e; c.crouch = !!m.cr; c.sjump = !!m.sj; c.mantle = m.mt ? c.mantle || { remote: true } : null;
     const inp = c.inp; inp.fire = !!m.f; inp.aim = !!m.a; inp.build = m.b || null; inp.o = { x: m.o[0], y: m.o[1], z: m.o[2] }; inp.d = { x: m.d[0], y: m.d[1], z: m.d[2] };
@@ -3039,8 +3040,8 @@ function hostOnMsg(e, m) {
     if (m.slot != null) inp.slot = clamp(m.slot | 0, -1, 4);
     if (m.reload) inp.reload = true;
     if (m.interact) inp.interact = true;
-    if (m.places) for (const p of m.places.slice(0, 6)) if (['wall', 'floor', 'ramp'].includes(p.type) && MAT_KEYS.includes(p.mat)) inp.places.push({ type: p.type, i: p.i | 0, j: p.j | 0, k: p.k | 0, dir: p.dir | 0, mat: p.mat });
-    if (m.edits) for (const ed of m.edits.slice(0, 4)) if (typeof ed.key === 'string') inp.edits.push({ key: ed.key.slice(0, 40), mask: ed.mask | 0 });
+    if (Array.isArray(m.places)) for (const p of m.places.slice(0, 6)) if (p && ['wall', 'floor', 'ramp'].includes(p.type) && MAT_KEYS.includes(p.mat)) inp.places.push({ type: p.type, i: p.i | 0, j: p.j | 0, k: p.k | 0, dir: p.dir | 0, mat: p.mat });
+    if (Array.isArray(m.edits)) for (const ed of m.edits.slice(0, 4)) if (ed && typeof ed.key === 'string') inp.edits.push({ key: ed.key.slice(0, 40), mask: ed.mask | 0 });
     if (m.fall > 0) damageChar(c, Math.min(200, +m.fall), null, false, 'fall');
   }
 }

@@ -3,10 +3,13 @@
 <body class="big">
   <header class="top">
     <h1>Pocket Arcade</h1>
-    <p class="meta"><span class="arcadeVer">v12.97</span> · <span id="gameCount">13</span> games · <span id="tokens">0</span> plays</p>
+    <p class="meta"><span class="arcadeVer">v12.98</span> · <span id="gameCount">14</span> games · <span id="tokens">0</span> plays</p>
   </header>
   <main class="shelf">
-    <ol id="grid" class="list"></ol>
+    <div class="shelfMain">
+      <div id="filters" class="filters" role="group" aria-label="Show games"></div>
+      <ol id="grid" class="list"></ol>
+    </div>
     <section id="detail" class="detail" aria-live="polite"></section>
   </main>
   <footer class="credits">
@@ -16,6 +19,5 @@
     Several 3D games use three.js (MIT License). Full details are in CREDITS.txt.</p>
   </footer>
   <script src="arcade.js"></script>
-  <script src="shared/peerjs.min.js"></script>
   <script src="chat.js"></script>
 </body></html>
