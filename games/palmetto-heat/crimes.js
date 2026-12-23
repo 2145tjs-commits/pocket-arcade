@@ -15,6 +15,7 @@ export function makeCrimes(H) {
     const x = (i + 0.5) * CELL, z = (j + 0.5) * CELL, m = 0.5; v = !inWater(x, z);
     if (v) for (const s of solidsNear(x, z)) if (x > s.x - m && x < s.x + s.w + m && z > s.z - m && z < s.z + s.d + m) { v = false; break; }
     if (v) for (const t of treesNear(x, z)) if (Math.hypot(t.x - x, t.z - z) < t.r + 0.45) { v = false; break; }
+    if (v && H.fenced(x, z, 0.8)) v = false;
     free.set(k, v); return v;
   }
   const cell = (x) => Math.floor(x / CELL), openAt = (x, z) => open(cell(x), cell(z));

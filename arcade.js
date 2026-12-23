@@ -162,7 +162,7 @@ const GAMES = [
   { id: 'lumenfall', ver: '2.1', name: 'Lumenfall', tag: 'Voxel survival', blurb: 'Punch trees, craft tools, mine for iron and survive the night against zombies in a blocky world lit with soft shadows, rippling water, caustics and god rays.', color: '#ff7a59', badges: ['3D', 'Survival', 'New'] },
   { id: 'frostline', ver: '1.9', name: 'Whiteout', tag: 'Survival shooter', blurb: 'Fight the creatures loose in the Coolant Vault in third person, or defend the snowy Alpine Outpost from drones in first person.', color: '#72e4db', badges: ['3D', 'Solo', 'FPS / TPS'] },
   { id: 'stormfall', ver: '2.13', name: 'Stormfall', tag: '3D battle royale', blurb: 'Skydive onto a hilly island, loot chests, build forts and be the last one standing. Play online with friends.', color: '#8a5cff', badges: ['3D', 'Online', 'Building'] },
-  { id: 'palmetto-heat', ver: '1.6', name: 'Palmetto Heat', tag: 'Open-world crime', blurb: 'Two heroes, one sunny coastal city. Switch between Rosa and Dex with Tab, steal cars, rob stores, lose the cops in the swampy Glades and take down Silas Crane in seven story missions.', color: '#ff7a59', badges: ['3D', 'Story', 'Open world'] },
+  { id: 'palmetto-heat', ver: '1.7', name: 'Palmetto Heat', tag: 'Open-world crime', blurb: 'Two heroes, one sunny coastal city. Switch between Rosa and Dex with Tab, steal cars, rob stores, lose the cops in the swampy Glades and take down Silas Crane in seven story missions.', color: '#ff7a59', badges: ['3D', 'Story', 'Open world'] },
   { id: 'neon-bay-3d', ver: '4.7', name: 'Neon Bay 3D', tag: 'Open-world city', blurb: 'Cruise a neon beach city with missions, cars, bikes, shops to rob, an armory, a garage and the bay all around.', color: '#ff4fd8', badges: ['3D', 'Story', 'Cars'] },
   { id: 'redline-rally', ver: '1.4', name: 'Redline Rally', tag: '3D circuit racing', blurb: 'Race five rivals round a twisting mountain circuit. Pick your car and paint, drift the hairpins with the handbrake and chase the lap record.', color: '#ff4a3d', badges: ['3D', 'Racing', 'Cars'] },
   { id: 'nitro-pitch', ver: '2.23', name: 'Nitro Pitch', tag: '3D car soccer', blurb: 'Drive the walls, flip, aerial and boost to smash a giant ball into the goal. 1v1, 2v2, 3v3, split screen and free play.', color: '#3fa9ff', badges: ['3D', 'Sports', 'Aerials'] },
@@ -298,7 +298,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '12.96'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '12.97'; try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });
