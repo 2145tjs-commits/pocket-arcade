@@ -37,7 +37,7 @@
 #chat .chatName label { display: block; font-size: 13px; color: var(--dim); }
 #chat .chatRow { display: flex; gap: 6px; margin-top: 5px; }
 #chat form button.chatDice { background: var(--teal-deep); color: var(--ink); border: 1px solid var(--line); min-width: 42px; }
-#chat .chatJoin { position: sticky; bottom: 0; flex: none; min-height: 44px; box-shadow: 0 0 0 14px var(--panel); clip-path: inset(-10px 0 -14px 0); } /* always in reach on short screens */
+#chat .chatJoin { position: sticky; bottom: 0; flex: none; min-height: 44px; } /* always in reach on short screens */
 #chat .chatWarn { outline: none; flex: none; }
 #chat .chatLog li i { margin: 0 6px 0 -4px; font-style: normal; font-size: 10px; color: var(--dim); }
 #chat .chatActs { margin-left: 6px; opacity: 0; }
@@ -58,6 +58,9 @@
 #chat.inGame .chatPanel { height: min(400px, calc(var(--chatH, 100vh) - 20px)); }
 #chat.inGame .chatLog { touch-action: pan-y; overscroll-behavior: contain; }
 @media (pointer: coarse) { #chat.inGame .chatTab { min-height: 32px; } #chat.inGame .chatTab kbd { display: none; } #chat form input { font-size: 16px; } }
+#chat .chatErr { margin: 0; color: #ffb3a6; font-size: 13px; }
+#chat .chatErr[hidden], #chat .chatWarn[hidden], #chat .chatCancel[hidden] { display: none; }
+#chat form button.chatCancel { min-height: 40px; border: 1px solid var(--line); background: none; color: var(--ink); }
 @media (max-height: 450px) { /* phones held sideways: fit the whole safety screen */
   #chat.inGame .chatPanel { width: min(440px, calc(100vw - 20px)); }
   #chat form.chatName { gap: 8px; padding: 8px 12px 12px; } #chat .chatHead { padding: 6px 12px; }

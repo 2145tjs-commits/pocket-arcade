@@ -45,9 +45,10 @@
           <p>Never share your real name, age, school, address, phone number, email, photos or passwords. Don't agree to meet anyone.</p>
           <p>Nobody moderates it live. Use Block and Report on a message, and tell an adult you trust if something feels wrong.</p></div>
         <label>Made-up nickname, not your real name<span class="chatRow"><input maxlength="16" aria-label="Made-up nickname"><button type="button" class="chatDice" title="Pick another nickname" aria-label="Pick another nickname">↻</button></span></label>
-        <button class="chatJoin">I understand, join</button></form>
+        <p class="chatErr" role="alert" hidden></p>
+        <button class="chatJoin">I understand, join</button><button type="button" class="chatCancel" hidden>Cancel</button></form>
       <form class="chatSend" autocomplete="off" hidden><input maxlength="${MAX_LEN}" placeholder="Say something…" aria-label="Message"><button>Send</button></form>
-      <p class="chatNote" hidden><b>Public chat.</b> Never share private information. <button type="button" class="chatRules">Safety info</button><button type="button" class="chatUnblock" hidden></button></p>
+      <p class="chatNote" hidden><b>Public chat.</b> Never share private information. <button type="button" class="chatRename">Change name</button><button type="button" class="chatRules">Safety info</button><button type="button" class="chatUnblock" hidden></button></p>
     </div>`;
   if (inGame) {
     box.className = 'inGame'; const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '../../shared/chat.css'; document.head.appendChild(css);
@@ -63,6 +64,7 @@
   let unread = 0, isOpen = !inGame && store.get('pa-chat-open', '0') === '1'; // games always start with it closed
   const note = $('.chatNote'), nameIn = nameForm.querySelector('input'), sendIn = sendForm.querySelector('input');
   const setOpen = (v, focus) => {
+    if (v && editing) { editing = ''; showForms(); }
     isOpen = v; panel.hidden = !v; tab.hidden = v; if (!inGame) store.set('pa-chat-open', v ? '1' : '0'); else place();
     if (v) { unread = 0; badge.hidden = true; log.scrollTop = log.scrollHeight; if (inGame) moreHistory(); if (focus) (name ? sendIn : $('.chatWarn')).focus({ preventScroll: true }); }
   };
@@ -95,10 +97,26 @@
     addEventListener('pointerdown', (e) => { if (isOpen && !box.contains(e.target)) { document.activeElement?.blur?.(); if (e.target.tagName === 'CANVAS') setOpen(false); } }, true); // back to the game: click it
     addEventListener('resize', place); window.visualViewport?.addEventListener('resize', place); addEventListener('load', place); setTimeout(place, 1500);
   }
-  const showForms = () => { nameForm.hidden = !!name; sendForm.hidden = note.hidden = log.hidden = !name; if (!name) { nameIn.value = tidy(store.get('pa-chat-name', ''), 16) || nick(); status('not joined'); } };
+  let editing = '', renamedAt = 0; // '' chatting, 'name' changing nickname, 'rules' re-reading the safety note
+  const err = $('.chatErr'), oops = (t) => { err.textContent = t; err.hidden = !t; };
+  const showForms = () => {
+    const form = !name || !!editing; nameForm.hidden = !form; sendForm.hidden = note.hidden = log.hidden = form; oops('');
+    $('.chatWarn').hidden = editing === 'name'; $('.chatCancel').hidden = !editing; $('.chatJoin').textContent = editing ? 'Save name' : 'I understand, join';
+    if (form) nameIn.value = name || tidy(store.get('pa-chat-name', ''), 16) || nick(); if (!name) status('not joined');
+    $('.chatRename').title = name ? `You are ${name}` : '';
+  };
+  const edit = (m) => { editing = m; showForms(); if (m === 'name') { nameIn.focus({ preventScroll: true }); nameIn.select(); } else if (!m) { log.scrollTop = log.scrollHeight; sendIn.focus({ preventScroll: true }); } };
+  $('.chatRename').onclick = () => edit('name'); $('.chatCancel').onclick = () => edit('');
+  addEventListener('storage', (e) => { if (e.key === 'pa-chat-name' && name && e.newValue) { name = cleanName(e.newValue); if (!editing) showForms(); } }); // changed in another tab
   $('.chatDice').onclick = () => { nameIn.value = nick(); };
-  $('.chatRules').onclick = () => { name = ''; showForms(); };
-  nameForm.onsubmit = (e) => { e.preventDefault(); name = cleanName(nameIn.value); store.set('pa-chat-name', name); store.set(OK, '1'); agreed = true; showForms(); sendIn.focus(); if (isLive()) say('join'); else go(); };
+  $('.chatRules').onclick = () => edit('rules');
+  nameForm.onsubmit = (e) => {
+    e.preventDefault(); const raw = tidy(nameIn.value, 16), next = cleanName(raw), was = name;
+    if (!raw || next !== raw) { oops(privateIn(raw) ? 'That looks like private information. Pick a made-up nickname.' : 'You can’t use that name. Try another one.'); nameIn.focus(); return; }
+    if (was && next !== was && Date.now() - renamedAt < 20000) { oops('You just changed it. Wait a few seconds.'); return; }
+    name = next; store.set('pa-chat-name', name); store.set(OK, '1'); agreed = true; edit('');
+    if (!was) { if (isLive()) say('join'); else go(); } else if (next !== was) { renamedAt = Date.now(); say('name'); }
+  };
 
   const hue = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
   const fmt = (ts) => { const d = new Date(ts); return `${((d.getHours() + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -223,13 +241,16 @@
     while (queue.length) { const ev = queue.shift(); try { if (!blocked.has(ev.pubkey) && await idOf(ev) === ev.id && (ev.pubkey === pk || await SCH.verify(SCH.unhex(ev.sig), SCH.unhex(ev.id), SCH.unhex(ev.pubkey)))) accept(ev); } catch { /* not a real event */ } await new Promise((r) => setTimeout(r, 0)); }
     working = false;
   }
+  const names = new Map();
   function accept(ev) {
     let d; try { d = JSON.parse(ev.content); } catch { return; }
     if (!d || typeof d !== 'object' || d.v !== 3) return;
     const ts = Math.min(Date.now(), ev.created_at * 1000), key = ev.pubkey, n = cleanName(d.n); if (!allowed(key, ts)) return;
     if (d.k === 'rep') { if (!HEX(d.t, 64)) return; const f = flags.get(d.t) || new Set(); f.add(key); flags.set(d.t, f); if (flags.size > 500) flags.delete(flags.keys().next().value); if (f.size === HIDE_AT) redraw(); return; }
     seenAt.set(key, Math.max(seenAt.get(key) || 0, ts));
-    if (d.k === 'join') { if (key !== pk) addMsg({ id: ev.id, pk: key, k: 'sys', x: `${n} joined`, ts }); }
+    const old = names.get(key); if (!old || ts >= old.ts) names.set(key, { n, ts }); // what this person was last called
+    if (d.k === 'name') { if (!old || old.n !== n) addMsg({ id: ev.id, pk: key, k: 'sys', x: `${old && old.ts <= ts ? old.n : '#' + key.slice(0, 4)} is now ${n}`, ts }); }
+    else if (d.k === 'join') { if (key !== pk) addMsg({ id: ev.id, pk: key, k: 'sys', x: `${n} joined`, ts }); }
     else { const x = clean(d.x, MAX_LEN), was = lastText.get(key); if (!x || (was && was.x === x && Math.abs(ts - was.ts) < 30000)) return; lastText.set(key, { x, ts }); addMsg({ id: ev.id, pk: key, n, x, ts }); }
     recount();
   }
@@ -250,7 +271,7 @@
   const say = (what, text) => {
     if (!name) return;
     if (what === 'join') { const k = 'pa-chat-joined', last = +store.get(k, '0'); if (Date.now() - last < ACTIVE) return; store.set(k, String(Date.now())); }
-    post(what === 'msg' ? { v: 3, n: name, x: text } : what === 'rep' ? { v: 3, n: name, k: 'rep', t: text } : { v: 3, n: name, k: 'join' }).then((ok) => { if (!ok) status('couldn’t send, try again'); });
+    post(what === 'msg' ? { v: 3, n: name, x: text } : what === 'rep' ? { v: 3, n: name, k: 'rep', t: text } : { v: 3, n: name, k: what }).then((ok) => { if (!ok) status('couldn’t send, try again'); });
   };
   const sentAt = []; let lastSaid = '';
   const nope = (why) => { status(why); box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake'); };
