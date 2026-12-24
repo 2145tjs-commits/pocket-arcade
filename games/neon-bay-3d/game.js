@@ -2865,21 +2865,21 @@ function drawHud() {
   // vehicle panel
   if (player.car) {
     const v = player.car;
-    hx.fillStyle = "rgba(10,4,24,0.72)"; rr(14, HUD_H - 66, 210, 52, 12); hx.fill();
-    hx.textAlign = "left"; hx.fillStyle = "#fff"; hx.font = "900 14px 'Trebuchet MS', sans-serif"; hx.fillText(v.K.name.toUpperCase(), 26, HUD_H - 48);
-    hx.fillStyle = "rgba(255,255,255,0.15)"; rr(26, HUD_H - 36, 120, 8, 4); hx.fill();
-    const hp = v.hp / v.maxHp; hx.fillStyle = hp > 0.5 ? "#4fff9d" : hp > 0.25 ? "#ffd84f" : "#ff5f5f"; rr(26, HUD_H - 36, 120 * hp, 8, 4); hx.fill();
-    hx.fillStyle = "#cfe0f5"; hx.font = "800 15px 'Trebuchet MS', sans-serif"; hx.fillText(`${Math.round(Math.abs(v.sp) * 2.237)} mph`, 154, HUD_H - 29);
+    hx.fillStyle = "rgba(10,4,24,0.72)"; rr(14, HUD_H - 106, 210, 52, 12); hx.fill();
+    hx.textAlign = "left"; hx.fillStyle = "#fff"; hx.font = "900 14px 'Trebuchet MS', sans-serif"; hx.fillText(v.K.name.toUpperCase(), 26, HUD_H - 88);
+    hx.fillStyle = "rgba(255,255,255,0.15)"; rr(26, HUD_H - 76, 120, 8, 4); hx.fill();
+    const hp = v.hp / v.maxHp; hx.fillStyle = hp > 0.5 ? "#4fff9d" : hp > 0.25 ? "#ffd84f" : "#ff5f5f"; rr(26, HUD_H - 76, 120 * hp, 8, 4); hx.fill();
+    hx.fillStyle = "#cfe0f5"; hx.font = "800 15px 'Trebuchet MS', sans-serif"; hx.fillText(`${Math.round(Math.abs(v.sp) * 2.237)} mph`, 154, HUD_H - 69);
     if (nearStore === GARAGE_SHOP) { hx.textAlign = "center"; hx.font = "900 16px 'Trebuchet MS', sans-serif"; hx.lineWidth = 4; hx.strokeStyle = "rgba(0,0,0,0.6)"; hx.strokeText("E: store this car", HUD_W / 2, HUD_H / 2 + 100); hx.fillStyle = "#3ff7ff"; hx.fillText("E: store this car", HUD_W / 2, HUD_H / 2 + 100); hx.textAlign = "left"; }
-    hx.fillStyle = "#ff8fe0"; hx.font = "700 13px 'Trebuchet MS', sans-serif"; hx.fillText(`📻 ${STATIONS[station].name}`, 236, HUD_H - 24);
+    hx.fillStyle = "#ff8fe0"; hx.font = "700 13px 'Trebuchet MS', sans-serif"; hx.fillText(`📻 ${STATIONS[station].name}`, 236, HUD_H - 64);
   } else {
     const W = WEAPONS[inv.cur];
-    hx.fillStyle = "rgba(10,4,24,0.72)"; rr(14, HUD_H - 66, 210, 52, 12); hx.fill();
-    hx.textAlign = "left"; hx.fillStyle = "#fff"; hx.font = "900 15px 'Trebuchet MS', sans-serif"; hx.fillText(W.name.toUpperCase(), 26, HUD_H - 46);
+    hx.fillStyle = "rgba(10,4,24,0.72)"; rr(14, HUD_H - 106, 210, 52, 12); hx.fill();
+    hx.textAlign = "left"; hx.fillStyle = "#fff"; hx.font = "900 15px 'Trebuchet MS', sans-serif"; hx.fillText(W.name.toUpperCase(), 26, HUD_H - 86);
     hx.font = "800 13px 'Trebuchet MS', sans-serif"; hx.fillStyle = MAG[inv.cur] && magOf(inv.cur) === 0 ? "#ff5f5f" : "#ffd84f";
-    hx.fillText(WEAPONS[inv.cur].melee ? (inv.cur === "fists" ? "punch" : "swing") : player.reload ? "reloading…" : `${magOf(inv.cur)} / ${Math.max(0, inv.ammo[inv.cur] - magOf(inv.cur))}`, 26, HUD_H - 26);
+    hx.fillText(WEAPONS[inv.cur].melee ? (inv.cur === "fists" ? "punch" : "swing") : player.reload ? "reloading…" : `${magOf(inv.cur)} / ${Math.max(0, inv.ammo[inv.cur] - magOf(inv.cur))}`, 26, HUD_H - 66);
     hx.fillStyle = "rgba(255,255,255,0.55)"; hx.font = "11px 'Trebuchet MS', sans-serif";
-    hx.fillText(inv.order.filter((w) => inv.has[w]).map((w) => `${inv.order.indexOf(w) + 1}`).join(" "), 112, HUD_H - 26, 108);
+    hx.fillText(inv.order.filter((w) => inv.has[w]).map((w) => `${inv.order.indexOf(w) + 1}`).join(" "), 112, HUD_H - 66, 108);
     if (aimTarget) {
       const v3 = new THREE.Vector3(aimTarget.x, 1.2, aimTarget.z).project(camera);
       const sx = ((v3.x + 1) / 2) * HUD_W, sy = ((1 - v3.y) / 2) * HUD_H, r = 16;

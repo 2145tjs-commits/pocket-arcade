@@ -1,9 +1,10 @@
-// Pocket Arcade chat: a small live chat box in the corner of the home page.
+// Pocket Arcade chat: a small live chat box on the home page and inside every game (one room for all of them).
 // Messages travel over public Nostr chat relays and a public ntfy.sh topic (secure WebSockets on port 443), so it works on
 // networks that block peer-to-peer connections. There is no server of ours and no moderator behind it, so every browser
 // checks everything it receives: signature, shape, size, age and rate. Nothing connects until someone agrees to join.
 (function chat() {
-  if (!document.body.classList.contains('big')) return; // full arcade page only, not the extension popup
+  const inGame = /\/games\/[^/]+\//.test(location.pathname);
+  if (!inGame && !document.body.classList.contains('big')) return; // not in the extension popup
   const MAX_LEN = 200, KEEP = 60, GAP = 1500; // characters per message, messages kept, ms between messages
   const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage off */ } } };
 
@@ -39,7 +40,7 @@
       <div class="chatHead"><b>Chat</b><span class="chatStatus">connecting…</span><button type="button" class="chatMin" aria-label="Close chat">✕</button></div>
       <ol class="chatLog" aria-live="polite"></ol>
       <form class="chatName" autocomplete="off">
-        <div class="chatWarn"><b>Before you join</b>
+        <div class="chatWarn" tabindex="-1"><b>Before you join</b>
           <p>This chat is <b>public</b>. Anyone can read it, and copies can stay online after it clears here.</p>
           <p>Never share your real name, age, school, address, phone number, email, photos or passwords. Don't agree to meet anyone.</p>
           <p>Nobody moderates it live. Use Block and Report on a message, and tell an adult you trust if something feels wrong.</p></div>
@@ -48,6 +49,10 @@
       <form class="chatSend" autocomplete="off" hidden><input maxlength="${MAX_LEN}" placeholder="Say something…" aria-label="Message"><button>Send</button></form>
       <p class="chatNote" hidden><b>Public chat.</b> Never share private information. <button type="button" class="chatRules">Safety info</button><button type="button" class="chatUnblock" hidden></button></p>
     </div>`;
+  if (inGame) {
+    box.className = 'inGame'; const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '../../shared/chat.css'; document.head.appendChild(css);
+    box.hidden = true; css.onload = () => { box.hidden = false; place(); };
+  }
   document.body.appendChild(box);
   const $ = (s) => box.querySelector(s);
   const tab = $('.chatTab'), panel = $('.chatPanel'), log = $('.chatLog'), statusEl = $('.chatStatus'), countEl = $('.chatCount'), badge = $('.chatBadge');
@@ -55,14 +60,41 @@
   box.addEventListener('keydown', (e) => e.stopPropagation()); // typing here mustn't drive the game menu
   const OK = 'pa-chat-ok-3'; // set once someone has read the safety note; nothing connects before that
   let agreed = store.get(OK, '') === '1', name = agreed ? cleanName(store.get('pa-chat-name', '')) : '';
-  let unread = 0, isOpen = store.get('pa-chat-open', '0') === '1';
+  let unread = 0, isOpen = !inGame && store.get('pa-chat-open', '0') === '1'; // games always start with it closed
   const note = $('.chatNote'), nameIn = nameForm.querySelector('input'), sendIn = sendForm.querySelector('input');
   const setOpen = (v, focus) => {
-    isOpen = v; panel.hidden = !v; tab.hidden = v; store.set('pa-chat-open', v ? '1' : '0');
-    if (v) { unread = 0; badge.hidden = true; log.scrollTop = log.scrollHeight; if (focus && name) sendIn.focus(); }
+    isOpen = v; panel.hidden = !v; tab.hidden = v; if (!inGame) store.set('pa-chat-open', v ? '1' : '0'); else place();
+    if (v) { unread = 0; badge.hidden = true; log.scrollTop = log.scrollHeight; if (inGame) moreHistory(); if (focus) (name ? sendIn : $('.chatWarn')).focus({ preventScroll: true }); }
   };
   tab.onclick = () => setOpen(true, true);
-  $('.chatMin').onclick = () => { setOpen(false); tab.focus(); };
+  $('.chatMin').onclick = () => { setOpen(false); if (inGame) document.activeElement?.blur?.(); else tab.focus(); };
+  // ---- living inside a game: typing must not drive it, and the box must not cover its buttons ----
+  function place() {
+    if (!inGame) return; const v = window.visualViewport, vh = v ? v.height : innerHeight; box.style.setProperty('--chatH', vh + 'px'); // stay above a phone's keyboard
+    const lift = v ? Math.max(0, innerHeight - v.height - v.offsetTop) : 0, a = document.querySelector('a[href$="index.html"], a[href$="arcade.html"]'), r = a && a.getBoundingClientRect();
+    const beside = !isOpen && r && r.width > 4 && r.left < 60 && r.bottom > innerHeight - 60; // sit next to the Arcade button when there is one
+    box.style.left = (beside ? r.right + 8 : 10) + 'px'; box.style.bottom = (beside ? Math.max(6, innerHeight - r.bottom) : 10) + lift + 'px';
+  }
+  if (inGame) {
+    const kbd = document.createElement('kbd'); kbd.textContent = '`'; kbd.title = 'Press ` (above Tab) to chat'; $('.chatTitle').after(kbd);
+    const down = new Map(), typing = (el) => !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+    const openHere = () => { // let go of any held keys first, or you would keep walking while you type
+      for (const [code, key] of down) document.body.dispatchEvent(new KeyboardEvent('keyup', { code, key, bubbles: true })); down.clear();
+      if (document.pointerLockElement) document.exitPointerLock(); setOpen(true, true);
+    };
+    tab.onclick = openHere;
+    // this file loads before the game's own, so it hears every key first and keeps the ones meant for chat
+    addEventListener('keydown', (e) => {
+      if (box.contains(document.activeElement) && isOpen) { e.stopImmediatePropagation(); if (e.key === 'Escape' || e.code === 'Backquote') { e.preventDefault(); $('.chatMin').click(); } return; }
+      if (e.code === 'Backquote' && e.isTrusted && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(document.activeElement)) { e.preventDefault(); e.stopImmediatePropagation(); openHere(); return; }
+      if (e.isTrusted) down.set(e.code, e.key);
+    }, true);
+    addEventListener('keypress', (e) => { if (isOpen && box.contains(document.activeElement)) e.stopImmediatePropagation(); }, true);
+    addEventListener('keyup', (e) => down.delete(e.code), true);
+    for (const t of ['pointerdown', 'mousedown', 'click', 'dblclick', 'contextmenu', 'wheel', 'touchstart', 'touchmove']) box.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
+    addEventListener('pointerdown', (e) => { if (isOpen && !box.contains(e.target)) { document.activeElement?.blur?.(); if (e.target.tagName === 'CANVAS') setOpen(false); } }, true); // back to the game: click it
+    addEventListener('resize', place); window.visualViewport?.addEventListener('resize', place); addEventListener('load', place); setTimeout(place, 1500);
+  }
   const showForms = () => { nameForm.hidden = !!name; sendForm.hidden = note.hidden = log.hidden = !name; if (!name) { nameIn.value = tidy(store.get('pa-chat-name', ''), 16) || nick(); status('not joined'); } };
   $('.chatDice').onclick = () => { nameIn.value = nick(); };
   $('.chatRules').onclick = () => { name = ''; showForms(); };
@@ -167,7 +199,7 @@
   const recount = () => {
     const now = Date.now(); let n = 0; for (const [k, t] of seenAt) { if (now - t < ACTIVE) n++; else seenAt.delete(k); }
     const live = isLive(); setCount(live ? n : 0); box.classList.toggle('live', live);
-    if (live && !n) status('online'); else if (!live) status(started ? 'reconnecting…' : 'connecting…');
+    if (live && !n) status('online'); else if (!live) status(!name ? 'not joined' : started ? 'reconnecting…' : 'connecting…');
   };
   setInterval(recount, 30000);
   // Everything that arrives goes through here. A message has to be a small, well-formed event for this room, recent,
@@ -240,7 +272,7 @@
     if (stopped) return;
     let ws; try { ws = r.ws = new WebSocket(open()); } catch { r.fails++; setTimeout(() => road(url, open, onmsg), 5000); return; }
     const guard = setTimeout(() => { if (!r.up) ws.close(); }, 9000);
-    ws.onopen = () => { if (url !== 'ntfy') { ws.send(JSON.stringify(['REQ', 'pa', { kinds: [42], '#e': [chan], since: Math.floor(Date.now() / 1000) - HOURS * 3600, limit: 80 }])); upNow(r); } };
+    ws.onopen = () => { if (url !== 'ntfy') { ws.send(JSON.stringify(['REQ', 'pa', { kinds: [42], '#e': [chan], since: since(), limit: 80 }])); upNow(r); } };
     ws.onmessage = (e) => { if (typeof e.data === 'string' && e.data.length < 16384) onmsg(e.data, r); };
     ws.onclose = () => {
       clearTimeout(guard); if (r.ws !== ws) return;
@@ -248,11 +280,18 @@
       if (!stopped) setTimeout(() => road(url, open, onmsg), Math.min(60000, 1500 * 2 ** Math.min(r.fails, 5)) * (0.7 + Math.random() * 0.6));
     };
   }
+  // checking a backlog of signatures would make a running game stutter, so in a game only new messages come in until chat is opened
+  var wantAll = !inGame; const since = () => Math.floor(Date.now() / 1000) - (wantAll ? HOURS * 3600 : 5);
+  function moreHistory() {
+    if (wantAll) return; wantAll = true; if (!started) return;
+    for (const [u, r] of roads) if (u !== 'ntfy' && r.up) try { r.ws.send(JSON.stringify(['REQ', 'pa', { kinds: [42], '#e': [chan], since: since(), limit: 80 }])); } catch { /* closing */ }
+    fetch(NTFY + '/json?poll=1&since=' + HOURS + 'h').then((r) => r.text()).then((t) => { for (const l of t.split('\n').slice(-150)) try { const ev = JSON.parse(l); if (ev.event === 'message') take(JSON.parse(ev.message)); } catch { /* not ours */ } }).catch(() => {});
+  }
   function connect() {
     started = true; status('connecting…');
     ready.then(() => {
       for (const u of RELAYS) road(u, () => u, (data) => { let m; try { m = JSON.parse(data); } catch { return; } if (Array.isArray(m) && m[0] === 'EVENT') take(m[2]); });
-      road('ntfy', () => NTFY.replace('https:', 'wss:') + '/ws?since=' + (ntfyId || HOURS + 'h'), (data, r) => {
+      road('ntfy', () => NTFY.replace('https:', 'wss:') + '/ws?since=' + (ntfyId || (wantAll ? HOURS + 'h' : Math.floor(Date.now() / 1000))), (data, r) => {
         let ev; try { ev = JSON.parse(data); } catch { return; } if (!ev) return;
         if (ev.event === 'open') upNow(r);
         else if (ev.event === 'message' && typeof ev.message === 'string') { if (ev.id) ntfyId = ev.id; let inner; try { inner = JSON.parse(ev.message); } catch { return; } take(inner); }
@@ -262,8 +301,8 @@
 
   // connect once the arcade is unlocked and the visitor has agreed to join
   showForms(); setOpen(isOpen); showBlocked();
-  const go = () => { if (go.done || !agreed || !html.classList.contains('open')) return; go.done = true; connect(); };
-  if (html.classList.contains('open')) go();
+  const go = () => { if (go.done || !agreed || (!inGame && !html.classList.contains('open'))) return; go.done = true; connect(); };
+  if (inGame || html.classList.contains('open')) go();
   else new MutationObserver((_, o) => { if (html.classList.contains('open')) { o.disconnect(); go(); } }).observe(html, { attributes: true, attributeFilter: ['class'] });
   addEventListener('pagehide', () => { stopped = true; for (const r of roads.values()) try { r.ws && r.ws.close(); } catch { /* gone */ } });
   window.__chat = { take, clean, cleanName, privateIn, get chan() { return chan; }, get history() { return history; }, get open() { return isLive(); }, get roads() { return Object.fromEntries([...roads].map(([u, r]) => [u, r.up])); } };

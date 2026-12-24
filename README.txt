@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v12.99 - Chat in every game. The same chat room is now in all 14 games: click Chat at the bottom left, or press the ` key (above Tab). Typing never moves your character, and it stays offline until you have read the safety note and joined.
+
 v12.98 - Safety, phones and tidying. Chat was rebuilt: it shows a safety note and connects only once you agree, every message is signed and checked, spam is limited, private details are blocked, and you can block or report people (reports from three people fold a message away). Online games now ignore malformed messages from other players. Nitro Pitch works by touch, touch buttons stay out of menus, and the home page has filters and says which games need a keyboard. No Diving has an icon. The website also has security headers and a proper not-found page.
 
 v12.97 - Palmetto Heat 1.7: litter, gates and solid street lamps. Newspapers, cans, bottles and pizza boxes pile up in gutters and alleys, swirl behind passing cars and roll when you kick them. Street lamps and new trash cans are solid, but a fast car knocks them flat. Some alleys now have chain-link gates and the mansions have iron fences: press E to open a gate, or ram it.
