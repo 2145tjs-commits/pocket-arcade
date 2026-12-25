@@ -29,3 +29,6 @@ export const step = (k, hard, pan = 0) => { hard ? (noise(.05, 420, .16 * k, 'lo
 export const thud = (d, pan) => { const k = clamp(1 - d / 90); if (k > .02) { noise(.09, 700, .25 * k, 'lowpass', .8, 0, pan); noise(.04, 2800, .1 * k, 'bandpass', 1, 0, pan); } };
 export const heart = () => { tone(62, .12, 'sine', .22, 44); tone(56, .14, 'sine', .16, 40, .2); };
 export function ambience(dt, snow) { if (!ac) return; windG.gain.value += ((snow ? .95 : .55) - windG.gain.value) * Math.min(1, dt); birdT -= dt; if (birdT < 0) { birdT = 2.5 + Math.random() * 8; if (snow && Math.random() < .7) return; const p = Math.random() * 1.6 - .8, b = 2300 + Math.random() * 1900, n = 2 + Math.random() * 5 | 0; for (let i = 0; i < n; i++) tone(b * (1 + Math.random() * .12), .07, 'sine', .012, b * (.8 + Math.random() * .5), i * (.09 + Math.random() * .05), p); } }
+export const ping = (k, pan) => { tone(1180, .5, 'sine', .2 * k, 1150, 0, pan); tone(1180, .9, 'sine', .08 * k, 1140, .28, pan); tone(590, .35, 'triangle', .07 * k, 560, 0, pan); };
+export const found = () => { tone(1760, .16, 'sine', .12, 1740); tone(2637, .22, 'sine', .07, 2620, .07); };
+export const warn = () => { tone(330, .16, 'square', .05, 300); tone(330, .2, 'square', .05, 280, .22); };

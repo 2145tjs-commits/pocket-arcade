@@ -17,6 +17,7 @@
   <div id="ammo"><span id="gunN"></span><b id="ammoN">5</b><em id="ammoM">/5</em><div id="rounds"></div><p id="slots"><span id="slot1" class="on"><kbd>1</kbd> Rifle</span> <span id="slot2"><kbd>2</kbd> Knife</span></p></div>
   <canvas id="map" aria-label="Map"></canvas>
   <div id="purse"><span class="coin"></span><b id="goldH">0</b></div>
+  <div id="ping"><span><kbd>E</kbd> <b id="pingN">Ping ready</b></span><div class="bar"><i id="pingB"></i></div></div>
   <div id="streak"></div><div id="tip"></div>
   <div id="dead" hidden><small>Spotted by</small><h2 id="deadBy"></h2><p id="deadD"></p><div class="bar"><i id="deadB"></i></div></div>
 </div>
@@ -46,14 +47,14 @@
     <label>Field of view<input id="oFov" type="range" min="60" max="100" step="1"></label>
     <label>Volume<input id="oVol" type="range" min="0" max="1" step=".02"></label>
     <label class="chk"><input id="oHold" type="checkbox">Hold to aim (off: click to toggle)</label>
-    <dl id="keys"><dt>WASD</dt><dd>Move</dd><dt>Shift</dt><dd>Sprint, or hold your breath in the scope</dd><dt>C / Z</dt><dd>Crouch / lie down</dd><dt>Right mouse</dt><dd>Scope, wheel zooms</dd><dt>R</dt><dd>Reload</dd><dt>1 / 2</dt><dd>Rifle / knife in hand (Q swaps)</dd><dt>F</dt><dd>Quick knife slash</dd><dt>G</dt><dd>Use your streak reward</dd><dt>V</dt><dd>Look at your ghillie (third person)</dd><dt>M</dt><dd>Open the whole map</dd><dt>Tab</dt><dd>Scores</dd></dl>
+    <dl id="keys"><dt>WASD</dt><dd>Move</dd><dt>Shift</dt><dd>Sprint, or hold your breath in the scope</dd><dt>C / Z</dt><dd>Crouch / lie down</dd><dt>Right mouse</dt><dd>Scope, wheel zooms</dd><dt>R</dt><dd>Reload</dd><dt>1 / 2</dt><dd>Rifle / knife in hand (Q swaps)</dd><dt>F</dt><dd>Quick knife slash</dd><dt>E</dt><dd>Ping: marks snipers within 90 m, every 30 seconds</dd><dt>G</dt><dd>Use your streak reward</dd><dt>V</dt><dd>Look at your ghillie (third person)</dd><dt>M</dt><dd>Open the whole map</dd><dt>Tab</dt><dd>Scores</dd></dl>
   </section>
 </main>
 <div id="pause" hidden><div class="card"><h2 id="pauseT">Paused</h2><button id="resume" class="big">Keep hunting</button><button id="pLoad">Change ghillie or rifle</button><button id="pOpts">Settings</button><button id="pLeave">Leave the match</button><p class="note" id="pNote"></p></div></div>
 <div id="end" hidden><div class="card wide"><h2 id="endT"></h2><p id="endS"></p><table id="endL"></table><div class="split"><button id="again" class="big">Hunt again</button><button id="endX">Back to camp</button></div></div></div>
 <div id="board" hidden><div class="card wide"><table id="boardL"></table></div></div>
 <div id="load"><div><h1>Scope Wars</h1><p id="loadT">Sewing leaves onto burlap…</p></div></div>
-<script>window.TOUCH = { joy: true, look: true, pause: 'Escape', buttons: [{ t: 'Fire', c: 'KeyJ' }, { t: 'Scope', c: 'KeyK' }, { t: 'Stance', c: 'KeyX' }, { t: 'Zoom', c: 'KeyL' }, { t: 'Reload', c: 'KeyR' }, { t: 'Breath', c: 'ShiftLeft' }, { t: 'Reward', c: 'KeyG' }, { t: 'Knife', c: 'KeyF' }, { t: 'Jump', c: 'Space' }] };</script>
+<script>window.TOUCH = { joy: true, look: true, pause: 'Escape', buttons: [{ t: 'Fire', c: 'KeyJ' }, { t: 'Scope', c: 'KeyK' }, { t: 'Stance', c: 'KeyX' }, { t: 'Zoom', c: 'KeyL' }, { t: 'Reload', c: 'KeyR' }, { t: 'Breath', c: 'ShiftLeft' }, { t: 'Ping', c: 'KeyE' }, { t: 'Knife', c: 'KeyF' }, { t: 'Jump', c: 'Space' }] };</script>
 <script src="../../shared/touch.js"></script>
 <script src="shim.js"></script><script src="../lumenfall/src/util.js"></script><script src="../lumenfall/src/shaders.js"></script><script src="../lumenfall/src/renderer.js"></script>
 <script type="module" src="game.js"></script>

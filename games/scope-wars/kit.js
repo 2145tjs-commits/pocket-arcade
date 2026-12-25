@@ -177,6 +177,7 @@ export function sniperMesh(armsOnly) {
 }
 
 const ik = (a, c, l1, l2, hint) => { let d = v.sub(c, a), l = v.len(d); const m = (l1 + l2) * .998; if (l > m) { d = v.mul(d, m / l); l = m; } const n = v.mul(d, 1 / l), x = (l1 * l1 - l2 * l2 + l * l) / (2 * l), h = Math.sqrt(Math.max(0, l1 * l1 - x * x)); let p = v.sub(hint, v.mul(n, v.dot(hint, n))); p = v.norm(p); return [v.add(a, v.add(v.mul(n, x), v.mul(p, h))), v.add(a, d)]; };
+export const setBone = (out, i, a, b, z) => bone(out, i, a, b, z);
 const bone = (out, i, a, b, z) => { const y = v.norm(v.sub(b, a)); let x = v.norm(v.cross(y, z)); const z2 = v.cross(x, y); out.set([x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z2[0], z2[1], z2[2], 0, a[0], a[1], a[2], 1], i * 16); };
 export const EYE = [1.62, 1.08, .42];
 export const eyeH = (s) => s < 1 ? lerp(EYE[0], EYE[1], s) : lerp(EYE[1], EYE[2], s - 1);

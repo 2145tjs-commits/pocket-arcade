@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v13.5 - Scope Wars 1.4: ragdolls and a ping. Snipers now go down as ragdolls, thrown by the shot, and turn to leaves a few seconds later; when it's you, you see your own fall before the killer. Press E every 30 seconds to ping: a pulse marks every sniper within 90 m, but they hear it and see where it came from.
+
 v13.4 - Scope Wars 1.3: two new rifles. The Harrier has a combat sight with a glowing chevron that leaves the world visible around it, and you can walk at full speed while aiming. Old Rusty is a one-round hunting rifle with iron sights: the fastest to aim, no glint, and 40% more gold for each elimination.
 
 v13.3 - Scope Wars 1.2: a mini map in the corner, and M opens the whole map. Snipers only show on it when they fire a loud shot or get marked, so hiding still works and the suppressed Owl stays off it.
