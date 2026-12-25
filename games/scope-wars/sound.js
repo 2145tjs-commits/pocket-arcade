@@ -9,8 +9,10 @@ export function wake() {
   const n = ac.sampleRate * 2.6, b = ac.createBuffer(2, n, ac.sampleRate); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let l = 0; for (let i = 0; i < n; i++) { const t = i / n; l += ((Math.random() * 2 - 1) - l) * (.5 - .42 * t); d[i] = l * Math.pow(1 - t, 3.2) * (1 + .8 * Math.sin(t * 34 + c) * (t > .08)); } }
   verb = ac.createConvolver(); verb.buffer = b; const vg = ac.createGain(); vg.gain.value = 1.5; verb.connect(vg).connect(out);
   const m = ac.sampleRate * 4, w = ac.createBuffer(1, m, ac.sampleRate), d = w.getChannelData(0); let l = 0; for (let i = 0; i < m; i++) { l += ((Math.random() * 2 - 1) - l) * .06; d[i] = l; } for (let i = 0; i < 9000; i++) { const t = i / 9000; d[i] = d[i] * t + d[m - 9000 + i] * (1 - t); }
-  const s = ac.createBufferSource(); s.buffer = w; s.loop = true; s.loopEnd = (m - 9000) / ac.sampleRate; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = .4; windG = ac.createGain(); windG.gain.value = .5; const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = .09; lg.gain.value = 190; lfo.connect(lg).connect(f.frequency); lfo.start(); s.connect(f).connect(windG).connect(out); s.start();
+  const s = ac.createBufferSource(); s.buffer = w; s.loop = true; s.loopEnd = (m - 9000) / ac.sampleRate; const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = .4; windG = ac.createGain(); windG.gain.value = .5; const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = .09; lg.gain.value = 190; lfo.connect(lg).connect(f.frequency); lfo.start(); s.connect(f).connect(windG).connect(out); s.start(); warm();
 }
+// build the shared noise now, in the menu, not on the first swing or shot
+const warm = () => { if (ac && E()) E().noise(ac, out, .02, 200, .0006); };
 export const setVol = (v) => { vol = v; if (out) out.gain.value = v; };
 export const quietAll = (q) => { if (ac) q ? ac.suspend().catch(() => {}) : ac.resume().catch(() => {}); };
 export const fx = (n, o) => { if (ac && E()) E().fx(ac, out, n, o); };
