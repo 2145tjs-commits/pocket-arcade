@@ -37,7 +37,7 @@ export class Brain {
     if (this.mode === 'fire') {
       const b = this.target, s = b && b.alive ? this.seen.get(b.id) || 0 : 0; if (s < .35) { this.mode = 'move'; this.goal = null; this.target = null; } else {
         const chest = [b.pos[0], b.pos[1] + lerp(1.25, .25, clamp(b.s / 2)), b.pos[2]], L = v.dist(chest, eye), ft = L / a.gun.ms, lead = v.mad(chest, b.vel, ft); lead[1] += GRAV / 2 * ft * ft; const d = v.norm(v.sub(lead, eye)), y = yawTo(d), p = Math.asin(clamp(d[1], -1)); const k = 1 - Math.exp(-dt * 7);
-        a.yaw += wrap(y - a.yaw) * k; a.pitch += (p - a.pitch) * k; this.aimT -= dt; want = L > 25 ? (a.s > 1.5 ? 2 : 1) : 0;
+        a.yaw += wrap(y - a.yaw) * k; a.pitch += (p - a.pitch) * k; this.aimT -= dt; this.close = L < 2.5 ? (this.close || 0) + dt : 0; if (this.close > .5) { this.close = 0; api.stab(a); } want = L > 25 ? (a.s > 1.5 ? 2 : 1) : 0;
         if (this.aimT <= 0 && a.cool <= 0 && a.ammo > 0 && Math.abs(wrap(y - a.yaw)) < .02) {
           const e = (D.err[0] + D.err[1] * L * (1 + v.len(b.vel) * .22)) / this.skill * Math.pow(.7, this.miss) * (.55 + .9 * Math.random()), t = Math.random() * 6.283, r = yawR(a.yaw); const dd = v.norm(v.add(d, v.add(v.mul(r, Math.cos(t) * e / L), [0, Math.sin(t) * e / L, 0]))); api.fire(a, dd); this.miss++; this.aimT = a.gun.bolt + .25 + Math.random() * .7; if (this.miss > 2 && Math.random() < .5) { this.mode = 'move'; this.goal = null; }
         }

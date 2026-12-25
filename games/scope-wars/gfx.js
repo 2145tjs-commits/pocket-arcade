@@ -2,7 +2,7 @@
 // sky, sun, soft shadows, clouds, water, god rays, fog, bloom and tone mapping (games/lumenfall/src/shaders.js) light the scene.
 /* global Renderer, GLSL, VS_FULL, UNIT, SAMPLER_NAMES, M4 */
 import { GN, SEA_Y, plantMeshes } from './world.js';
-import { sniperMesh, rifleMesh, scopeMesh, RIFLES, SCOPES } from './kit.js';
+import { sniperMesh, rifleMesh, scopeMesh, knifeMesh, RIFLES, SCOPES } from './kit.js';
 
 Object.assign(SAMPLER_NAMES, { uHeightTex: 15, uSplat: 16, uLeaves: 17, uNormTex: 18 });
 const U = { height: 15, splat: 16, leaves: 17, norm: 18 };
@@ -14,7 +14,7 @@ export const PRESETS = {
 };
 
 const MAPU = `
-uniform vec3 uGrassA,uGrassB;uniform vec3 uLT[4];uniform vec4 uLayers;uniform float uSnow;
+uniform vec3 uGrassA,uGrassB;uniform vec3 uLT[4];uniform vec4 uLayers;uniform float uSnow;uniform vec4 uBio;
 uniform sampler2D uHeightTex,uSplat;
 vec2 gridUV(vec2 xz){return ((xz+320.)*.5+.5)/${GN}.;}
 float hAt(ivec2 c){return texelFetch(uHeightTex,clamp(c,ivec2(0),ivec2(${GN - 1})),0).r;}
@@ -33,14 +33,15 @@ layout(location=0) in vec4 aP;layout(location=1) in vec3 aN;out vec3 vP;out vec3
 void main(){vec3 p=aP.xyz-uCamPos;vP=p;vN=aN;if(uShadowPass==1)shadowPos(p);else gl_Position=uProj*uView*vec4(p,1.);}`;
 const TERR_FS = `
 uniform sampler2DArray uBlockTex,uNormTex;in vec3 vP;in vec3 vN;${OUT}
-vec2 gx,gy;vec2 q0;
+vec2 gx,gy;vec2 q0;float gG=0.;
 void lay(int k,float w,float dist,inout vec3 A,inout vec3 N,inout float W){
   float L=uLayers[k];vec2 uv=q0*(k==2?.22:.62);vec2 dx=gx*(k==2?.22:.62),dy=gy*(k==2?.22:.62);
   vec4 t=textureGrad(uBlockTex,vec3(uv,L),dx,dy);vec4 far_=textureGrad(uBlockTex,vec3(uv.yx*.27+.37,L),dx.yx*.27,dy.yx*.27);
   float m=smoothstep(6.,45.,dist)*.6+.12;vec3 c=mix(t.rgb,far_.rgb,m);float h=mix(t.a,far_.a,m*.5);
   vec2 n=textureGrad(uNormTex,vec3(uv,L),dx,dy).xy*2.-1.;
   c*=uLT[k];
-  if(k==0&&uSnow<.5){vec3 g=grassCol(q0);c=mix(c,g*(.35+luminance(c)*1.9),.62);}
+  if(k==0&&uBio.x>0.){vec3 g=grassCol(q0);c=mix(c,g*(.35+luminance(c)*1.9),uBio.x);}
+  if(uBio.w>0.&&(L==13.||L==16.)){vec3 q=t.rgb;float st=max(q.r,max(q.g,q.b))-min(q.r,min(q.g,q.b));gG=max(gG,smoothstep(.45,.62,st)*w);}
   float ww=pow(w,1.4)*(h*.85+.15);A+=c*ww;N.xy+=n*ww;W+=ww;
 }
 void main(){
@@ -54,15 +55,15 @@ void main(){
   n=normalize(n-T*N.x*bump-B*N.y*bump);
   A*=mix(1.,.86+.28*valueNoise(wp.xz*.07),1.-uSnow*.8);A*=1.-s.a*(uSnow>.5?.05:.24);
   float gl=uSnow>.5?mix(.32,.12,rock):.05+path*.12;
-  float shore=smoothstep(SEA_LEVEL+.55,SEA_LEVEL+.05,wp.y);A*=1.-shore*.42;gl=max(gl,shore*.55);
-  oAlb=vec4(A,float(MAT_GENERIC)/255.);oNrm=vec4(octEncode(n),gl,0.);oLight=vec4(1.,0.,mix(1.,.9,s.a),0.);
+  A=mix(A,vec3(.33,.31,.3),smoothstep(260.,330.,length(wp.xz))*uBio.w*.4);float shore=smoothstep(SEA_LEVEL+.55,SEA_LEVEL+.05,wp.y);A*=1.-shore*.42;gl=max(gl,shore*.55);
+  oAlb=vec4(A,float(MAT_GENERIC)/255.);oNrm=vec4(octEncode(n),gl,gG>.35?2.:0.);oLight=vec4(1.,0.,mix(1.,.9,s.a),0.);
 }`;
 const GRASS_VS = `
-layout(location=0) in vec3 aB;uniform vec2 uGC;uniform float uGR;uniform int uGN;uniform float uGZoom;out vec3 vP;out vec3 vC;out float vT;flat out vec3 vN;
-void main(){
+layout(location=0) in vec3 aB;uniform vec2 uGC;uniform float uGR;uniform int uGN;uniform float uGZoom,uFlow;out vec3 vP;out vec3 vC;out float vT;out vec3 vF;flat out vec3 vN;
+void main(){vF=vec3(0.);
   float sp=2.*uGR/float(uGN);ivec2 g=ivec2(gl_InstanceID%uGN,gl_InstanceID/uGN)-uGN/2+ivec2(floor(uGC/sp));vec2 cell=vec2(g);
   vec2 r=hash22(cell+.5),r2=hash22(cell*1.7+91.3);vec2 xz=(cell+r)*sp;float d=length(xz-uGC);vP=vec3(0.);vC=vec3(0.);vT=0.;vN=vec3(0.,1.,0.);gl_Position=vec4(2.,2.,2.,1.);
-  if(d>uGR)return;vec4 s=texture(uSplat,gridUV(xz));float bare=max(s.g,s.b);float dens=(1.-bare)*(1.-s.r*.72)*mix(1.,.16+s.a*1.4,uSnow);
+  if(d>uGR)return;vec4 s=texture(uSplat,gridUV(xz));float bare=max(s.g,s.b);float dens=(1.-bare)*(1.-s.r*.72)*mix(1.,.16+s.a*1.4,uBio.y);
   if(r2.x>dens)return;float y=terrainH(xz);if(y<SEA_LEVEL+.2)return;vec3 root=vec3(xz.x,y-.03,xz.y)-uCamPos;
   vec4 cp=uProj*uView*vec4(root+vec3(0.,.3,0.),1.);if(cp.w<-1.||abs(cp.x)>cp.w*1.1+1.5)return;
   float patch_=valueNoise(xz*.33);float h=mix(.16+.2*patch_,.62+.45*patch_,s.a)*(.65+.7*r2.y)*smoothstep(1.,.78,d/uGR);if(uSnow>.5)h*=.8;
@@ -70,11 +71,12 @@ void main(){
   h*=.7+.5*hash12(cell+bl*3.1);float t=aB.y,w=(.0052+.006*r2.y)*(1.+s.a*.6)*(1.+d*.028*uGZoom)*(1.-t*t);
   vec2 wd=windAt(xz)*h*h*.55;vec2 bend=f*(.18+.5*hash12(cell+bl))*h+wd;
   vec3 p=root+vec3(sd.x*aB.x*w+bend.x*t*t,h*t*(1.-.18*dot(bend,bend)*t),sd.y*aB.x*w+bend.y*t*t);
-  vP=p;vT=t;vec3 c=grassCol(xz);float dry=hash12(cell+bl*9.7);c=mix(c,uGrassB*1.18,step(.82,dry)*.8);vC=c*mix(.42,1.16,t)*(.84+.3*dry);
+  float fl=hash12(cell*3.3+bl*17.7);bool head=uFlow>0.&&bl>1.5&&fl<uFlow;if(head){float hy=h*(.78+.2*r2.y),q=.046*(1.+d*.03*uGZoom);p=root+vec3(bend.x+aB.x*(t>.4&&t<.6?q*1.25:0.),hy+(t-.5)*q*2.2,bend.y);vF=vec3(aB.x*(t>.4&&t<.6?1.25:0.),(t-.5)*2.2,1.);t=1.;}
+  vP=p;vT=t;vec3 c=grassCol(xz);float dry=hash12(cell+bl*9.7);c=mix(c,uGrassB*1.18,step(.82,dry)*.8);vC=c*mix(.42,1.16,t)*(.84+.3*dry);if(head){float w3=fract(fl*97.);vC=w3<.3?vec3(.98,.86,.34):w3<.55?vec3(.97,.95,.88):w3<.78?vec3(.72,.56,.95):vec3(.95,.5,.5);}
   vN=normalize(vec3(f.x*.42+wd.x*.4,1.,f.y*.42+wd.y*.4));gl_Position=uProj*uView*vec4(p,1.);
 }`;
-const GRASS_FS = `in vec3 vP;in vec3 vC;in float vT;flat in vec3 vN;${OUT}
-void main(){oAlb=vec4(vC,float(MAT_PLANT)/255.);oNrm=vec4(octEncode(vN),.12,0.);oLight=vec4(1.,0.,mix(.42,1.,vT),1.);}`;
+const GRASS_FS = `in vec3 vP;in vec3 vC;in float vT;in vec3 vF;flat in vec3 vN;${OUT}
+void main(){vec3 c=vC;if(vF.z>.5){float r=length(vF.xy),a=atan(vF.y,vF.x);if(r>.5+.26*cos(a*5.))discard;c=r<.2?vec3(.85,.6,.12):c*(.72+.4*r);}oAlb=vec4(c,float(MAT_PLANT)/255.);oNrm=vec4(octEncode(vN),.12,0.);oLight=vec4(1.,0.,mix(.42,1.,vT),1.);}`;
 const PROP_VS = `
 layout(location=0) in vec3 aPos;layout(location=1) in vec4 aN;layout(location=2) in vec2 aUV;layout(location=3) in uvec4 aInfo;layout(location=4) in vec4 aTint;layout(location=5) in vec4 iA;layout(location=6) in vec4 iB;
 uniform int uMode;uniform mat4 uModel;out vec3 vP;out vec3 vN;out vec2 vUV;out vec3 vL;out vec4 vT;out vec3 vO;flat out int vLayer,vFlags;
@@ -98,7 +100,7 @@ void main(){
     a=(X.rgb*w.x+Y.rgb*w.y+Z.rgb*w.z)*vT.rgb*2.;vec2 nx=texture(uNormTex,vec3(q.zy,float(vLayer))).xy*2.-1.,ny=texture(uNormTex,vec3(q.xz,float(vLayer))).xy*2.-1.,nz=texture(uNormTex,vec3(q.xy,float(vLayer))).xy*2.-1.;
     n=normalize(n-(vec3(0.,nx.y,nx.x)*w.x+vec3(ny.x,0.,ny.y)*w.y+vec3(nz.xy,0.)*w.z)*1.1);
     if(uSnow>.5&&uMat==0){float k=smoothstep(.45,.75,n.y+(valueNoise(vO.xz*3.)-.5)*.35);a=mix(a,vec3(.9,.93,.97),k);gloss=mix(gloss,.3,k);}
-    else if(uMat==0){float k=smoothstep(.55,.9,n.y+(fbm(vO.xz*2.,3)-.5)*1.2);a=mix(a,luminance(a)*vec3(.72,.86,.42)*1.25,k*.55);}}
+    else if(uMat==0){float k=smoothstep(.55,.9,n.y+(fbm(vO.xz*2.,3)-.5)*1.2);a=mix(a,luminance(a)*vec3(.72,.86,.42)*1.25,k*.55*uBio.z);}}
   else{vec4 t=texture(uBlockTex,vec3(vUV,float(vLayer)));a=t.rgb*vT.rgb*2.;vec2 b=(texture(uNormTex,vec3(vUV,float(vLayer))).xy*2.-1.)*.9;vec3 px=dFdx(vP),py=dFdy(vP);vec2 ux=dFdx(vUV),uy=dFdy(vUV);
     vec3 r1=cross(py,n),r2=cross(n,px);vec3 T=r1*ux.x+r2*uy.x,B=r1*ux.y+r2*uy.y;float m=max(dot(T,T),dot(B,B));if(m>1e-12){float k=inversesqrt(m);n=normalize(n-T*k*b.x-B*k*b.y);}}
   oAlb=vec4(clamp(a,0.,1.),float(mat)/255.);oNrm=vec4(octEncode(n),gloss,((vFlags&4)!=0?1.:0.)+((vFlags&8)!=0?2.:0.));oLight=vec4(vL.x,0.,ao,(vFlags&1)!=0?1.:0.);
@@ -146,7 +148,7 @@ void main(){vec3 p=vec3(aP.x,SEA_LEVEL,aP.y)-uCamPos;vPlayer=p;vUV=aP;vLight=vec
 const loadImg = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Could not load ' + src)); i.src = src; });
 const pixels = (img) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; };
 export async function loadArt() {
-  const [g, h, l] = await Promise.all(['tex/ground.jpg', 'tex/height.jpg', 'tex/leaves.webp'].map(loadImg));
+  const [g, h, l] = await Promise.all(['tex/ground.jpg?v=2', 'tex/height.jpg?v=2', 'tex/leaves.webp?v=2'].map(loadImg));
   const G = pixels(g), H = pixels(h), Lf = pixels(l), n = g.width, layers = g.height / n, N = new Uint8Array(G.length);
   for (let k = 0; k < layers; k++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const o = (k * n + y) * n, i = (o + x) * 4, at = (a, b) => H[((k * n + ((b + n) % n)) * n + ((a + n) % n)) * 4]; const dx = at(x + 1, y) - at(x - 1, y), dy = at(x, y + 1) - at(x, y - 1); N[i] = Math.max(0, Math.min(255, 128 + dx * 1.1)); N[i + 1] = Math.max(0, Math.min(255, 128 + dy * 1.1)); N[i + 2] = H[i]; N[i + 3] = 255; G[i + 3] = H[i]; }
   return { G, N, Lf, n, layers, ln: l.width, ll: l.height / l.width };
@@ -157,7 +159,7 @@ export class Gfx extends Renderer {
   createBlockTexture() { this.blockTex = null; }
   arrayTex(unit, w, n, data, mip = true) { const gl = this.gl, t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, w, w, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(data.buffer, data.byteOffset, data.length)); if (mip) gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR); const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D_ARRAY, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); return t; }
   uploadArt(a) { const gl = this.gl; this.blockTex = this.arrayTex(UNIT.blockTex, a.n, a.layers, a.G); this.normTex = this.arrayTex(U.norm, a.n, a.layers, a.N); this.leafTex = this.arrayTex(U.leaves, a.ln, a.ll, a.Lf); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
-  defines(S) { return super.defines(S).replace('CLOUD_COVERAGE 0.46', 'CLOUD_COVERAGE ' + (S.cover || .46).toFixed(2)).replace('FOG_DENSITY 1.0', 'FOG_DENSITY 0.6').replace('AMBIENT_STRENGTH 1.0', 'AMBIENT_STRENGTH 1.45').replace('SATURATION 1.06', 'SATURATION 0.94').replace('CONTRAST 1.03', 'CONTRAST 1.0'); }
+  defines(S) { return super.defines(S).replace('CLOUD_COVERAGE 0.46', 'CLOUD_COVERAGE ' + (S.cover || .46).toFixed(2)).replace('FOG_DENSITY 1.0', 'FOG_DENSITY ' + (.6 * (S.fog || 1)).toFixed(2)).replace('AMBIENT_STRENGTH 1.0', 'AMBIENT_STRENGTH 1.45').replace('SATURATION 1.06', 'SATURATION 0.94').replace('CONTRAST 1.03', 'CONTRAST 1.0'); }
   compileAll(S) {
     const gl = this.gl, D = this.defines(S), C = GLSL.common, full = C + GLSL.sky + GLSL.water + GLSL.shadow + GLSL.raytrace + GLSL.clouds, mk = (name, vs, fs) => { const old = this.progs[name]; this.progs[name] = this.program(name, '#version 300 es\n' + D + vs, '#version 300 es\n' + D + fs); if (old) gl.deleteProgram(old.p); };
     const E = 'void main(){}', V = C + MAPU, FF = C + FSMAP;
@@ -174,7 +176,7 @@ export class Gfx extends Renderer {
   }
   own() {
     const gl = this.gl; const sv = (m) => { const vao = gl.createVertexArray(); gl.bindVertexArray(vao); this.buf(m.data); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.BYTE, true, 24, 12); gl.enableVertexAttribArray(2); gl.vertexAttribIPointer(2, 4, gl.UNSIGNED_BYTE, 24, 16); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, 24, 20); this.buf(m.idx, gl.ELEMENT_ARRAY_BUFFER); gl.bindVertexArray(null); return { vao, body: m.body, strands: m.strands }; };
-    this.sniper = sv(sniperMesh(false)); this.arms = sv(sniperMesh(true)); this.rifles = Object.fromEntries(RIFLES.map((r) => [r.id, this.propVAO(rifleMesh(r))])); this.scopes = Object.fromEntries(SCOPES.map((r) => [r.id, this.propVAO(scopeMesh(r))]));
+    this.sniper = sv(sniperMesh(false)); this.arms = sv(sniperMesh(true)); this.rifles = Object.fromEntries(RIFLES.map((r) => [r.id, this.propVAO(rifleMesh(r))])); this.knife = this.propVAO(knifeMesh()); this.scopes = Object.fromEntries(SCOPES.map((r) => [r.id, this.propVAO(scopeMesh(r))]));
     const g = []; for (let b = 0; b < 4; b++) { const q = [[-1, 0], [1, 0], [-1, .5], [1, .5], [0, 1]]; for (const i of [0, 1, 3, 0, 3, 2, 2, 3, 4]) g.push(q[i][0], q[i][1], b); } this.grassVAO = gl.createVertexArray(); gl.bindVertexArray(this.grassVAO); this.buf(new Float32Array(g)); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     this.fxN = 0; this.fxA = new ArrayBuffer(28 * 6 * 1500); this.fxF = new Float32Array(this.fxA); this.fxU = new Uint8Array(this.fxA); this.fxVAO = gl.createVertexArray(); gl.bindVertexArray(this.fxVAO); this.fxB = this.buf(this.fxA.byteLength, gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 28, 12); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, 28, 24); gl.bindVertexArray(null);
   }
@@ -190,7 +192,7 @@ export class Gfx extends Renderer {
     W.ht = t2(U.height, gl.R32F, gl.RED, gl.FLOAT, w.h, gl.NEAREST); W.st = t2(U.splat, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, w.splat, gl.LINEAR);
     W.stat = this.propVAO(w.mesh); W.all.push(W.stat); const P = plantMeshes(w.def), RAD = { pine: 16, pineB: 12, oak: 11, birch: 12, bush: 2, dead: 2, tuft: 1.2, fern: 1.1, flower: .7, rockA: 1.1, rockB: 1.1, rockC: 1.1 }, FARD = { fern: 60, flower: 55 };
     for (const [k, list] of Object.entries(w.trees)) { if (!list.length) continue; const lods = P[k + '0'] ? [P[k + '0'], P[k + '1']] : [P[k]], n = list.length, K = { k, n, src: new Float32Array(list.flat()), rad: RAD[k], far: FARD[k] || 1e9, tree: !!P[k + '0'], lods: lods.map((m) => ({ g: this.propVAO(m, n), s: this.propVAO(m, n), a: new Float32Array(n * 8), sa: new Float32Array(n * 8), n: 0, sn: 0 })) }; for (const l of K.lods) W.all.push(l.g, l.s); W.kinds.push(K); }
-    if (w.lake) { const v = [], c = 4, n = 40; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = w.lake[0] + (i - n / 2) * c, z = w.lake[1] + (j - n / 2) * c; v.push(x, z, x + c, z, x + c, z + c, x, z, x + c, z + c, x, z + c); } const wv = gl.createVertexArray(); gl.bindVertexArray(wv); W.lake = { vao: wv, b: [this.buf(new Float32Array(v))], n: v.length / 2 }; gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); W.all.push(W.lake); }
+    if (w.lake) { const wide = w.def.wet_, v = [], c = wide ? 8 : 4, n = 40; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = (wide ? 0 : w.lake[0]) + (i - n / 2) * c, z = (wide ? 0 : w.lake[1]) + (j - n / 2) * c; v.push(x, z, x + c, z, x + c, z + c, x, z, x + c, z + c, x, z + c); } const wv = gl.createVertexArray(); gl.bindVertexArray(wv); W.lake = { vao: wv, b: [this.buf(new Float32Array(v))], n: v.length / 2 }; gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null); W.all.push(W.lake); }
   }
   sort(F, S, planes) { // pick what is in view, what casts a shadow, and which trees can be the light version
     const c = F.camPos, sc = F.shadowAt, R2 = (S.shadowRadius * .95) ** 2, z = F.zoom, ld = F.lightDir;
@@ -205,11 +207,11 @@ export class Gfx extends Renderer {
       const gl = this.gl; for (const l of K.lods) { if (l.n) { gl.bindBuffer(gl.ARRAY_BUFFER, l.g.ib); gl.bufferSubData(gl.ARRAY_BUFFER, 0, l.a, 0, l.n * 8); } if (l.sn) { gl.bindBuffer(gl.ARRAY_BUFFER, l.s.ib); gl.bufferSubData(gl.ARRAY_BUFFER, 0, l.sa, 0, l.sn * 8); } }
     }
   }
-  mapU(p) { const M = this.W.w.def; this.u3f(p, 'uGrassA', M.grassA); this.u3f(p, 'uGrassB', M.grassB); const l = this.L(p, 'uLT[0]'); if (l) this.gl.uniform3fv(l, new Float32Array(M.tint.flat())); this.u4fv(p, 'uLayers', new Float32Array(M.layers)); this.u1f(p, 'uSnow', M.snow ? 1 : 0); return p; }
+  mapU(p) { const M = this.W.w.def; this.u3f(p, 'uGrassA', M.grassA); this.u3f(p, 'uGrassB', M.grassB); const l = this.L(p, 'uLT[0]'); if (l) this.gl.uniform3fv(l, new Float32Array(M.tint.flat())); this.u4fv(p, 'uLayers', new Float32Array(M.layers)); this.u1f(p, 'uSnow', M.snow ? 1 : 0); this.u4fv(p, 'uBio', new Float32Array([M.gmix ?? (M.snow ? 0 : .62), M.sparse ?? (M.snow ? 1 : 0), M.moss ?? 1, M.glow || 0])); return p; }
   prog(n, F, sh) { const p = this.mapU(this.use(n, F)); this.u1i(p, 'uShadowPass', sh); return p; }
   suitU(p, s) { const u = s.suit, gl = this.gl; this.u4fv(p, 'uS1', new Float32Array([u.len, u.wid, u.out, u.curl])); this.u4fv(p, 'uS2', new Float32Array([u.g, u.curl, u.sh, u.glow])); const l = this.L(p, 'uPal[0]'); if (l) gl.uniform3fv(l, new Float32Array(u.pal.flat())); }
   drawSnipers(p, F, S, list) { const gl = this.gl; gl.bindVertexArray(this.sniper.vao); for (const s of list) { this.suitU(p, s); gl.uniformMatrix4fv(this.L(p, 'uB[0]'), false, s.bones); this.u3f(p, 'uOff', [-F.camPos[0], -F.camPos[1], -F.camPos[2]]); this.u3f(p, 'uVel', s.vel || [0, 0, 0]); this.u1f(p, 'uAlpha', s.alpha ?? 1); gl.drawElements(gl.TRIANGLES, this.sniper.body + Math.floor(this.sniper.strands / 15 * s.suit.dens * S.strands) * 15, gl.UNSIGNED_SHORT, 0); } }
-  drawRifle(p, id, m, sc) { this.m4(p, 'uModel', m); for (const r of [this.rifles[id] || this.rifles.marten, this.scopes[sc] || this.scopes.trail]) { this.gl.bindVertexArray(r.vao); this.gl.drawElements(this.gl.TRIANGLES, r.count, r.type, 0); } }
+  drawRifle(p, id, m, sc) { this.m4(p, 'uModel', m); for (const r of id === 'knife' ? [this.knife] : [this.rifles[id] || this.rifles.marten, this.scopes[sc] || this.scopes.trail]) { this.gl.bindVertexArray(r.vao); this.gl.drawElements(this.gl.TRIANGLES, r.count, r.type, 0); } }
   // scene: {snipers:[{bones,suit,vel,alpha,rifle,gun}], hand:{bones,suit,rifle,gun}|null}
   draw(F, S, scene) {
     const gl = this.gl, W = this.W, w = Math.max(1, Math.round(this.canvas.width * S.resScale * (S.dyn || 1))), h = Math.max(1, Math.round(this.canvas.height * S.resScale * (S.dyn || 1))), cam = F.camPos;
@@ -234,7 +236,7 @@ export class Gfx extends Renderer {
     p = this.prog('prop', F, 0); this.u1i(p, 'uMode', 2); this.u1i(p, 'uMat', 1); for (const s of scene.snipers) if (s.gun && (s.alpha ?? 1) > .5) this.drawRifle(p, s.rifle, rel(s.gun), s.scope);
     this.u1i(p, 'uMat', 0); this.u1i(p, 'uMode', 1); gl.bindVertexArray(W.stat.vao); gl.drawElements(gl.TRIANGLES, W.stat.count, W.stat.type, 0);
     this.u1i(p, 'uMode', 0); for (const K of W.kinds) for (const l of K.lods) if (l.n) { gl.bindVertexArray(l.g.vao); gl.drawElementsInstanced(gl.TRIANGLES, l.g.count, l.g.type, 0, l.n); }
-    p = this.prog('grass', F, 0); this.u2f(p, 'uGC', F.grassAt[0], F.grassAt[1]); this.u1f(p, 'uGR', S.grassR); this.u1i(p, 'uGN', S.grass); this.u1f(p, 'uGZoom', 1 / F.zoom); gl.bindVertexArray(this.grassVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, S.grass * S.grass);
+    p = this.prog('grass', F, 0); this.u2f(p, 'uGC', F.grassAt[0], F.grassAt[1]); this.u1f(p, 'uGR', S.grassR); this.u1i(p, 'uGN', S.grass); this.u1f(p, 'uGZoom', 1 / F.zoom); this.u1f(p, 'uFlow', W.w.def.flower > 2 ? .6 : 0); gl.bindVertexArray(this.grassVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, S.grass * S.grass);
     p = this.prog('terr', F, 0); gl.bindVertexArray(W.terr.vao); for (const c of W.chunks) if (this.boxVisible(planes, c[0] - cam[0], c[1] - cam[1], c[2] - cam[2], c[3] - cam[0], c[4] - cam[1], c[5] - cam[2])) gl.drawElements(gl.TRIANGLES, c[7], gl.UNSIGNED_INT, c[6]);
     if (this.fxN) { this.use('fx', F); gl.bindVertexArray(this.fxVAO); gl.bindBuffer(gl.ARRAY_BUFFER, this.fxB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.fxU, 0, this.fxN * 168); gl.drawArrays(gl.TRIANGLES, 0, this.fxN * 6); this.fxN = 0; }
     gl.disable(gl.DEPTH_TEST);

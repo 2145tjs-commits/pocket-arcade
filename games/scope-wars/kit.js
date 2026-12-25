@@ -27,7 +27,7 @@ export const SUITS = [
   S('midnight', 'Nightshade', 'rare', 900, [0x2b2f3d, 0x3a3f52, 0x1f222d, 0x4a4468, 0x343a45], { len: .24, d: 'Best in deep shade.' }),
   S('kelp', 'Low Tide', 'rare', 1000, [0x3c5c40, 0x54705a, 0x2c4a45, 0x7f7a4a, 0x40665c], { len: .42, wid: .026, curl: .5, dens: .7, d: 'Three hundred miles from the sea.' }),
   S('porcupine', 'Porcupine', 'rare', 1100, [0x4a3a2c, 0xe6dcc8, 0x6b5642, 0x2f251d, 0xcfc0a4], { sh: 2, len: .27, g: -.15, out: .85, wid: .012, dens: 1, d: 'Do not hug.' }),
-  S('cottoncandy', 'Candyfloss', 'rare', 1200, [0xf4a6cc, 0xf7c3dd, 0xa9d4f5, 0xe887b8, 0xcfe6fb], { len: .14, curl: 1, wid: .016, out: .7, d: 'Zero camouflage. Total confidence.' }),
+  S('cottoncandy', 'Candyfloss', 'rare', 1200, [0xf4a6cc, 0xf7c3dd, 0xa9d4f5, 0xe887b8, 0xcfe6fb], { len: .14, curl: 1, wid: .016, out: .7, d: 'Ridiculous everywhere except Petal Vale.' }),
   S('tiger', 'Tall Tiger', 'rare', 1200, [0xd98a2a, 0x2a2018, 0xe8a548, 0xc06f1e, 0x3a2b1c], { len: .2, wid: .01, d: 'Something moved in the long grass.' }),
   S('tinsel', 'Winter Lights', 'epic', 1500, [0x1f5a34, 0x2c7344, 0xc7322e, 0xf3d27a, 0x184728], { sh: 2, len: .17, g: -.4, out: .7, wid: .013, dens: 1, glow: .14, d: 'Forgot to take the decorations down.' }),
   S('peacock', 'Peacock', 'epic', 1800, [0x0f7a78, 0x1b9a92, 0x2b4fa8, 0x3fb06a, 0xc9a63a], { sh: 1, len: .28, wid: .03, g: -.4, out: .6, d: 'Showing off at 200 metres.' }),
@@ -46,6 +46,14 @@ export const SUITS = [
   S('foxfire', 'Foxfire', 'secret', { k: 'f:copperwood', n: 10, t: 'Find all 10 feathers in Copper Wood' }, [0xd4581c, 0xf08a2c, 0xfff1dc, 0x8a3412, 0xffb347], { len: .24, wid: .012, glow: .12, dens: 1, d: 'Quick, bright and gone.' }),
   S('mirage', 'Mirage', 'secret', { k: 'f:drysteppe', n: 10, t: 'Find all 10 feathers on Drysteppe' }, [0xf2d9a0, 0x8fd0d8, 0xe8b46a, 0x5fa8b8, 0xfff0cc], { len: .32, wid: .02, curl: .6, glow: .06, dens: 1, d: 'Is anybody really there?' }),
   S('icewraith', 'Ice Wraith', 'secret', { k: 'f:whitepass', n: 10, t: 'Find all 10 feathers in Whitepass' }, [0xbfe6ff, 0x7cc4f2, 0xf4fbff, 0x4f8fd0, 0xdff3ff], { sh: 2, len: .3, g: -.6, out: .5, wid: .012, glow: .18, dens: 1, d: 'Cold barrel, cold breath.' }),
+  S('bogking', 'Bog King', 'secret', { k: 'f:murkwater', n: 10, t: 'Find all 10 feathers in Murkwater' }, [0x3a4a28, 0x5a6e34, 0x242e1c, 0x8a9a3c, 0x4a3a28], { len: .44, wid: .016, dens: 1, curl: .4, glow: .05, d: 'The pond has elected him.' }),
+  S('gargoyle', 'Gargoyle', 'secret', { k: 'f:greystone', n: 10, t: 'Find all 10 feathers in Greystone' }, [0x8e9494, 0xa8aca6, 0x6c7274, 0xc0c4b8, 0x9aa67e], { sh: 1, len: .12, wid: .04, out: .7, dens: 1, d: 'Has not moved since 1340.' }),
+  S('sunscarab', 'Sun Scarab', 'secret', { k: 'f:sundune', n: 10, t: 'Find all 10 feathers in Sundune' }, [0xe8b04a, 0xf6d48a, 0xc8862c, 0xfff0c0, 0x9a6a2a], { sh: 1, len: .15, wid: .034, out: .6, glow: .06, dens: 1, d: 'Buried with the king. Got bored.' }),
+  S('phoenix', 'Ashwing', 'secret', { k: 'f:cinderfall', n: 10, t: 'Find all 10 feathers in Cinderfall' }, [0x2a2424, 0x3c3230, 0xff7a24, 0x1c1818, 0x54403a], { sh: 1, len: .26, wid: .026, g: -.4, out: .6, glow: .16, dens: 1, d: 'Second life, same rifle.' }),
+  S('sporeking', 'Spore King', 'secret', { k: 'f:moonglow', n: 10, t: 'Find all 10 feathers in Moonglow' }, [0x1c5a62, 0x2a7a80, 0x5cf0d8, 0x3a4a8a, 0x8a6af0], { len: .26, wid: .02, curl: .7, glow: .3, dens: 1, d: 'Breathe normally.' }),
+  S('siren', 'Siren', 'secret', { k: 'f:lowtide', n: 10, t: 'Find all 10 feathers in Low Tide' }, [0xf08a78, 0xf7b89a, 0xe0607e, 0xffd9c0, 0xb8587a], { sh: 1, len: .24, wid: .028, g: -.5, out: .6, glow: .05, dens: 1, d: 'You heard singing, then a bolt.' }),
+  S('queenbee', 'Queen Bee', 'secret', { k: 'f:bloomfield', n: 10, t: 'Find all 10 feathers in Bloomfield' }, [0x7a9a3c, 0xf4d04a, 0x9ab85a, 0xfff2c8, 0xb48ae8], { sh: 1, len: .16, wid: .034, out: .85, g: -.1, dens: 1, d: 'The whole meadow works for her.' }),
+  S('hanami', 'Hanami', 'secret', { k: 'f:petalvale', n: 10, t: 'Find all 10 feathers in Petal Vale' }, [0xf7b6cc, 0xfdd9e4, 0xe88aae, 0xffeef3, 0xc98a9e], { sh: 1, len: .17, wid: .036, out: .7, g: -.3, dens: 1, d: 'Falls quietly. So do they.' }),
 ];
 export const suitById = (id) => SUITS.find((s) => s.id === id) || SUITS[0];
 
@@ -104,6 +112,21 @@ export function scopeMesh(c) {
   B.set({ tint: [.12, .2, .34], gloss: c.noGlint ? .3 : .97, flags: FL.METAL }); B.loft([{ p: [0, sy, z1 + .0001], r: .0225 * Math.sqrt(k) }, { p: [0, sy, z1 + .0005], r: .0225 * Math.sqrt(k) }], 18, O); B.loft([{ p: [0, sy, z0 - .0002], r: .017 }, { p: [0, sy, z0 - .0006], r: .017 }], 18, O);
   return B.done();
 }
+
+// knife: grip at the origin, blade toward +z, edge down
+export function knifeMesh() {
+  const B = new MB(1024), O = { X: [1, 0, 0], Y: [0, 1, 0] }, R = (z, y, rx, ry, sq = 2.4) => ({ p: [0, y, z], rx, ry, sq });
+  B.set({ layer: 7, tint: [.5, .4, .3], gloss: .25, flags: 0, ao: 1, sky: 1, wind: 0 }).loft([R(-.075, .002, .012, .015), R(-.065, .002, .015, .019), R(-.03, -.001, .0135, .0155), R(.01, .001, .015, .018), R(.05, 0, .013, .015)], 12, { ...O, uvs: [.4, 3] });
+  for (let k = 0; k < 6; k++) { const z = -.05 + k * .017; B.set({ layer: 9, tint: v.mul([.46, .44, .3], k & 1 ? 1.1 : .75), gloss: .04 }).loft([R(z, 0, .0158, .0178), R(z + .011, 0, .0158, .0178)], 10, { ...O, uvs: [.4, 4] }); }
+  B.set({ layer: FLAT, tint: [.3, .27, .2], gloss: .6, flags: FL.METAL }).box([0, .001, .056], [.022, .058, .01]); B.loft([R(-.088, .002, .0125, .016), R(-.074, .002, .0135, .017)], 12, O);
+  // blade: flat sides, bright bevelled edge, clip point
+  const top = [[.06, .017], [.17, .018], [.215, .010], [.262, -.010]], bot = [[.06, -.015], [.17, -.019], [.225, -.019], [.262, -.010]], mid = [[.06, -.006], [.17, -.008], [.22, -.009], [.262, -.010]], th = [.0024, .0024, .0018, .0002];
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const q = (a, k, t, n) => B.vert([s * t, a[k][1], a[k][0]], n, 0, 0), n1 = [s, .06, 0], n2 = v.norm([s, -.28, 0]); B.set({ tint: [.5, .52, .54], gloss: .5, flags: 0 }); B.quad(q(top, i, th[i] * .8, n1), q(top, i + 1, th[i + 1] * .8, n1), q(mid, i + 1, th[i + 1], n1), q(mid, i, th[i], n1)); B.set({ tint: [.88, .9, .92], gloss: .62 }); B.quad(q(mid, i, th[i], n2), q(mid, i + 1, th[i + 1], n2), q(bot, i + 1, 0, n2), q(bot, i, 0, n2)); }
+  B.set({ tint: [.3, .31, .32] }); for (let i = 0; i < 3; i++) { const q = (k, s) => B.vert([s * th[k] * .8, top[k][1], top[k][0]], [0, 1, 0], 0, 0); B.quad(q(i, -1), q(i + 1, -1), q(i + 1, 1), q(i, 1)); }
+  return B.done();
+}
+// where the knife goes during a slash (k 0..1): right-high, across, back. Returns [right, up, forward] offsets and the blade's direction
+export const slashAt = (k) => { const s = k <= 0 ? 0 : clamp((k - .12) / .38) ** 1.4 * (1 - clamp((k - .68) / .32)), w = k <= 0 ? 0 : clamp(k / .12) * (1 - clamp((k - .12) / .3)); return { p: [.17 + w * .1 - s * .42, -.155 + w * .1 + s * .02, .4 + s * .12], d: v.norm([-.22 + w * .5 - s * .75, .62 + w * .5 - s * .62, .75 + s * .1]) }; };
 
 // ---- the sniper ----
 export const BONES = 11; const L = { ua: .3, fa: .27, th: .45, sh: .45 };
@@ -164,13 +187,14 @@ export function pose(st, ground, out = new Float32Array(BONES * 16)) {
   const am = Math.max(st.aim || 0, pr), low = v.norm([f[0] * .72 - r[0] * .62, -.18, f[2] * .72 - r[2] * .62]), gd = v.norm(v.lerp(low, aimD, am));
   const lo = v.add(neck, [r[0] * .15 + f[0] * .02, -.27, r[2] * .15 + f[2] * .02]), hi = v.add(neck, [r[0] * .1 + f[0] * (.08 + .05 * pr), .02 + .03 * pr, r[2] * .1 + f[2] * (.08 + .05 * pr)]); const go = v.mad(v.lerp(lo, hi, am), gd, -(st.kick || 0) * .07);
   const gx = v.norm(v.cross(up, gd)), gy = v.cross(gd, gx), G = (x, y, z) => v.add(go, v.add(v.mul(gx, x), v.add(v.mul(gy, y), v.mul(gd, z)))), gun = mat(gx, gy, gd, go);
-  const hR = G(0, -.09, .23), hL = G(0, -.07, .55), drop = [0, -1, 0]; const wr = (h, s2) => v.add(h, v.add(v.mul(gd, -.05), v.mul(gx, s2)));
+  let hR = G(0, -.09, .23), hL = G(0, -.07, .55); const drop = [0, -1, 0]; let gun2 = gun, kd = null;
+  if (st.blade) { const q = slashAt(st.sl || 0), at = (p) => v.add(neck, v.add(v.mul(r, p[0] + .06), v.add(v.mul(up, p[1] - .06), v.mul(f, p[2] * 1.15)))); kd = v.norm(v.add(v.mul(r, q.d[0]), v.add(v.mul(up, q.d[1]), v.mul(f, q.d[2])))); const o = at(q.p), kx = v.norm(v.cross(up, kd)); gun2 = mat(kx, v.cross(kd, kx), kd, o); hR = v.add(o, v.mul(f, -.02)); hL = v.add(neck, v.add(v.mul(r, -.3), v.add(v.mul(up, lerp(-.42, -.2, pr)), v.mul(f, lerp(.16, .45, pr))))); } const wr = (h, s2) => v.add(h, v.add(v.mul(gd, -.05), v.mul(gx, s2)));
   const [eR, wR] = ik(shR, wr(hR, -.02), L.ua, L.fa, v.add(drop, v.mul(r, .7))), [eL, wL] = ik(shL, wr(hL, .02), L.ua, L.fa, v.add(drop, v.mul(r, -.5)));
   bone(out, 3, shL, eL, fwd); bone(out, 4, eL, wL, gy); bone(out, 5, shR, eR, fwd); bone(out, 6, eR, wR, gy);
   const hpL = v.mad(pel, r, -.095), hpR = v.mad(pel, r, .095), kh = v.lerp(f, v.mul(r, 1), 0), kL = v.lerp(kh, v.add(v.mul(r, -.9), [0, .1, 0]), pr), kR = v.lerp(kh, v.add(v.mul(r, .9), [0, .1, 0]), pr);
   const an = (p) => v.add(p, [0, .05 * (1 - pr), 0]), [nL, aL] = ik(hpL, an(FLp), L.th, L.sh, kL), [nR, aR] = ik(hpR, an(FRp), L.th, L.sh, kR); const bz = v.lerp(f, [0, -1, 0], pr);
   bone(out, 7, hpL, nL, bz); bone(out, 8, nL, aL, bz); bone(out, 9, hpR, nR, bz); bone(out, 10, nR, aR, bz);
-  return { bones: out, head, neck, waist, pel, kneeL: nL, kneeR: nR, ankL: aL, ankR: aR, gun, muzzle: (len) => G(0, .02, len), scope: G(0, .073, .62), aimD: gd };
+  return { bones: out, head, neck, waist, pel, kneeL: nL, kneeR: nR, ankL: aL, ankR: aR, gun: gun2, muzzle: (len) => G(0, .02, len), scope: G(0, .073, .62), aimD: gd };
 }
 // where a ray hits a posed sniper: {t, head} or null
 export function hitSniper(j, o, d, max) {
@@ -180,10 +204,11 @@ export function hitSniper(j, o, d, max) {
   return t < max ? { t, head } : null;
 }
 // arms in the first-person view: gun matrix (player space) → bones 3..6
-export function poseArms(gun, cam, out, bolt = 0, mag = 0) {
+export function poseArms(gun, cam, out, bolt = 0, mag = 0, blade = false) {
   const gx = [gun[0], gun[1], gun[2]], gy = [gun[4], gun[5], gun[6]], gd = [gun[8], gun[9], gun[10]], go = [gun[12], gun[13], gun[14]], G = (x, y, z) => v.add(go, v.add(v.mul(gx, x), v.add(v.mul(gy, y), v.mul(gd, z))));
   const { r, u, f } = cam, C = (x, y, z) => v.add(v.mul(r, x), v.add(v.mul(u, y), v.mul(f, z)));
-  const hR = v.lerp(G(-.02, -.075, .19), G(-.07, .0, .27), bolt), hL = v.lerp(G(.01, -.075, .5), G(.02, -.17, .36), mag), sR = C(.24, -.34, -.06), sL = C(-.2, -.36, .02);
+  let hR = blade ? go : v.lerp(G(-.02, -.075, .19), G(-.07, .0, .27), bolt), hL = blade ? C(-.24, -.36, .3) : v.lerp(G(.01, -.075, .5), G(.02, -.17, .36), mag), sR = C(.24, -.34, -.06); const sL = C(-.2, -.36, .02);
+  if (blade) for (let i = 0; i < 2; i++) { const d = v.sub(hR, sR), l = v.len(d); if (l > .53) sR = v.mad(sR, d, 1 - .53 / l); const [e, w] = ik(sR, hR, L.ua, L.fa, v.add(v.mul(u, -1), v.mul(r, .6))); hR = v.mad(go, v.norm(v.sub(w, e)), -.05); }
   const [eR, wR] = ik(sR, hR, L.ua, L.fa, v.add(v.mul(u, -1), v.mul(r, .6))), [eL, wL] = ik(sL, hL, L.ua, L.fa, v.add(v.mul(u, -1), v.mul(r, -.35)));
   bone(out, 3, sL, eL, f); bone(out, 4, eL, wL, gy); bone(out, 5, sR, eR, f); bone(out, 6, eR, wR, gy); return out;
 }

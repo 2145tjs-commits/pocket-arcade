@@ -82,8 +82,8 @@ export class MB {
     const e = this.vert([o[0] + f[0] * bend, o[1] + h * .97, o[2] + f[2] * bend], n, 0, 1, 1, 1); this.idx.push(base, base + 1, base + 3, base, base + 3, base + 2, base + 2, base + 3, e);
     return this;
   }
-  rock(c, r, seed, bump = .16) {
-    const N = 14, M = 9, base = this.n, R = rng(seed), P = Array.from({ length: 7 }, () => [v.norm([R() - .5, R() - .5, R() - .5]), .72 + R() * .3]);
+  rock(c, r, seed, bump = .16, N = 14, M = 9) {
+    const base = this.n, R = rng(seed), P = Array.from({ length: 7 }, () => [v.norm([R() - .5, R() - .5, R() - .5]), .72 + R() * .3]);
     const at = (a, b) => { const d = [Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b)]; let k = 1; for (const [n, l] of P) { const q = v.dot(d, n); if (q > 0.01) k = Math.min(k, l / q); } k = lerp(1, k, .85) + bump * .3 * Math.sin(d[0] * 7 + seed) * Math.sin(d[1] * 6 + d[2] * 8); return [c[0] + d[0] * k * r[0], c[1] + d[1] * k * r[1], c[2] + d[2] * k * r[2]]; };
     for (let j = 0; j <= M; j++) for (let i = 0; i <= N; i++) { const a = i / N * 6.2832, b = clamp(j / M, .001, .999) * Math.PI, p = at(a, b), e = .12, n = v.norm(v.cross(v.sub(at(a, Math.min(3.141, b + e)), at(a, Math.max(0, b - e))), v.sub(at(a + e, b), at(a - e, b)))); const o = v.dot(n, v.sub(p, c)) < 0 ? v.mul(n, -1) : n; this.vert(p, o, 0, 0, 0, clamp(.5 + (p[1] - c[1]) / r[1] * .6, .35, 1)); }
     for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) { const a = base + j * (N + 1) + i; this.idx.push(a, a + 1, a + N + 1, a + 1, a + N + 2, a + N + 1); }
