@@ -78,6 +78,7 @@
     box.style.left = (beside ? r.right + 8 : 10) + 'px'; box.style.bottom = (beside ? Math.max(6, innerHeight - r.bottom) : 10) + lift + 'px';
   }
   if (inGame) {
+    setInterval(() => { if (!isOpen && !document.hidden) place(); }, 1000); // some games hide their Arcade button while you play
     const kbd = document.createElement('kbd'); kbd.textContent = '`'; kbd.title = 'Press ` (above Tab) to chat'; $('.chatTitle').after(kbd);
     const down = new Map(), typing = (el) => !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
     const openHere = () => { // let go of any held keys first, or you would keep walking while you type

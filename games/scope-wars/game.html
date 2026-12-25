@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><link rel="icon" type="image/png" sizes="32x32" href="icons/icon32.png"><link rel="icon" type="image/png" sizes="16x16" href="icons/icon16.png">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Scope Wars · Pocket Arcade</title>
+<link rel="stylesheet" href="style.css">
+<script src="../../shared/recover.js"></script><script src="../../shared/sfx-engine.js"></script></head>
+<body><script src="../../chat.js"></script>
+<canvas id="view"></canvas>
+<div id="scope" hidden><svg viewBox="-100 -100 200 200" aria-hidden="true"><g id="ret"></g><g id="marks"></g><circle id="holdo" r="1" fill="#ffb020" stroke="#3a2200" stroke-width=".25" hidden/></svg><span id="zoomN">4×</span><span id="rangeN"></span></div>
+<div id="hud" hidden>
+  <div id="cross"><i></i><i></i><i></i><i></i></div><div id="hit"></div>
+  <div id="compass"><div></div></div><div id="top"><b id="clock">8:00</b><span id="goalT"></span></div>
+  <ol id="lead"></ol><div id="feed" aria-live="polite"></div><div id="pops"></div><div id="marksL"></div>
+  <div id="hide"><span id="hideW">Hidden</span><div class="bar"><i id="hideB"></i></div><small id="hideD"></small></div>
+  <div id="ammo"><span id="gunN"></span><b id="ammoN">5</b><em id="ammoM">/5</em><div id="rounds"></div></div>
+  <div id="purse"><span class="coin"></span><b id="goldH">0</b></div>
+  <div id="streak"></div><div id="tip"></div>
+  <div id="dead" hidden><small>Spotted by</small><h2 id="deadBy"></h2><p id="deadD"></p><div class="bar"><i id="deadB"></i></div></div>
+</div>
+<main id="menu" hidden>
+  <header><h1>Scope Wars</h1><div id="wallet"><span class="coin"></span><b id="gold">0</b></div></header>
+  <nav id="tabs"><button data-t="play" class="on">Play</button><button data-t="suits">Ghillies</button><button data-t="guns">Rifles</button><button data-t="opts">Settings</button></nav>
+  <section id="t-play">
+    <div id="maps"></div>
+    <div class="row"><label>Bots<select id="oBots"><option value="0">Off</option><option>3</option><option>5</option><option selected>7</option><option>9</option></select></label><label>Skill<select id="oDiff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label><label>First to<select id="oGoal"><option>10</option><option selected>20</option><option>30</option><option value="0">Endless</option></select></label></div>
+    <button id="solo" class="big">Hunt the bots</button>
+    <div class="split"><button id="host">Host online</button><button id="joinT">Join a friend</button></div>
+    <p class="note" id="playNote">One hit drops anyone. Eliminations earn gold, and gold buys ghillies.</p>
+  </section>
+  <section id="t-lobby" hidden>
+    <div id="hostBox"><p class="lab">Room code</p><button id="code" title="Copy the code">-----</button><p class="note" id="roomMsg">Opening a room…</p></div>
+    <div id="joinBox" hidden><p class="lab">Type your friend's code</p><div class="split"><input id="codeIn" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code" placeholder="ABC23"><button id="joinGo" class="big">Join</button></div><p class="note" id="joinMsg">Your friend picks “Host online” and reads you five letters.</p></div>
+    <ul id="lobby"></ul>
+    <div class="split"><button id="lobbyGo" class="big">Start the hunt</button><button id="lobbyX">Leave</button></div>
+  </section>
+  <section id="t-suits" hidden><div id="suitInfo"></div><div id="suits"></div></section>
+  <section id="t-guns" hidden><div class="split pick"><button data-k="gun" class="on">Rifles</button><button data-k="scope">Scopes</button></div><div id="guns"></div></section>
+  <section id="t-opts" hidden>
+    <label>Your name<input id="oName" maxlength="14" autocomplete="off" placeholder="Player"></label>
+    <label>Graphics<select id="oQ"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
+    <label>Mouse speed<input id="oSens" type="range" min=".2" max="3" step=".05"></label>
+    <label>Scoped mouse speed<input id="oScope" type="range" min=".2" max="2" step=".05"></label>
+    <label>Field of view<input id="oFov" type="range" min="60" max="100" step="1"></label>
+    <label>Volume<input id="oVol" type="range" min="0" max="1" step=".02"></label>
+    <label class="chk"><input id="oHold" type="checkbox">Hold to aim (off: click to toggle)</label>
+    <dl id="keys"><dt>WASD</dt><dd>Move</dd><dt>Shift</dt><dd>Sprint, or hold your breath in the scope</dd><dt>C / Z</dt><dd>Crouch / lie down</dd><dt>Right mouse</dt><dd>Scope, wheel zooms</dd><dt>R</dt><dd>Reload</dd><dt>F</dt><dd>Knife</dd><dt>G</dt><dd>Use your streak reward</dd><dt>V</dt><dd>Look at your ghillie (third person)</dd><dt>Tab</dt><dd>Scores</dd></dl>
+  </section>
+</main>
+<div id="pause" hidden><div class="card"><h2 id="pauseT">Paused</h2><button id="resume" class="big">Keep hunting</button><button id="pLoad">Change ghillie or rifle</button><button id="pOpts">Settings</button><button id="pLeave">Leave the match</button><p class="note" id="pNote"></p></div></div>
+<div id="end" hidden><div class="card wide"><h2 id="endT"></h2><p id="endS"></p><table id="endL"></table><div class="split"><button id="again" class="big">Hunt again</button><button id="endX">Back to camp</button></div></div></div>
+<div id="board" hidden><div class="card wide"><table id="boardL"></table></div></div>
+<div id="load"><div><h1>Scope Wars</h1><p id="loadT">Sewing leaves onto burlap…</p></div></div>
+<script>window.TOUCH = { joy: true, look: true, pause: 'Escape', buttons: [{ t: 'Fire', c: 'KeyJ' }, { t: 'Scope', c: 'KeyK' }, { t: 'Stance', c: 'KeyX' }, { t: 'Zoom', c: 'KeyL' }, { t: 'Reload', c: 'KeyR' }, { t: 'Breath', c: 'ShiftLeft' }, { t: 'Reward', c: 'KeyG' }, { t: 'Knife', c: 'KeyF' }, { t: 'Jump', c: 'Space' }] };</script>
+<script src="../../shared/touch.js"></script>
+<script src="shim.js"></script><script src="../lumenfall/src/util.js"></script><script src="../lumenfall/src/shaders.js"></script><script src="../lumenfall/src/renderer.js"></script>
+<script type="module" src="game.js"></script>
+<a id="arcadeLink" href="../../index.html">&#9664; Arcade</a>
+</body></html>

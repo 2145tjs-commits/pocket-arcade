@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v13.1 - New game: Scope Wars. A first-person, one-shot sniper free-for-all where everybody always wears a ghillie suit, lit by Lumenfall's renderer. Four maps (Fernhollow, Copper Wood, Drysteppe, Whitepass), 40 ghillies to buy, earn or find, eight rifles that each do something different and each come with their own scope, bullet drop with distance marks in the scope, streak rewards and hidden feathers. Play bots, or host a room for up to eight with a five-letter code. Bots notice you more slowly when your ghillie matches the ground, you are low, still and in cover.
+
 v13.0 - Change your chat name. Press Change name under the chat box, on the home page or in any game. Everyone sees a short note that you switched, and your # tag stays the same.
 
 v12.99 - Chat in every game. The same chat room is now in all 14 games: click Chat at the bottom left, or press the ` key (above Tab). Typing never moves your character, and it stays offline until you have read the safety note and joined.
