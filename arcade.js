@@ -161,7 +161,7 @@ const aurl = (p) => { try { return chrome.runtime.getURL(p); } catch { return p;
 const GAMES = [
   { id: 'lumenfall', ver: '2.2', name: 'Lumenfall', tag: 'Voxel survival', blurb: 'Punch trees, craft tools, mine for iron and survive the night against zombies in a blocky world lit with soft shadows, rippling water, caustics and god rays.', color: '#ff7a59', badges: ['3D', 'Survival', 'New'] },
   { id: 'frostline', touch: true, ver: '1.9', name: 'Whiteout', tag: 'Survival shooter', blurb: 'Fight the creatures loose in the Coolant Vault in third person, or defend the snowy Alpine Outpost from drones in first person.', color: '#72e4db', badges: ['3D', 'Solo', 'FPS / TPS'] },
-  { id: 'scope-wars', touch: true, ver: '1.4.1', name: 'Scope Wars', tag: 'One-shot ghillie snipers', blurb: 'Everyone wears a ghillie suit and one hit is all it takes. Hide, hold over for bullet drop, and spend your gold on 48 ghillies and ten rifles across 12 biomes. Play bots or friends online.', color: '#8fae3f', badges: ['3D', 'Online', 'New'] },
+  { id: 'scope-wars', touch: true, ver: '1.5', name: 'Scope Wars', tag: 'One-shot ghillie snipers', blurb: 'Everyone wears a ghillie suit and one hit is all it takes. Hide, hold over for bullet drop, and spend your gold on 48 ghillies and ten rifles across 12 biomes. Play bots or friends online.', color: '#8fae3f', badges: ['3D', 'Online', 'New'] },
   { id: 'stormfall', ver: '2.14', name: 'Stormfall', tag: '3D battle royale', blurb: 'Skydive onto a hilly island, loot chests, build forts and be the last one standing. Play online with friends.', color: '#8a5cff', badges: ['3D', 'Online', 'Building'] },
   { id: 'palmetto-heat', touch: true, ver: '1.7', name: 'Palmetto Heat', tag: 'Open-world crime', blurb: 'Two heroes, one sunny coastal city. Switch between Rosa and Dex with Tab, steal cars, rob stores, lose the cops in the swampy Glades and take down Silas Crane in seven story missions.', color: '#ff7a59', badges: ['3D', 'Story', 'Open world'] },
   { id: 'neon-bay-3d', touch: true, ver: '4.7', name: 'Neon Bay 3D', tag: 'Open-world city', blurb: 'Cruise a neon beach city with missions, cars, bikes, shops to rob, an armory, a garage and the bay all around.', color: '#ff4fd8', badges: ['3D', 'Story', 'Cars'] },
@@ -311,7 +311,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (back) back.addEventListener('click', stopPlaying);
   const tab = document.getElementById('playerTab');
   if (tab) tab.addEventListener('click', () => { if (!playing) return; chrome.tabs.create({ url: aurl(`games/${playing.id}/game.html`) }); window.close(); });
-  let av = '13.6'; /* the website's version: keep it equal to manifest.json */ try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
+  let av = '13.7'; /* the website's version: keep it equal to manifest.json */ try { av = chrome.runtime.getManifest().version; } catch { /* outside the extension */ }
   document.querySelectorAll('.arcadeVer').forEach((el) => { el.textContent = 'v' + av; });
   const full = document.getElementById('openFull');
   if (full) full.addEventListener('click', () => { try { chrome.tabs.create({ url: aurl('arcade.html') }); window.close(); } catch { location.href = 'arcade.html'; } });

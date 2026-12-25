@@ -34,3 +34,5 @@ export function ambience(dt, snow) { if (!ac) return; windG.gain.value += ((snow
 export const ping = (k, pan) => { tone(1180, .5, 'sine', .2 * k, 1150, 0, pan); tone(1180, .9, 'sine', .08 * k, 1140, .28, pan); tone(590, .35, 'triangle', .07 * k, 560, 0, pan); };
 export const found = () => { tone(1760, .16, 'sine', .12, 1740); tone(2637, .22, 'sine', .07, 2620, .07); };
 export const warn = () => { tone(330, .16, 'square', .05, 300); tone(330, .2, 'square', .05, 280, .22); };
+// lub-dub, with enough body to come through small speakers
+export const pound = (k) => { for (const [at, g, f] of [[0, 1, 74], [.21, .72, 62]]) { tone(f, .17, 'sine', .55 * k * g, f * .62, at); tone(f * 2.1, .1, 'sine', .2 * k * g, f * 1.2, at); noise(.05, 190, .22 * k * g, 'lowpass', .8, at); } };
