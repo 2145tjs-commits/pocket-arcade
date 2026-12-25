@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v13.3 - Scope Wars 1.2: a mini map in the corner, and M opens the whole map. Snipers only show on it when they fire a loud shot or get marked, so hiding still works and the suppressed Owl stays off it.
+
 v13.2 - Scope Wars 1.1: biomes to match the ghillies, and a real knife. Eight new places to hunt, so every suit has somewhere it blends in: Murkwater, Greystone, Sundune, Cinderfall, Moonglow, Low Tide, Bloomfield and Petal Vale, each with 10 feathers and its own secret suit (48 suits in all). The Ghillies page shows where a suit fits best and takes you there. The knife is now a real weapon: press 2 to hold it or F for a quick slash, and bots will stab you if you get too close.
 
 v13.1 - New game: Scope Wars. A first-person, one-shot sniper free-for-all where everybody always wears a ghillie suit, lit by Lumenfall's renderer. Four maps (Fernhollow, Copper Wood, Drysteppe, Whitepass), 40 ghillies to buy, earn or find, eight rifles that each do something different and each come with their own scope, bullet drop with distance marks in the scope, streak rewards and hidden feathers. Play bots, or host a room for up to eight with a five-letter code. Bots notice you more slowly when your ghillie matches the ground, you are low, still and in cover.

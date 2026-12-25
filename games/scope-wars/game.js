@@ -6,6 +6,7 @@ import { SUITS, suitById, RIFLES, rifleById, SCOPES, scopeOf, RARITY, pose, pose
 import { GRAV, Brain, NAMES, exposure, wrap, yawR, yawTo } from './bots.js';
 import { clamp, lerp, smooth, v } from './geo.js';
 import * as snd from './sound.js';
+import { drawMap } from './map.js';
 import { Peer, Signal, makeCode, cleanCode } from '../nitro-pitch/net.js';
 
 const $ = (id) => document.getElementById(id), KEY = 'scopewars.save', roomId = (c) => 'scopewars-v1-' + c, MAX = 8, TIME = 480, G = GRAV;
@@ -33,7 +34,7 @@ class Act {
   constructor(id, name, suit, gun, sight, kind) { Object.assign(this, { id, name, kind, pos: [0, 30, 0], vel: [0, 0, 0], yaw: 0, pitch: 0, s: 0, st: 0, ph: 0, mv: 0, aim: 0, kick: 0, alive: false, respawn: 0, kills: 0, deaths: 0, streak: 0, best: 0, cool: 0, reload: 0, cloak: 0, safe: 0, vy: 0, ground: true, bones: new Float32Array(176), j: null, jt: -1, expo: 1, blend: 0, hist: [], blade: false, slash: 0, kcool: 0 }); this.kit(suit, gun, sight); }
   kit(suit, gun, sight) { this.suit = suitById(suit); this.gun = rifleById(gun); this.sight = scopeOf(sight, gun); this.quiet = !!this.gun.quiet; this.ammo = this.gun.mag; this.avg = this.suit.pal.reduce((a, c) => v.add(a, v.mul(c, .2)), [0, 0, 0]); }
   joints() { if (this.jt !== now) { this.jt = now; this.j = pose({ pos: this.pos, yaw: this.yaw, pitch: this.pitch, s: this.s, ph: this.ph, mv: this.mv, aim: this.aim, kick: this.kick, blade: this.blade || this.slash > 0, sl: this.slash > 0 ? 1 - this.slash / SLASH : 0 }, (x, z) => world.height(x, z), this.bones); } return this.j; }
-  spawn(x, z) { this.pos = [x, world.height(x, z), z]; this.pos[1] = world.collide(this.pos, .35, 1.7); this.vel = [0, 0, 0]; this.vy = 0; this.alive = true; this.ammo = this.gun.mag; this.cool = this.reload = 0; this.safe = 1.6; this.s = this.st = 0; this.cloak = 0; this.slash = this.kcool = 0; this.blade = false; this.streak = 0; this.shotT = undefined; this.yaw = Math.atan2(x, z); this.pitch = 0; this.hist = []; if (this.brain) this.brain.reset(); }
+  spawn(x, z) { this.pos = [x, world.height(x, z), z]; this.pos[1] = world.collide(this.pos, .35, 1.7); this.vel = [0, 0, 0]; this.vy = 0; this.alive = true; this.ammo = this.gun.mag; this.cool = this.reload = 0; this.safe = 1.6; this.s = this.st = 0; this.cloak = 0; this.slash = this.kcool = 0; this.blade = false; this.streak = 0; this.shotT = this.loudT = undefined; this.yaw = Math.atan2(x, z); this.pitch = 0; this.hist = []; if (this.brain) this.brain.reset(); }
 }
 function match01(suitAvg, g) { return clamp(1 - Math.max(0, v.dist(suitAvg, g) - .09) / .36); }
 function blendOf(a) { const g = world.groundColor(a.pos[0], a.pos[2]), c = world.cover(a.pos[0], a.pos[2]); return match01(a.avg, c > .4 ? v.lerp(g, world.def.pal, .7) : g); }
@@ -55,7 +56,7 @@ const panOf = (p) => { const d = v.sub(p, camPos), L = Math.hypot(d[0], d[2]) ||
 
 // ---------- shooting ----------
 function shootFrom(a, dir, o) {
-  a.shotT = now; a.kick = 1; a.ammo--; a.cool = a.gun.bolt; const start = o || [a.pos[0], a.pos[1] + eyeH(a.s), a.pos[2]]; addBullet(a, start, dir); if (a.cloak > 0) a.cloak = Math.min(a.cloak, .4);
+  a.shotT = now; if (!a.quiet) { a.loudT = now; a.loudP = [...a.pos]; } a.kick = 1; a.ammo--; a.cool = a.gun.bolt; const start = o || [a.pos[0], a.pos[1] + eyeH(a.s), a.pos[2]]; addBullet(a, start, dir); if (a.cloak > 0) a.cloak = Math.min(a.cloak, .4);
   if (isAuth()) for (const b of acts) if (b.brain && b !== a && b.alive) b.brain.hear(a.pos, a.quiet ? 28 : 190);
 }
 function addBullet(a, o, dir) {
@@ -137,7 +138,7 @@ async function startMatch(o) { // solo or host
 }
 function fillBots() { const want = Math.max(0, match.bots - acts.filter((a) => a.kind === 'net').length); let have = acts.filter((a) => a.kind === 'bot'); while (have.length < want) { have.push(addBot()); } while (have.length > want) { const b = have.pop(); acts = acts.filter((a) => a !== b); broadcast({ t: 'l', id: b.id }); } }
 const sendStart = (p) => p.peer.send({ t: 'start', id: p.id, map: match.map, goal: match.goal, tm: Math.round(match.t), a: acts.map(info), s: acts.filter((a) => a.alive).map((a) => [a.id, +a.pos[0].toFixed(2), +a.pos[2].toFixed(2)]) });
-function begin() { bullets = []; trails = []; bits = []; glows = []; pings = 0; mode = 'play'; third = false; preview = null; $('menu').hidden = true; $('end').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('arcadeLink').hidden = true; $('feed').textContent = ''; $('pops').textContent = ''; loaded(); lock(); }
+function begin() { bullets = []; trails = []; bits = []; glows = []; pings = 0; mode = 'play'; third = false; bigMap = false; preview = null; $('menu').hidden = true; $('end').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('arcadeLink').hidden = true; $('feed').textContent = ''; $('pops').textContent = ''; loaded(); lock(); }
 async function toMenu() { leaveNet(); mode = 'menu'; match = null; me = null; acts = []; unlock(); $('hud').hidden = $('end').hidden = $('pause').hidden = $('scope').hidden = $('board').hidden = true; $('menu').hidden = false; $('arcadeLink').hidden = false; await loadMap(save.map); stage(); tab('play'); loaded(); }
 
 // ---------- menu scene ----------
@@ -200,7 +201,7 @@ addEventListener('keydown', (e) => {
   if (typing()) return; if (e.code === 'Tab' && match) { e.preventDefault(); if (mode === 'play') { table($('boardL'), ranked()); $('board').hidden = false; } return; }
   if (e.code === 'Escape' && (window.__touch || freeLook)) { if (mode === 'play') pauseOn(); else if (mode === 'pause') resume(); return; } if (mode !== 'play' || !me) return; if (['Space', 'ArrowUp', 'ArrowDown', 'ControlLeft'].includes(e.code)) e.preventDefault(); if (e.repeat) return; keys.add(e.code); if (!me.alive) return;
   switch (e.code) {
-    case 'KeyC': case 'ControlLeft': me.st = me.st === 1 ? 0 : 1; break; case 'KeyZ': me.st = me.st === 2 ? 0 : 2; break; case 'KeyX': me.st = (me.st + 1) % 3; break; case 'KeyR': reload(); break; case 'KeyF': slash(me); break; case 'Digit1': hold(false); break; case 'Digit2': hold(true); break; case 'KeyQ': hold(!me.blade); break; case 'KeyG': useReward(); break; case 'KeyV': third = !third; break;
+    case 'KeyC': case 'ControlLeft': me.st = me.st === 1 ? 0 : 1; break; case 'KeyZ': me.st = me.st === 2 ? 0 : 2; break; case 'KeyX': me.st = (me.st + 1) % 3; break; case 'KeyR': reload(); break; case 'KeyF': slash(me); break; case 'Digit1': hold(false); break; case 'Digit2': hold(true); break; case 'KeyQ': hold(!me.blade); break; case 'KeyG': useReward(); break; case 'KeyM': bigMap = !bigMap; break; case 'KeyV': third = !third; break;
     case 'KeyJ': cam.fire = true; break; case 'KeyK': cam.aimOn = !cam.aimOn; break; case 'KeyL': cam.zoom = cam.zoom > me.sight.zoom[1] * .95 ? me.sight.zoom[0] : clamp(cam.zoom * 1.5, ...me.sight.zoom); break;
   }
 });
@@ -332,10 +333,11 @@ function effects(P, f, yaw, zoom) {
   if (me && me.alive) for (const a of acts) { if (a === me || !a.alive || !a.scoped || a.sight.noGlint || a.cloak > 0) continue; const j = a.joints(), s = j.scope, d = v.sub(P, s), L = v.len(d), k = v.dot(v.mul(d, 1 / L), j.aimD); if (k > .975 && L > 18) { const tw = .6 + .4 * Math.sin(now * 7 + a.id); q(v.mad(s, j.aimD, .06), Math.min(1.1, .1 + L * .0055 / Math.sqrt(zoom)) * smooth(.975, .999, k) * tw, 1, [1, .97, .86], 1); } }
 }
 let hudT = 0;
+let bigMap = false;
 function hud(proj, vw, P, zoom) {
   const sc = zoom > 1; $('scope').hidden = !sc; $('top').hidden = $('tip').hidden = sc; const hot = sc && me.sight.heat ? 'heat' : ''; if (cv.className !== hot) cv.className = hot; $('cross').hidden = sc || !me.alive || third && false; $('dead').hidden = me.alive; $('hide').hidden = !me.alive; if (!me.alive) $('deadB').style.width = clamp(1 - me.respawn / 3.6) * 100 + '%';
   const L = $('marksL'); if (pings > 0 || acts.some((a) => a.mark > 0)) { const m = M4.mul(proj, vw); let i = 0; for (const a of acts) { if (a === me || !a.alive || !(pings > 0 || a.mark > 0)) continue; const p = [a.pos[0] - P[0], a.pos[1] + eyeH(a.s) + .45 - P[1], a.pos[2] - P[2]], w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]; if (w < .1) continue; const x = (m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w, y = (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w; if (Math.abs(x) > 1 || Math.abs(y) > 1) continue; const d = L.children[i] || L.appendChild(document.createElement('div')); i++; d.style.left = (x * .5 + .5) * 100 + '%'; d.style.top = (.5 - y * .5) * 100 + '%'; d.textContent = `${Math.round(v.len(p))} m`; } while (L.childElementCount > i) L.lastChild.remove(); } else if (L.childElementCount) L.textContent = '';
-  if (sc) marks(zoom); compass();
+  if (sc) marks(zoom); compass(); $('map').classList.toggle('big', bigMap); drawMap($('map'), world, me, cam.yaw, acts, pings, now, bigMap);
   if (now - hudT < .12) return; hudT = now; tipT -= .12; if (tipT <= 0) $('tip').textContent = '';
   const t = Math.ceil(match.t); $('clock').textContent = `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`; $('goalT').textContent = match.goal ? `First to ${match.goal}` : 'Endless hunt'; const r = ranked(), top = r.slice(0, 4); if (!top.includes(me)) top.push(me); $('lead').innerHTML = top.map((a) => `<li class="${a === me ? 'me' : ''}"><b>${a.kills}</b>${esc(a.name)}</li>`).join('');
   const hid = clamp(1 - me.expo * .72); $('hideB').style.width = hid * 100 + '%'; $('hideB').style.background = hid > .7 ? '#8fd14f' : hid > .4 ? '#f2c449' : '#ff7a2f'; $('hideW').textContent = hid > .8 ? 'Part of the scenery' : hid > .6 ? 'Hard to see' : hid > .35 ? 'Visible' : 'Sticking out'; $('hideD').textContent = me.mv > .15 ? 'Moving gives you away' : me.blend < .45 ? 'Your ghillie doesn\'t match this ground' : me.s < .5 ? 'Get lower' : world.cover(me.pos[0], me.pos[2]) < .3 ? 'Find grass or a bush' : '';
@@ -376,7 +378,7 @@ $('tabs').onclick = (e) => { const t = e.target.dataset && e.target.dataset.t; i
 $('solo').onclick = () => { if (busy) return; busy = true; snd.wake(); NET.role = 'solo'; startMatch(opts()).finally(() => { busy = false; }); }; $('host').onclick = () => { snd.wake(); hostRoom(); }; $('joinT').onclick = () => { snd.wake(); lobby(false); $('codeIn').focus(); }; $('joinGo').onclick = joinRoom; $('codeIn').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') joinRoom(); };
 $('lobbyGo').onclick = () => { if (busy) return; busy = true; startMatch(opts()).finally(() => { busy = false; }); }; $('lobbyX').onclick = () => { joining = null; $('joinGo').disabled = false; leaveNet(); tab('play'); }; $('code').onclick = () => { if (NET.code) navigator.clipboard?.writeText(NET.code).then(() => { $('roomMsg').textContent = 'Copied.'; }).catch(() => {}); };
 $('resume').onclick = resume; $('pLeave').onclick = () => toMenu(); $('endX').onclick = () => toMenu(); $('again').onclick = () => { if (busy || NET.role === 'guest') return; busy = true; startMatch({ map: match.map, bots: match.bots, diff: match.diff, goal: match.goal }).finally(() => { busy = false; }); };
-const inGame = (t) => { $('hud').hidden = $('scope').hidden = true; if (me) { const a = new Act(-1, '', save.suit, save.gun, save.sight, 'show'); a.pos = [...me.pos]; a.alive = true; preview = { a, yaw: cam.yaw, t: 0, z: 0, spin: 0 }; } $('pause').hidden = true; tab(t); $('tabs').children[0].textContent = 'Back'; }; $('pLoad').onclick = () => inGame('suits'); $('pOpts').onclick = () => inGame('opts');
+const inGame = (t) => { bigMap = false; $('hud').hidden = $('scope').hidden = true; if (me) { const a = new Act(-1, '', save.suit, save.gun, save.sight, 'show'); a.pos = [...me.pos]; a.alive = true; preview = { a, yaw: cam.yaw, t: 0, z: 0, spin: 0 }; } $('pause').hidden = true; tab(t); $('tabs').children[0].textContent = 'Back'; }; $('pLoad').onclick = () => inGame('suits'); $('pOpts').onclick = () => inGame('opts');
 const tabs0 = $('tabs').onclick; $('tabs').onclick = (e) => { if (match && !match.over && e.target.dataset.t === 'play') { $('tabs').children[0].textContent = 'Play'; $('menu').hidden = true; $('pause').hidden = false; $('hud').hidden = false; preview = null; return; } $('tabs').children[0].textContent = match && !match.over ? 'Back' : 'Play'; tabs0(e); };
 $('oName').oninput = () => { save.name = $('oName').value.slice(0, 14); persist(); }; $('oName').onkeydown = (e) => e.stopPropagation(); $('oQ').onchange = () => { save.q = $('oQ').value; persist(); quality(); };
 for (const [id, k] of [['oSens', 'sens'], ['oScope', 'scope'], ['oFov', 'fov'], ['oVol', 'vol']]) $(id).oninput = () => { save[k] = +$(id).value; persist(); if (k === 'vol') snd.setVol(save.vol); }; $('oHold').onchange = () => { save.hold = $('oHold').checked; persist(); };
