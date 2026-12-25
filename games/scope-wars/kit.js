@@ -60,10 +60,12 @@ export const suitById = (id) => SUITS.find((s) => s.id === id) || SUITS[0];
 // ms: bullet speed (faster = less drop), bolt: seconds between shots; sp: what this rifle is special at
 export const RIFLES = [
   { id: 'marten', name: 'Marten .308', cost: 0, ms: 480, bolt: 1.3, mag: 5, reload: 2.5, sway: 1, wood: [.46, .33, .22], metal: [.2, .2, .21], barrel: .62, sp: 'All-rounder', d: 'Honest bolt-action. No weak spot, no tricks.' },
+  { id: 'rusty', name: 'Old Rusty', cost: 300, ms: 420, bolt: .5, mag: 1, reload: 1.7, sway: .9, classic: true, wood: [.56, .36, .2], metal: [.27, .24, .21], barrel: .66, sp: 'Hunting rifle', d: 'One round, no scope, no excuses. A farmhouse hunting rifle that is up and aimed before anyone else.' },
   { id: 'wren', name: 'Wren Carbine', cost: 500, ms: 390, bolt: .9, mag: 6, reload: 2, sway: 1.1, run: 1.16, hip: .008, wood: [.36, .38, .3], metal: [.24, .24, .24], barrel: .4, sp: 'Run and gun', d: 'You move 16% faster and it shoots straight from the hip. The slow bullet drops a lot.' },
   { id: 'magpie', name: 'Magpie', cost: 900, ms: 460, bolt: 1.2, mag: 3, reload: 3, sway: 1, loot: 1.25, wood: [.2, .24, .34], metal: [.44, .43, .4], barrel: .58, sp: 'Scavenger', d: 'Every elimination refills the magazine and pays 25% more gold.' },
   { id: 'heron', name: 'Heron Long', cost: 1300, ms: 760, bolt: 1.7, mag: 4, reload: 3, sway: .85, far: 2, wood: [.3, .24, .2], metal: [.28, .29, .31], barrel: .9, sp: 'Long range', d: 'The flattest bullet there is. Shots past 100 m pay double distance gold.' },
   { id: 'pointer', name: 'Pointer', cost: 1600, ms: 500, bolt: 1.35, mag: 5, reload: 2.6, sway: .95, mark: 9, wood: [.52, .42, .26], metal: [.3, .24, .16], barrel: .64, sp: 'Tracker', d: 'Misses still count: anyone within 9 m of your bullet is marked for 4 seconds.' },
+  { id: 'harrier', name: 'Harrier', cost: 1900, ms: 520, bolt: .95, mag: 5, reload: 2.4, sway: 1, strafe: true, wood: [.44, .36, .24], metal: [.32, .27, .19], barrel: .52, sp: 'Shoot on the move', d: 'Walk at full speed while aiming, with barely any wobble.' },
   { id: 'shrike', name: 'Shrike Auto', cost: 2200, ms: 440, bolt: .42, mag: 7, reload: 3.1, sway: 1.35, wood: [.22, .23, .22], metal: [.17, .17, .18], barrel: .56, auto: true, sp: 'Fast follow-up', d: 'No bolt to work, so a second shot comes in under half a second. Kicks hard.' },
   { id: 'owl', name: 'Owl', cost: 3000, ms: 340, bolt: 1.3, mag: 5, reload: 2.5, sway: .8, wood: [.2, .24, .2], metal: [.15, .16, .15], barrel: .5, quiet: true, sp: 'Silent', d: 'Suppressed: no flash, no smoke, and snipers further than 28 m never hear it. Heavy drop.' },
   { id: 'bison', name: 'Bison .50', cost: 4000, ms: 620, bolt: 2.1, mag: 2, reload: 3.6, sway: 1.25, run: .9, pierce: 3, wood: [.24, .2, .18], metal: [.13, .13, .14], barrel: .82, big: true, sp: 'Punches through wood', d: 'Shoots straight through trees, fences and cabin walls. Two rounds, slow, very loud.' },
@@ -72,10 +74,12 @@ export const RIFLES = [
 // zoom range, ads: seconds to bring it up; ret: which reticle it draws
 export const SCOPES = [
   { id: 'trail', gun: 'marten', name: 'Trail 8×', zoom: [3, 8], ads: .2, ret: 'ladder', size: 1, sp: 'Drop ladder', d: 'Long, clear rungs, 50 m apart. Hold the right one on your target.' },
+  { id: 'irons', gun: 'rusty', name: 'Iron sights', zoom: [1.8, 1.8], ads: .11, iron: true, size: 1, sway: .5, noGlint: true, sp: 'No scope', d: 'Put the front post on them, inside the notch. You see everything around you, nothing glints, and eliminations pay 40% more.' },
   { id: 'snap', gun: 'wren', name: 'Snap 4×', zoom: [2, 4], ads: .1, ret: 'ring', size: .8, sway: .7, sp: 'Quick scoping', d: 'Comes up twice as fast with a steadier, wider picture.' },
   { id: 'brass', gun: 'magpie', name: 'Old Brass 6×', zoom: [2.5, 6], ads: .18, ret: 'post', size: .95, tint: [.5, .36, .14], lungs: 2.2, sp: 'Long breath', d: 'Grandad\'s hunting glass. Hold your breath more than twice as long.' },
   { id: 'faraway', gun: 'heron', name: 'Faraway 16×', zoom: [6, 16], ads: .32, ret: 'mil', size: 1.3, tint: [.2, .19, .15], sp: 'Extreme zoom', d: 'Counts the leaves on a ghillie from across the valley. Slow to bring up.' },
   { id: 'ember', gun: 'pointer', name: 'Ember 6×', zoom: [3, 6], ads: .28, ret: 'heat', size: 1.15, tint: [.13, .13, .12], heat: 75, sp: 'Thermal', d: 'Bodies glow white, ghillie or not, but only within 75 m. Everything else is grey.' },
+  { id: 'prism', gun: 'harrier', name: 'Prism 5×', zoom: [2.5, 5], ads: .15, ret: 'prism', size: 1, prism: true, sp: 'Lit chevron', d: 'A stubby combat sight with a glowing arrow. No black tube: you still see the world around it.' },
   { id: 'tempo', gun: 'shrike', name: 'Tempo 5×', zoom: [2.5, 5], ads: .17, ret: 'tempo', size: .85, calm: .35, sp: 'Low kick', d: 'Stays on target through the recoil, ready for the next shot.' },
   { id: 'hush', gun: 'owl', name: 'Hush 7×', zoom: [3, 7], ads: .2, ret: 'chev', size: .95, noGlint: true, sp: 'No glint', d: 'A honeycomb over the lens, so it never flashes in the sun and gives you away.' },
   { id: 'surveyor', gun: 'bison', name: 'Surveyor 9×', zoom: [3, 9], ads: .26, ret: 'range', size: 1.1, tint: [.1, .12, .1], lead: true, sp: 'Range finder', d: 'Measures the distance and lights a dot exactly where the bullet will land.' },
@@ -95,16 +99,25 @@ export function rifleMesh(r) {
   steel(); B.loft([R(.31, .02, .019, .02, 3), R(.33, .021, .0195, .021, 3), R(.52, .021, .0195, .021, 3), R(.54, .02, .017, .018)], 14, O); const m = .54 + r.barrel;
   B.loft([{ p: [0, .02, .53], r: .0155 }, { p: [0, .02, .6], r: .013 }, { p: [0, .02, m], r: .0095 }], 12, O);
   if (r.big) { steel(.9); B.loft([{ p: [0, .02, .55], r: .021 }, { p: [0, .02, m - .02], r: .0145 }], 12, O); B.box([0, .02, m + .03], [.062, .03, .09]); steel(.4); for (const q of [.012, .05]) B.box([0, .02, m + q], [.064, .018, .014]); } else if (r.quiet) { steel(.7); B.loft([{ p: [0, .02, m - .02], r: .012 }, { p: [0, .02, m], r: .021 }, { p: [0, .02, m + .2], r: .021 }, { p: [0, .02, m + .205], r: .012 }], 14, O); } else { steel(1.15); B.loft([{ p: [0, .02, m], r: .0135 }, { p: [0, .02, m + .018], r: .0145 }, { p: [0, .02, m + .02], r: .011 }, { p: [0, .02, m + .034], r: .011 }, { p: [0, .02, m + .036], r: .0145 }, { p: [0, .02, m + .062], r: .0135 }], 12, O); }
-  rubber(); B.box([0, -.062, .42], [.028, .06, .085]); steel(); B.box([0, -.094, .42], [.03, .008, .09]); B.loft([R(.315, -.052, .0035, .018, 2), R(.325, -.07, .0035, .004, 2), R(.375, -.07, .0035, .004, 2), R(.383, -.05, .0035, .02, 2)], 6, O); B.box([0, -.05, .345], [.005, .024, .006]);
+  if (!r.classic) { rubber(); B.box([0, -.062, .42], [.028, .06, .085]); steel(); B.box([0, -.094, .42], [.03, .008, .09]); } steel(); B.loft([R(.315, -.052, .0035, .018, 2), R(.325, -.07, .0035, .004, 2), R(.375, -.07, .0035, .004, 2), R(.383, -.05, .0035, .02, 2)], 6, O); B.box([0, -.05, .345], [.005, .024, .006]);
   steel(1.9); if (!r.auto) { B.loft([{ p: [-.012, .024, .33], r: .0055 }, { p: [-.042, .008, .33], r: .0045 }], 8, { X: [0, 0, 1], Y: [0, 1, 0] }); B.loft([{ p: [-.04, .01, .33], r: .004 }, { p: [-.049, .003, .33], r: .0105 }, { p: [-.058, -.003, .33], r: .0085 }, { p: [-.062, -.005, .33], r: .002 }], 10, { X: [0, 0, 1], Y: [0, 1, 0] }); } B.loft([{ p: [0, .026, .29], r: .011 }, { p: [0, .026, .32], r: .0125 }], 10, O);
   // folded bipod and burlap wrap
-  steel(.8); for (const s of [-1, 1]) B.loft([{ p: [s * .012, -.034, .74], r: .0045 }, { p: [s * .017, -.045, .52], r: .004 }], 6, O);
+  steel(.8); if (!r.classic) for (const s of [-1, 1]) B.loft([{ p: [s * .012, -.034, .74], r: .0045 }, { p: [s * .017, -.045, .52], r: .004 }], 6, O);
   const rr = rng(r.name.length * 7); for (let k = 0; k < 7; k++) { const z = .56 + k * .034; B.set({ layer: 9, tint: v.mul([.46, .44, .3], .7 + rr() * .5), gloss: .03, flags: 0 }); B.loft([R(z, -.015, .0262 - k * .0009, .027 - k * .0011), R(z + .027, -.015, .0262 - k * .0009, .027 - k * .0011)], 12, { ...O, uvs: [.5, 3] }); }
   B.muzzle = m + .06; const o = B.done(); o.muzzle = m + (r.quiet ? .2 : .06); return o;
 }
 
 export function scopeMesh(c) {
   const B = new MB(1024), O = { X: [1, 0, 0], Y: [0, 1, 0] }, sy = .073, k = c.size, z0 = .41 - .17 * k, z1 = .41 + .2 * k, dark = c.tint || [.055, .056, .06]; B.set({ layer: FLAT, tint: dark, gloss: .38, flags: 0 });
+  if (c.iron) { // rear notch and hooded front post, both on the line at y = .056
+    const st = [.12, .115, .11]; B.set({ tint: st, gloss: .4 }).box([0, .042, .4], [.022, .008, .05]); for (const s of [-1, 1]) { B.box([s * .0112, .0505, .42], [.0075, .012, .005]); } B.box([0, .0445, .42], [.03, .005, .005]);
+    B.box([0, .034, .9], [.014, .018, .03]); B.box([0, .048, .9], [.0036, .013, .004]); B.set({ tint: [1, .42, .1], flags: FL.EMIS }).rock([0, .0528, .895], [.0038, .0038, .0038], 3, 0, 8, 6); B.set({ tint: st, flags: 0 }); for (const s of [-1, 1]) B.box([s * .0105, .05, .9], [.0022, .026, .022]); return B.done();
+  }
+  if (c.prism) {
+    B.set({ tint: [.3, .24, .16] }); B.loft([{ p: [0, sy, .33], r: .026 }, { p: [0, sy, .34], r: .029 }, { p: [0, sy, .37], r: .029 }, { p: [0, sy, .385], r: .025 }, { p: [0, sy, .47], r: .024 }, { p: [0, sy, .49], r: .031 }, { p: [0, sy, .53], r: .031 }, { p: [0, sy, .535], r: .028 }], 18, O); B.box([0, sy - .03, .42], [.03, .03, .1]);
+    for (const [X, Y, d] of [[[1, 0, 0], [0, 0, -1], [0, 1, 0]], [[0, 0, 1], [0, 1, 0], [-1, 0, 0]]]) B.loft([.02, .036, .038, .041].map((q, i) => ({ p: v.add([0, sy, .425], v.mul(d, q)), r: [.016, .016, .013, .012][i] })), 14, { X, Y });
+    B.set({ tint: [.1, .13, .2], gloss: .97, flags: FL.METAL }); B.loft([{ p: [0, sy, .5351], r: .026 }, { p: [0, sy, .5355], r: .026 }], 18, O); B.loft([{ p: [0, sy, .3298], r: .023 }, { p: [0, sy, .3294], r: .023 }], 18, O); return B.done();
+  }
   B.loft([{ p: [0, sy, z0], r: .0195 }, { p: [0, sy, z0 + .015], r: .0225 }, { p: [0, sy, z0 + .055], r: .0225 }, { p: [0, sy, z0 + .085], r: .0135 }, { p: [0, sy, z1 - .11], r: .0135 }, { p: [0, sy, z1 - .07], r: .026 * Math.sqrt(k) }, { p: [0, sy, z1 - .01], r: .0275 * Math.sqrt(k) }, { p: [0, sy, z1], r: .0265 * Math.sqrt(k) }], 18, O);
   B.loft([{ p: [0, sy + .008, .41], r: .0115 }, { p: [0, sy + .03, .41], r: .0115 }, { p: [0, sy + .032, .41], r: .009 }], 12, { X: [1, 0, 0], Y: [0, 0, -1] }); B.loft([{ p: [.008, sy, .41], r: .0105 }, { p: [.028, sy, .41], r: .0105 }], 12, { X: [0, 0, 1], Y: [0, 1, 0] });
   for (const z of [.355, .475]) B.box([0, sy - .024, z], [.018, .026, .02]); if (c.lead) { B.box([-.024, sy + .004, .43], [.022, .03, .075]); B.set({ tint: [.5, .08, .05], gloss: .9 }); B.box([-.024, sy + .004, .469], [.014, .016, .004]); }

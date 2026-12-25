@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v13.4 - Scope Wars 1.3: two new rifles. The Harrier has a combat sight with a glowing chevron that leaves the world visible around it, and you can walk at full speed while aiming. Old Rusty is a one-round hunting rifle with iron sights: the fastest to aim, no glint, and 40% more gold for each elimination.
+
 v13.3 - Scope Wars 1.2: a mini map in the corner, and M opens the whole map. Snipers only show on it when they fire a loud shot or get marked, so hiding still works and the suppressed Owl stays off it.
 
 v13.2 - Scope Wars 1.1: biomes to match the ghillies, and a real knife. Eight new places to hunt, so every suit has somewhere it blends in: Murkwater, Greystone, Sundune, Cinderfall, Moonglow, Low Tide, Bloomfield and Petal Vale, each with 10 feathers and its own secret suit (48 suits in all). The Ghillies page shows where a suit fits best and takes you there. The knife is now a real weapon: press 2 to hold it or F for a quick slash, and bots will stab you if you get too close.
