@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v13.9 - Scope Wars 1.7: your own shots leave a bright orange trail that shows the bullet dropping, with the drop in metres where it lands. Practice mode has targets up to 300 m away.
+
 v13.8 - Scope Wars 1.6: practice mode. Stand on a platform on any map with any rifle and scope, and shoot snipers who stand still, crouch in bushes or run around and never shoot back.
 
 v13.7 - Scope Wars 1.5: getting pinged now sets your heart pounding, with the edges of the screen pulsing red on each beat until it wears off. Bots can ping too.

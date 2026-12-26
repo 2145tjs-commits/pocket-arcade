@@ -53,7 +53,7 @@ const fbm = (x, y, s, o) => { let a = .5, t = 0; for (let i = 0; i < o; i++) { t
 
 export class World {
   constructor(id, range = false) {
-    this.id = id; const M = this.def = MAPS[id], R = this.R = rng(M.seed); this.S = M.seed;
+    this.id = id; this.range = range; const M = this.def = MAPS[id], R = this.R = rng(M.seed); this.S = M.seed;
     this.h = new Float32Array(GN * GN); this.splat = new Uint8Array(GN * GN * 4);
     this.cols = []; this.grid = new Map(); this.trees = { pine: [], pineB: [], oak: [], birch: [], bush: [], tuft: [], fern: [], flower: [], rockA: [], rockB: [], rockC: [], dead: [] };
     this.spots = []; this.patches = []; this.crowns = []; this.mb = new MB(16384); this.pads = []; this.feathers = []; this.labels = [];
@@ -230,7 +230,7 @@ export class World {
       const a = R() * 6.28, d = Math.sqrt(R()) * 296, x = Math.cos(a) * d, z = Math.sin(a) * d, inside = d < ARENA + 4, f = fbm(x * .017, z * .017, S + 400, 3), dens = inside ? smooth(.44, .66, f) * .55 + (M.open || .035) : .5 * (M.pine + M.birch + M.oak); if (R() > dens * (id(M) ? .35 : 1) * (M.odd && M.pine + M.birch + M.oak < .3 ? .4 : 1)) continue;
       const n = this.normal(x, z); if (n[1] < .72 || !ok(x, z, 2)) continue; if (placed.some((p) => Math.abs(p[0] - x) < 4 && Math.hypot(p[0] - x, p[1] - z) < (inside ? 3.4 : 5))) continue; placed.push([x, z]);
       const q = R() * (M.pine + M.birch + M.oak), s = .8 + R() * .5; let kind = q < M.pine ? (R() < .5 ? 'pine' : 'pineB') : q < M.pine + M.birch ? 'birch' : 'oak'; if (!M.snow && !M.odd && this.height(x, z) > SEA_Y + 40) kind = 'pine'; inst(kind, x, z, s);
-      if (inside) { const sh = M[kind + 'S'], ds = SHAPE[sh], r = (ds ? ds.r : { pine: .26, pineB: .3, birch: .17, oak: .36 }[kind]) * s, y = this.height(x, z); this.addCol({ t: 'cyl', x, z, r, y0: y - 1, y1: y + (ds ? ds.h : 6) * s }); const cr = ds ? ds.c : { pine: [2.1, 1.6, 14], pineB: [2.1, 1.2, 10], birch: [1.9, 4.6, 11], oak: [3.3, 3.6, 10] }[kind]; if (cr) this.crowns.push({ x, z, r: cr[0] * s, y0: y + cr[1] * s, y1: y + cr[2] * s, k: ds && ds.k || .3 }); if (kind !== 'birch' && d < ARENA - 8) { const e = R() * 6.28; this.spots.push({ x: x + Math.cos(e) * .9, z: z + Math.sin(e) * .9, q: .4, st: 1 }); } }
+      if (inside || this.range) { const sh = M[kind + 'S'], ds = SHAPE[sh], r = (ds ? ds.r : { pine: .26, pineB: .3, birch: .17, oak: .36 }[kind]) * s, y = this.height(x, z); this.addCol({ t: 'cyl', x, z, r, y0: y - 1, y1: y + (ds ? ds.h : 6) * s }); const cr = ds ? ds.c : { pine: [2.1, 1.6, 14], pineB: [2.1, 1.2, 10], birch: [1.9, 4.6, 11], oak: [3.3, 3.6, 10] }[kind]; if (cr) this.crowns.push({ x, z, r: cr[0] * s, y0: y + cr[1] * s, y1: y + cr[2] * s, k: ds && ds.k || .3 }); if (kind !== 'birch' && d < ARENA - 8) { const e = R() * 6.28; this.spots.push({ x: x + Math.cos(e) * .9, z: z + Math.sin(e) * .9, q: .4, st: 1 }); } }
     }
     function id(m) { return m.name === 'Drysteppe' || !!m.thin; }
     for (let k = 0; k < (M.bushN || 420); k++) { const a = R() * 6.28, d = Math.sqrt(R()) * (ARENA + 20), x = Math.cos(a) * d, z = Math.sin(a) * d; if (!ok(x, z, 1.4)) continue; const s = .75 + R() * .6; inst(M.snow && R() < .5 ? 'dead' : 'bush', x, z, s); if (d < ARENA - 5) { this.patches.push({ x, z, r: 1.7 * s, c: .8 }); this.crowns.push({ x, z, r: 1.05 * s, y0: this.height(x, z) - 1, y1: this.height(x, z) + 1.25 * s, k: .35 }); this.spots.push({ x: x + (R() - .5), z: z + (R() - .5), q: .75, st: R() < .5 ? 1 : 2 }); } }
@@ -247,7 +247,7 @@ export class World {
     for (let k = 0; k < 400 && (k < 50 || !best); k++) {
       const t = q() * 6.283, r = 55 + q() * 65, x = Math.cos(t) * r, z = Math.sin(t) * r; if (this.height(x, z) < SEA_Y + .6 || this.pads.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 8) || this.cols.some((c) => Math.hypot(c.x - x, c.z - z) < c.R + 5.5) || this.crowns.some((c) => c.y1 - c.y0 > 3 && Math.hypot(c.x - x, c.z - z) < c.r + 5)) continue;
       let y = 0; for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) y = Math.max(y, this.height(x + i * 2, z + j * 2)); y += H; const eye = [x, y + 1.6, z], see = new Float32Array(N);
-      for (let i = 0; i < N; i++) for (const d of [35, 60, 90, 125, 165]) { const a = i / N * 6.2832, px = x - Math.sin(a) * d, pz = z - Math.cos(a) * d, g = this.height(px, pz); if (Math.hypot(px, pz) > ARENA - 5 || g < SEA_Y + .1) continue; const p = [px, g + 1, pz]; if (this.clear(eye, p)) see[i] += this.leaves(eye, p); }
+      for (let i = 0; i < N; i++) for (const d of [35, 60, 90, 125, 165, 210, 260]) { const a = i / N * 6.2832, px = x - Math.sin(a) * d, pz = z - Math.cos(a) * d, g = this.height(px, pz); if (Math.hypot(px, pz) > (d > 170 ? 250 : ARENA - 5) || g < SEA_Y + .1) continue; const p = [px, g + 1, pz]; if (this.clear(eye, p)) see[i] += this.leaves(eye, p); }
       for (let i = 0; i < N; i++) { let s = 0; for (let j = -7; j <= 7; j++) s += see[(i + j + N) % N]; if (s > bs) { bs = s; best = { x, z, y, yaw: i / N * 6.2832 }; } }
     }
     const D = best, f = this.frame({ x: D.x, y: D.y, z: D.z, yaw: D.yaw }), b = this.blk, w = [.52, .45, .37], dk = [.4, .34, .28], W = 8, L = 4.6; D.c = f.c; D.s = f.s; D.w = W / 2 - .4; D.d = L / 2 - .38;
