@@ -9,7 +9,7 @@ import * as snd from './sound.js';
 import { drawMap } from './map.js';
 import { Ragdoll, LIFE, fade } from './ragdoll.js';
 import { KINDS, DISTS, Range, Dummy, missText, chest } from './practice.js';
-import * as smk from './smoke.js';
+import * as trc from './tracer.js';
 import { Peer, Signal, makeCode, cleanCode } from '../nitro-pitch/net.js';
 
 const $ = (id) => document.getElementById(id), KEY = 'scopewars.save', roomId = (c) => 'scopewars-v1-' + c, MAX = 8, TIME = 480, G = GRAV;
@@ -385,25 +385,25 @@ function effects(P, f, yaw, zoom) {
   if (me && me.alive) for (const a of acts) { if (a === me || !a.alive || !a.scoped || a.sight.noGlint || a.cloak > 0) continue; const j = a.joints(), s = j.scope, d = v.sub(P, s), L = v.len(d), k = v.dot(v.mul(d, 1 / L), j.aimD); if (k > .975 && L > 18) { const tw = .6 + .4 * Math.sin(now * 7 + a.id); q(v.mad(s, j.aimD, .06), Math.min(1.1, .1 + L * .0055 / Math.sqrt(zoom)) * smooth(.975, .999, k) * tw, 1, [1, .97, .86], 1); } }
 }
 const dropOf = (t) => { const h = Math.hypot(t.dir[0], t.dir[2]) || 1; return t.o[1] + t.dir[1] / h * Math.hypot(t.end[0] - t.o[0], t.end[2] - t.o[2]) - t.end[1]; };
-// Your own shots, painted over the picture so they stay clear: smoke from the tip of the rifle along the bullet's path, and where it lands a line up to
-// the spot you were pointing at. The smoke starts at the muzzle and joins the bullet's real path 60 m out, where the drop starts to matter.
+// Your own shots, painted over the picture so they stay clear: a glowing streak from the tip of the rifle along the bullet's path, and where it lands a line up to
+// the spot you were pointing at. The streak starts at the muzzle and joins the bullet's real path 60 m out, where the drop starts to matter.
 let traced = false;
 function tracer(proj, vw, P, sc) {
   const live = bullets.filter((b) => b.a === me), old = trails.filter((t) => t.own), D = $('dropL'), C = $('trail'), c = C.getContext('2d'), W = innerWidth, H = innerHeight, fl = me.shotT !== undefined && !me.quiet && !sc ? (now - me.shotT) / .09 : 9;
   if (!live.length && !old.length && fl > 1) { if (traced) { traced = false; c.clearRect(0, 0, C.width, C.height); D.hidden = true; } return; }
   const dpr = Math.min(devicePixelRatio || 1, 1.5), cw = Math.round(W * dpr), ch = Math.round(H * dpr); if (C.width !== cw || C.height !== ch) { C.width = cw; C.height = ch; } c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H); C.className = sc ? 'sc' : ''; traced = true; let shown = false;
-  const m = M4.mul(proj, vw), px = proj[5] * H / 2, at2 = (p) => { const x = p[0] - P[0], y = p[1] - P[1], z = p[2] - P[2], w = m[3] * x + m[7] * y + m[11] * z + m[15]; return w < .3 ? null : [((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * .5 + .5) * W, (.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * .5) * H, w]; }, thin = sc ? 3.2 : 2.1; // in third person your own body hides whatever is behind it
+  const m = M4.mul(proj, vw), px = proj[5] * H / 2, at2 = (p) => { const x = p[0] - P[0], y = p[1] - P[1], z = p[2] - P[2], w = m[3] * x + m[7] * y + m[11] * z + m[15]; return w < .3 ? null : [((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * .5 + .5) * W, (.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * .5) * H, w]; }; // in third person your own body hides whatever is behind it
   const J = cam.show ? me.joints() : null, b0 = J && at2(J.head), b1 = J && at2(J.pel), hid = (s) => { if (!b0 || !b1 || s[2] < b0[2]) return false; const dx = b1[0] - b0[0], dy = b1[1] - b0[1], k = clamp(((s[0] - b0[0]) * dx + (s[1] - b0[1]) * dy) / (dx * dx + dy * dy || 1), 0, 2); return Math.hypot(s[0] - b0[0] - dx * k, s[1] - b0[1] - dy * k) < (.2 + .1 * k) * px / b0[2]; };
   for (const t of [...old, ...live]) {
-    const flying = !t.own, al = flying ? 1 : clamp(t.t / 1.2); if (!t.m) t.m = [...(cam.rest || cam.tip)]; const d0 = v.dot(v.sub(t.m, t.o), t.dir), off = v.sub(t.m, v.mad(t.o, t.dir, d0)), path = [t.o, ...t.path.slice(1)], cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + v.dist(path[i], path[i - 1]));
-    const len = cum[cum.length - 1] - d0, pts = []; let i = 1, last = null, prev = null; const pos = (d) => { while (i < path.length - 1 && cum[i] < d + d0) i++; return v.mad(v.lerp(path[i - 1], path[i], clamp((d + d0 - cum[i - 1]) / (cum[i] - cum[i - 1] || 1))), off, Math.max(0, 1 - d / 60)); };
-    if (path.length > 1) for (const d of smk.steps(len)) { const s = at2(pos(d)); if (!s || hid(s)) continue; const age = clamp((now - t.at - d / 480) / 2.6); pts.push({ x: s[0], y: s[1], r: clamp(smk.width(d, age) * px / s[2], thin * (1 + age * .6), sc ? H * (.013 + .012 * age) : H * .05), age, a: 1 - age * .45 }); if (last && Math.hypot(s[0] - last[0], s[1] - last[1]) > 3) prev = last; if (!last || !prev || Math.hypot(s[0] - last[0], s[1] - last[1]) > .5) last = s; }
-    smk.smoke(c, pts, al * (world.def.night ? .75 : 1) * (sc ? .62 : 1));
-    if (flying) { const e = path.length > 1 && at2(pos(len)); if (e) { const q = prev || at2(pos(Math.max(0, len - 12))) || e; smk.bullet(c, e[0], e[1], Math.atan2(e[1] - q[1], e[0] - q[0]), clamp(1.1 * px / e[2], sc ? 16 : 11, H * .055)); } continue; }
+    const flying = !t.own, al = flying ? 1 : clamp(t.t / .8); if (!t.m) t.m = [...(cam.rest || cam.tip)]; const d0 = v.dot(v.sub(t.m, t.o), t.dir), off = v.sub(t.m, v.mad(t.o, t.dir, d0)), path = [t.o, ...t.path.slice(1)], cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + v.dist(path[i], path[i - 1]));
+    const len = cum[cum.length - 1] - d0, pts = []; let i = 1; const pos = (d) => { while (i < path.length - 1 && cum[i] < d + d0) i++; return v.mad(v.lerp(path[i - 1], path[i], clamp((d + d0 - cum[i - 1]) / (cum[i] - cum[i - 1] || 1))), off, Math.max(0, 1 - d / 60)); };
+    if (path.length > 1) for (const d of trc.steps(len)) { const s = at2(pos(d)); if (s && !hid(s)) pts.push(s); }
+    // it glows whole while it flies, then burns out from the gun end
+    trc.streak(c, pts, flying ? 1 : clamp((t.t - .9) / 1.1), flying ? 0 : clamp((3 - t.t) / 2.1) * .75, H * (sc ? .0065 : .0052)); if (flying) continue;
     const dr = dropOf(t), e = at2(t.end), up = dr >= .15 && at2([t.end[0], t.end[1] + dr, t.end[2]]); if (!e) continue; c.globalAlpha = al; c.lineCap = 'round'; if (up) for (const [w, col] of [[5, 'rgba(26,8,0,.75)'], [2.4, '#ff8a2a']]) { c.lineWidth = w; c.strokeStyle = col; c.beginPath(); c.moveTo(e[0], e[1]); c.lineTo(up[0], up[1]); c.stroke(); } c.beginPath(); c.arc(e[0], e[1], 4, 0, 7); c.fillStyle = '#ff8a2a'; c.strokeStyle = '#1a0800'; c.lineWidth = 1.5; c.fill(); c.stroke(); c.globalAlpha = 1;
     if (t === old[old.length - 1] && up && e[0] > 0 && e[0] < W && e[1] > 0 && e[1] < H) { shown = true; D.style.left = e[0] + 'px'; D.style.top = Math.max(e[1], up[1]) + 'px'; D.style.opacity = al; const tx = `${dr.toFixed(1)} m drop at ${Math.round(v.dist(t.end, t.o))} m`; if (D.textContent !== tx) D.textContent = tx; }
   }
-  if (fl <= 1 && cam.tip) { const s = at2(cam.tip); if (s) smk.flash(c, s[0], s[1], fl, clamp(.13 * px / s[2], 14, H * .14) * (me.gun.big ? 1.5 : 1), Math.floor(me.shotT * 97)); }
+  if (fl <= 1 && cam.tip) { const s = at2(cam.tip); if (s) trc.flash(c, s[0], s[1], fl, clamp(.13 * px / s[2], 14, H * .14) * (me.gun.big ? 1.5 : 1), Math.floor(me.shotT * 97)); }
   D.hidden = !shown;
 }
 let hudT = 0;
