@@ -52,12 +52,12 @@ const vn = (x, y, s) => { const i = Math.floor(x), j = Math.floor(y), f = x - i,
 const fbm = (x, y, s, o) => { let a = .5, t = 0; for (let i = 0; i < o; i++) { t += vn(x, y, s + i * 17) * a; x = x * 2.03 + 17.1; y = y * 2.03 + 9.7; a *= .5; } return t / (1 - Math.pow(.5, o)); };
 
 export class World {
-  constructor(id) {
+  constructor(id, range = false) {
     this.id = id; const M = this.def = MAPS[id], R = this.R = rng(M.seed); this.S = M.seed;
     this.h = new Float32Array(GN * GN); this.splat = new Uint8Array(GN * GN * 4);
     this.cols = []; this.grid = new Map(); this.trees = { pine: [], pineB: [], oak: [], birch: [], bush: [], tuft: [], fern: [], flower: [], rockA: [], rockB: [], rockC: [], dead: [] };
     this.spots = []; this.patches = []; this.crowns = []; this.mb = new MB(16384); this.pads = []; this.feathers = []; this.labels = [];
-    this.layout(); this.terrain(); this.build(); this.scatter(); this.mesh = this.mb.done(); this.mb = null; this.spawns = this.findSpawns(); this.findFeathers();
+    this.layout(); this.terrain(); this.build(); this.scatter(); this.deck = range ? this.buildDeck() : null; this.mesh = this.mb.done(); this.mb = null; this.spawns = this.findSpawns(); this.findFeathers();
   }
   // ---- terrain ----
   layout() {
@@ -163,6 +163,7 @@ export class World {
       B.set({ layer: o.layer ?? 6, tint: o.tint || GREY, gloss: o.gloss ?? .08, flags: o.tri ? FL.TRI : 0, sky: o.sky ?? 1, ao: o.ao ?? 1, wind: 0 }).box([0, 0, 0], s, o.uv ?? .5, o.long ?? 1); B.xf = null;
       if (o.solid !== false) this.addCol({ t: 'box', x: o3[0], y: o3[1], z: o3[2], h: [s[0] / 2, s[1] / 2, s[2] / 2], m: [...ax[0], ...ax[1], ...ax[2]], thin: !!(rx || rz) && !o.walk, kind: o.kind || 'wood' });
     };
+    this.blk = blk; this.frame = frame;
     const snowTop = (f, c, s, o = {}) => { if (M.snow) blk(f, c, s, { layer: 4, solid: false, uv: .25, ...o }); };
     const spot = (f, a, b, c, q, st) => { const p = f.w(a, b, c); this.spots.push({ x: p[0], y: p[1], z: p[2], q, st }); };
     const wood = [[.5, .47, .44], [.44, .4, .37], [.56, .5, .45]], red = [.62, .3, .24], roofT = M.snow ? [.4, .38, .38] : [.34, .33, .34];
@@ -239,6 +240,23 @@ export class World {
     if (M.flower) for (let k = 0; k < 420 * M.flower; k++) { const a = R() * 6.28, d = Math.sqrt(R()) * ARENA, x = Math.cos(a) * d, z = Math.sin(a) * d; if (this.splatAt(x, z)[3] < .6 && ok(x, z, .3)) inst('flower', x, z, .7 + R() * .5); }
     for (let k = 0; k < (M.rocks || 90); k++) { const a = R() * 6.28, d = Math.sqrt(R()) * 210, x = Math.cos(a) * d, z = Math.sin(a) * d; if (ok(x, z, 1.5)) { const s = .3 + R() * R() * 2.2; this.rock(x, z, s, R); if (s > 1.2 && d < ARENA - 6) { const e = R() * 6.28; this.spots.push({ x: x + Math.cos(e) * (s + .6), z: z + Math.sin(e) * (s + .6), q: .6, st: 2 }); } } }
     this.spots = this.spots.filter((s) => Math.hypot(s.x, s.z) < ARENA - 5 && this.height(s.x, s.z) > SEA_Y + .3).map((s) => { const p = [s.x, s.y ?? this.height(s.x, s.z), s.z]; const y = this.collide(p, .35, 1, .3); return { ...s, x: p[0], z: p[2], y: s.y ?? y }; });
+  }
+  // the practice range's shooting deck: tries many places and keeps the one that sees the most ground
+  buildDeck() {
+    const q = rng(this.S + 77), M = this.def, H = 5.4, N = 40; let best = null, bs = -1;
+    for (let k = 0; k < 400 && (k < 50 || !best); k++) {
+      const t = q() * 6.283, r = 55 + q() * 65, x = Math.cos(t) * r, z = Math.sin(t) * r; if (this.height(x, z) < SEA_Y + .6 || this.pads.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 8) || this.cols.some((c) => Math.hypot(c.x - x, c.z - z) < c.R + 5.5) || this.crowns.some((c) => c.y1 - c.y0 > 3 && Math.hypot(c.x - x, c.z - z) < c.r + 5)) continue;
+      let y = 0; for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) y = Math.max(y, this.height(x + i * 2, z + j * 2)); y += H; const eye = [x, y + 1.6, z], see = new Float32Array(N);
+      for (let i = 0; i < N; i++) for (const d of [35, 60, 90, 125, 165]) { const a = i / N * 6.2832, px = x - Math.sin(a) * d, pz = z - Math.cos(a) * d, g = this.height(px, pz); if (Math.hypot(px, pz) > ARENA - 5 || g < SEA_Y + .1) continue; const p = [px, g + 1, pz]; if (this.clear(eye, p)) see[i] += this.leaves(eye, p); }
+      for (let i = 0; i < N; i++) { let s = 0; for (let j = -7; j <= 7; j++) s += see[(i + j + N) % N]; if (s > bs) { bs = s; best = { x, z, y, yaw: i / N * 6.2832 }; } }
+    }
+    const D = best, f = this.frame({ x: D.x, y: D.y, z: D.z, yaw: D.yaw }), b = this.blk, w = [.52, .45, .37], dk = [.4, .34, .28], W = 8, L = 4.6; D.c = f.c; D.s = f.s; D.w = W / 2 - .4; D.d = L / 2 - .38;
+    b(f, [0, -.12, 0], [W, .24, L], { tint: dk, long: 0 }); for (let k = 0; k < 16; k++) b(f, [-W / 2 + .25 + k * .5, .012, 0], [.46, .05, L + .1], { tint: v.mul(w, .84 + q() * .34), long: 2, solid: false });
+    for (const i of [-1, 0, 1]) for (const j of [-1, 1]) { const X = i * (W / 2 - .2), Z = j * (L / 2 - .2), p = f.w(X, 0, Z), len = D.y - this.height(p[0], p[2]) + .6; b(f, [X, -len / 2 - .1, Z], [.26, len, .26], { tint: dk, long: 1 }); if (i) b(f, [X, .36, Z], [.13, .72, .13], { tint: dk, solid: false, long: 1 }); }
+    for (const j of [-1, 1]) { b(f, [0, .72, j * (L / 2 - .2)], [W, .09, .13], { tint: w, solid: false, long: 0 }); for (const i of [-1, 1]) for (const k of [-1, 1]) b(f, [i * (W / 4 - .05), -2, j * (L / 2 - .2)], [4.6, .13, .08], { rz: k * .62, tint: dk, solid: false, long: 0 }); }
+    for (const i of [-1, 1]) { b(f, [i * (W / 2 - .2), .72, 0], [.13, .09, L], { tint: w, solid: false, long: 2 }); for (const k of [-1, 1]) b(f, [i * (W / 2 - .2), -2, 0], [.08, .13, 4.8], { rx: k * .5, tint: dk, solid: false, long: 2 }); }
+    b(f, [2.7, .3, 1.5], [1.1, .55, .7], { tint: [.36, .4, .26], solid: false, long: 0 }); b(f, [2.7, .6, 1.5], [1.16, .07, .76], { tint: [.28, .31, .2], solid: false, long: 0 }); if (M.snow) for (const j of [-1, 1]) b(f, [0, .79, j * (L / 2 - .2)], [W, .06, .15], { layer: 4, solid: false, uv: .25 });
+    this.labels.push({ x: D.x, z: D.z, n: 'Range' }); return D;
   }
   findSpawns() { const o = []; for (let k = 0; k < 900 && o.length < 40; k++) { const a = this.R() * 6.28, d = 40 + this.R() * 96, x = Math.cos(a) * d, z = Math.sin(a) * d; if (this.height(x, z) < SEA_Y + .5 || this.normal(x, z)[1] < .86 || this.crowns.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 1.6)) continue; const p = [x, this.height(x, z), z]; this.collide(p, .6, 1.7, .1); if (Math.hypot(p[0] - x, p[2] - z) > .01 || o.some((q) => Math.hypot(q[0] - x, q[2] - z) < 13)) continue; o.push([x, z]); } return o; }
   // ten hidden feathers per map; finding them all unlocks that map's secret suit

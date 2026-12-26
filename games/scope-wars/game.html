@@ -23,13 +23,20 @@
 </div>
 <main id="menu" hidden>
   <header><h1>Scope Wars</h1><div id="wallet"><span class="coin"></span><b id="gold">0</b></div></header>
-  <nav id="tabs"><button data-t="play" class="on">Play</button><button data-t="suits">Ghillies</button><button data-t="guns">Rifles</button><button data-t="opts">Settings</button></nav>
+  <nav id="tabs"><button data-t="play" class="on">Play</button><button data-t="prac" id="tabP">Practice</button><button data-t="suits">Ghillies</button><button data-t="guns" id="tabG">Rifles</button><button data-t="opts">Settings</button></nav>
   <section id="t-play">
-    <div id="maps"></div>
+    <div id="maps" class="maps"></div>
     <div class="row"><label>Bots<select id="oBots"><option value="0">Off</option><option>3</option><option>5</option><option selected>7</option><option>9</option></select></label><label>Skill<select id="oDiff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label><label>First to<select id="oGoal"><option>10</option><option selected>20</option><option>30</option><option value="0">Endless</option></select></label></div>
     <button id="solo" class="big">Hunt the bots</button>
     <div class="split"><button id="host">Host online</button><button id="joinT">Join a friend</button></div>
     <p class="note" id="playNote">One hit drops anyone. Eliminations earn gold, and gold buys ghillies.</p>
+  </section>
+  <section id="t-prac" hidden>
+    <p class="note">Stand on the platform and shoot. Nobody shoots back, and every rifle is free to use here. Pick your targets and any map below.</p>
+    <button id="pGo" class="big">Start practice</button>
+    <div id="pGuns"></div><p class="note" id="pInfo"></p>
+    <div class="row two"><label>Scope<select id="pSight"></select></label><label>Targets<select id="pKind"></select></label><label>Distance<select id="pDist"></select></label><label>How many<select id="pN"></select></label></div>
+    <div id="pMaps" class="maps"></div>
   </section>
   <section id="t-lobby" hidden>
     <div id="hostBox"><p class="lab">Room code</p><button id="code" title="Copy the code">-----</button><p class="note" id="roomMsg">Opening a room…</p></div>
@@ -47,7 +54,7 @@
     <label>Field of view<input id="oFov" type="range" min="60" max="100" step="1"></label>
     <label>Volume<input id="oVol" type="range" min="0" max="1" step=".02"></label>
     <label class="chk"><input id="oHold" type="checkbox">Hold to aim (off: click to toggle)</label>
-    <dl id="keys"><dt>WASD</dt><dd>Move</dd><dt>Shift</dt><dd>Sprint, or hold your breath in the scope</dd><dt>C / Z</dt><dd>Crouch / lie down</dd><dt>Right mouse</dt><dd>Scope, wheel zooms</dd><dt>R</dt><dd>Reload</dd><dt>1 / 2</dt><dd>Rifle / knife in hand (Q swaps)</dd><dt>F</dt><dd>Quick knife slash</dd><dt>E</dt><dd>Ping: marks snipers within 90 m, every 30 seconds</dd><dt>G</dt><dd>Use your streak reward</dd><dt>V</dt><dd>Look at your ghillie (third person)</dd><dt>M</dt><dd>Open the whole map</dd><dt>Tab</dt><dd>Scores</dd></dl>
+    <dl id="keys"><dt>WASD</dt><dd>Move</dd><dt>Shift</dt><dd>Sprint, or hold your breath in the scope</dd><dt>C / Z</dt><dd>Crouch / lie down</dd><dt>Right mouse</dt><dd>Scope, wheel zooms</dd><dt>R</dt><dd>Reload</dd><dt>1 / 2</dt><dd>Rifle / knife in hand (Q swaps)</dd><dt>F</dt><dd>Quick knife slash</dd><dt>E</dt><dd>Ping: marks snipers within 90 m, every 30 seconds</dd><dt>G</dt><dd>Use your streak reward</dd><dt>V</dt><dd>Look at your ghillie (third person)</dd><dt>M</dt><dd>Open the whole map</dd><dt>Tab</dt><dd>Scores</dd><dt>T</dt><dd>Next rifle, in practice</dd></dl>
   </section>
 </main>
 <div id="pause" hidden><div class="card"><h2 id="pauseT">Paused</h2><button id="resume" class="big">Keep hunting</button><button id="pLoad">Change ghillie or rifle</button><button id="pOpts">Settings</button><button id="pLeave">Leave the match</button><p class="note" id="pNote"></p></div></div>

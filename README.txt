@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v13.8 - Scope Wars 1.6: practice mode. Stand on a platform on any map with any rifle and scope, and shoot snipers who stand still, crouch in bushes or run around and never shoot back.
+
 v13.7 - Scope Wars 1.5: getting pinged now sets your heart pounding, with the edges of the screen pulsing red on each beat until it wears off. Bots can ping too.
 
 v13.6 - Scope Wars 1.4.1: fixed the freeze when swinging the knife.
