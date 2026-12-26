@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v14.0 - Scope Wars 1.8: your shots leave a smoke trail from the tip of the rifle with a copper bullet at the front, and a sparky muzzle flash.
+
 v13.9 - Scope Wars 1.7: your own shots leave a bright orange trail that shows the bullet dropping, with the drop in metres where it lands. Practice mode has targets up to 300 m away.
 
 v13.8 - Scope Wars 1.6: practice mode. Stand on a platform on any map with any rifle and scope, and shoot snipers who stand still, crouch in bushes or run around and never shoot back.
