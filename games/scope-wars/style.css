@@ -84,7 +84,7 @@ table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:
 @media (max-width:480px){#tabs{gap:0}#tabs button{font-size:13.5px;padding:8px 2px}}
 #trail{position:absolute;inset:0;width:100%;height:100%}#trail.sc{clip-path:circle(43vmin at 50% 50%)}
 #dropL{position:absolute;transform:translate(calc(-100% - 30px),-20%);font-size:14px;font-weight:700;color:#fff;white-space:nowrap;background:rgba(14,18,10,.72);padding:2px 9px;border-radius:4px;text-shadow:none}
-.maps{min-height:max-content}
+.maps{min-height:271px}@media (max-height:520px){.maps{grid-template-rows:1fr;min-height:122px}}
 #t-opts h3{margin:10px 0 -4px;font-size:17px}#padKeys,#padHelp{display:none}.pad .tc-layer{display:none!important}.pad #padKeys{display:grid;grid-template-columns:repeat(8,1fr);gap:5px}#padKeys button{padding:9px 0;text-align:center}
 .pad #padHelp{display:flex;gap:18px;margin:0;font-size:13px;color:var(--dim)}#padHelp kbd{font:800 12px system-ui;color:var(--ink);background:rgba(255,255,255,.14);border-radius:4px;padding:2px 7px}
 .pad .padsel{outline:3px solid var(--gold)!important;outline-offset:2px}.pad{cursor:none}.pad #ping kbd,.pad #streak kbd{white-space:nowrap}
