@@ -1,7 +1,7 @@
 // Controllers: playing, moving around the menus, button names on screen and vibration. Uses the browser's standard layout (Xbox, PlayStation, Switch Pro and most others).
 import { clamp } from './geo.js';
 import { wrap } from './bots.js';
-const A = 0, B = 1, X = 2, Y = 3, LB = 4, RB = 5, LT = 6, RT = 7, BACK = 8, START = 9, L3 = 10, UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15;
+const A = 0, B = 1, X = 2, Y = 3, LB = 4, RB = 5, LT = 6, RT = 7, BACK = 8, START = 9, L3 = 10, R3 = 11, UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15;
 const NAMES = { xbox: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'L3', 'R3'], ps: ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3'], sw: ['B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', '−', '+', 'L stick', 'R stick'] };
 const $ = (id) => document.getElementById(id);
 
@@ -11,7 +11,7 @@ export function makePad(G) { // G: what the game lets the controller do
   P.name = (k) => !P.on ? null : { ping: N(LB), reward: 'D-pad ▲', next: 'D-pad ▶', swap: N(Y) }[k];
   const kindOf = (id) => /054c|playstation|dualshock|dualsense|^wireless controller/i.test(id) ? 'ps' : /057e|nintendo|switch|pro controller/i.test(id) ? 'sw' : 'xbox';
   function mode(on) { if (P.on === on) return; P.on = on; document.body.classList.toggle('pad', on); if (!on) { rest(); mark(null); } legend(); G.labels(); }
-  function legend() { const L = $('padHelp'); if (L) L.innerHTML = [[N(A), 'Select'], [N(B), 'Back'], [`${N(LB)} ${N(RB)}`, 'Tabs']].map(([k, t]) => `<span><kbd>${k}</kbd> ${t}</span>`).join(''); const D = $('padKeysL'); if (D) D.innerHTML = [['Left stick', 'Move'], ['Right stick', 'Look'], [N(RT), 'Fire'], [N(LT), 'Scope'], [N(L3), `Sprint. In the scope, hold it or ${N(LB)} to hold your breath`], [N(A), 'Jump'], [N(B), 'Crouch, or hold to lie down'], [N(X), 'Reload'], [N(Y), 'Swap rifle and knife'], [N(RB), 'Quick knife slash'], [N(LB), 'Ping'], ['D-pad ▲ ▼', 'Zoom in the scope. Otherwise ▲ uses your streak reward and ▼ shows your ghillie'], ['D-pad ◀', 'Open the whole map'], ['D-pad ▶', 'Next rifle, in practice'], [N(BACK), 'Scores'], [N(START), 'Pause']].map(([k, t]) => `<dt>${k}</dt><dd>${t}</dd>`).join(''); }
+  function legend() { const L = $('padHelp'); if (L) L.innerHTML = [[N(A), 'Select'], [N(B), 'Back'], [`${N(LB)} ${N(RB)}`, 'Tabs']].map(([k, t]) => `<span><kbd>${k}</kbd> ${t}</span>`).join(''); const D = $('padKeysL'); if (D) D.innerHTML = [['Left stick', 'Move'], ['Right stick', 'Look'], [N(RT), 'Fire'], [N(LT), 'Hold to scope'], [N(L3), `Sprint. In the scope, hold it or ${N(LB)} to hold your breath`], [N(A), 'Jump'], [`${N(R3)} (press right stick)`, 'Lie down, press again to stand'], [N(B), 'Crouch, or hold to lie down'], [N(X), 'Reload'], [N(Y), 'Swap rifle and knife'], [N(RB), 'Quick knife slash'], [N(LB), 'Ping'], ['D-pad ▲ ▼', 'Zoom in the scope. Otherwise ▲ uses your streak reward and ▼ shows your ghillie'], ['D-pad ◀', 'Open the whole map'], ['D-pad ▶', 'Next rifle, in practice'], [N(BACK), 'Scores'], [N(START), 'Pause']].map(([k, t]) => `<dt>${k}</dt><dd>${t}</dd>`).join(''); }
   function rest() { P.mx = P.my = 0; P.shift = P.jump = false; sprint = false; if (held[RT]) G.fire(false); if (held[LT] && G.holdAim()) G.aim(false); if (held[BACK]) G.scores(false); held = []; bT = 0; }
   P.rumble = (s, w, ms) => { if (!P.on || !cur || !G.save.rumble) return; try { const v = cur.vibrationActuator, p = v && v.playEffect && v.playEffect('dual-rumble', { duration: ms, strongMagnitude: s, weakMagnitude: w }); if (p && p.catch) p.catch(() => {}); } catch { /* this one can't vibrate */ } };
   const stick = (x, y, dead) => { const l = Math.hypot(x, y); if (!(l > dead)) return [0, 0]; const m = Math.min(1, (l - dead) / (.96 - dead)); return [x / l * m, y / l * m]; };
@@ -54,7 +54,7 @@ export function makePad(G) { // G: what the game lets the controller do
     const l = Math.hypot(rx, ry); if (l) { const k = Math.pow(l, .9) * 3.3 * G.save.pad * (c.ads > .5 ? G.save.scope / c.zoom * 1.15 : 1) * dt; c.yaw = wrap(c.yaw - rx * k); c.pitch = clamp(c.pitch - ry * k * .8 * (G.save.padInv ? -1 : 1), -1.45, 1.45); }
     if (hit(LT)) G.aim(G.holdAim() ? true : !c.aimOn); if (off(LT) && G.holdAim()) G.aim(false); if (hit(RT)) G.fire(true); if (off(RT)) G.fire(false);
     if (hit(L3) && !scoped) sprint = !sprint; if (scoped || P.my < .4) sprint = false; P.shift = scoped ? !!(held[L3] || held[LB]) : sprint;
-    if (hit(A)) P.jump = true; if (off(A)) P.jump = false; if (hit(X)) G.reload(); if (hit(Y)) G.swap(); if (hit(RB)) G.slash(); if (hit(LB) && !scoped) G.ping();
+    if (hit(A)) P.jump = true; if (off(A)) P.jump = false; if (hit(X)) G.reload(); if (hit(Y)) G.swap(); if (hit(RB)) G.slash(); if (hit(LB) && !scoped) G.ping(); if (hit(R3)) me.st = me.st === 2 ? 0 : 2;
     if (hit(B)) { bT = 1e-6; bDone = false; } if (bT && held[B]) { bT += dt; if (bT > .28 && !bDone) { bDone = true; me.st = me.st === 2 ? 0 : 2; } } if (off(B) && bT) { if (!bDone) me.st = me.st === 1 ? 0 : 1; bT = 0; }
     zT -= dt; if (c.ads > .3) { const z = held[UP] ? 1 : held[DOWN] ? -1 : 0; if (z && (hit(UP) || hit(DOWN) || zT <= 0)) { zT = hit(UP) || hit(DOWN) ? .28 : .09; G.zoom(z > 0 ? 1.2 : 1 / 1.2); } } else { if (hit(UP)) G.reward(); if (hit(DOWN)) G.third(); }
     if (hit(LEFT)) G.map(); if (hit(RIGHT)) G.next();

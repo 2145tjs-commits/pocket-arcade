@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v14.3 - Scope Wars 1.9.1: press the right stick to lie down, and controllers always hold to aim.
+
 v14.2 - Scope Wars 1.9: play with a controller. Works in matches and every menu, with vibration, button names on screen and its own look speed in Settings.
 
 v14.1 - Scope Wars 1.8.1: the bullet trail is now a glowing streak, white hot at the front and fading to orange.
