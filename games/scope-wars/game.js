@@ -9,6 +9,7 @@ import * as snd from './sound.js';
 import { drawMap } from './map.js';
 import { Ragdoll, LIFE, fade } from './ragdoll.js';
 import { KINDS, DISTS, Range, Dummy, missText, chest } from './practice.js';
+import { makePad } from './pad.js';
 import * as trc from './tracer.js';
 import { Peer, Signal, makeCode, cleanCode } from '../nitro-pitch/net.js';
 
@@ -17,7 +18,7 @@ const fin = (x, lo, hi, d = 0) => Number.isFinite(x) ? clamp(x, lo, hi) : d;
 const cleanName = (s) => { s = String(s ?? '').slice(0, 40); try { if (window.__chat) return window.__chat.cleanName(s).slice(0, 14) || 'Player'; } catch { /* chat is off */ } return s.replace(/[^\w .-]/g, '').trim().slice(0, 14) || 'Player'; };
 
 // ---------- save ----------
-const save = { gold: 0, suits: ['ditch', 'haybale'], suit: 'ditch', guns: ['marten'], gun: 'marten', sight: '', kills: 0, deaths: 0, heads: 0, far: 0, streak: 0, wins: 0, feathers: {}, map: 'fernhollow', q: '', sens: 1, scope: 1, fov: 75, vol: .8, hold: true, name: '', prac: { gun: 'marten', sight: '', kind: 'mix', dist: 'mix', n: 6 } };
+const save = { gold: 0, suits: ['ditch', 'haybale'], suit: 'ditch', guns: ['marten'], gun: 'marten', sight: '', kills: 0, deaths: 0, heads: 0, far: 0, streak: 0, wins: 0, feathers: {}, map: 'fernhollow', q: '', sens: 1, scope: 1, fov: 75, vol: .8, hold: true, pad: 1, padInv: false, rumble: true, name: '', prac: { gun: 'marten', sight: '', kind: 'mix', dist: 'mix', n: 6 } };
 try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); for (const k of Object.keys(save)) if (typeof s[k] === typeof save[k] && s[k] !== null && Array.isArray(s[k]) === Array.isArray(save[k])) save[k] = s[k]; } catch { /* no storage */ }
 for (const k of ['gold', 'kills', 'deaths', 'heads', 'far', 'streak', 'wins']) save[k] = Math.max(0, Math.round(fin(save[k], 0, 1e9)));
 save.suits = [...new Set(['ditch', 'haybale', ...save.suits.filter((i) => SUITS.some((s) => s.id === i))])]; save.guns = [...new Set(['marten', ...save.guns.filter((i) => RIFLES.some((s) => s.id === i))])];
@@ -60,7 +61,7 @@ const panOf = (p) => { const d = v.sub(p, camPos), L = Math.hypot(d[0], d[2]) ||
 
 // ---------- shooting ----------
 function shootFrom(a, dir, o) {
-  a.shotT = now; if (!a.quiet) { a.loudT = now; a.loudP = [...a.pos]; } a.kick = 1; a.ammo--; a.cool = a.gun.bolt; const start = o || [a.pos[0], a.pos[1] + eyeH(a.s), a.pos[2]]; addBullet(a, start, dir); if (a.cloak > 0) a.cloak = Math.min(a.cloak, .4);
+  a.shotT = now; if (a === me) pad.rumble(a.gun.big ? 1 : .7, .5, a.gun.big ? 260 : 170); if (!a.quiet) { a.loudT = now; a.loudP = [...a.pos]; } a.kick = 1; a.ammo--; a.cool = a.gun.bolt; const start = o || [a.pos[0], a.pos[1] + eyeH(a.s), a.pos[2]]; addBullet(a, start, dir); if (a.cloak > 0) a.cloak = Math.min(a.cloak, .4);
   if (isAuth()) for (const b of acts) if (b.brain && b !== a && b.alive) b.brain.hear(a.pos, a.quiet ? 28 : 190);
 }
 function addBullet(a, o, dir) {
@@ -112,7 +113,7 @@ function onKill(e) {
     save.gold += g; match.earned += g; save.kills++; if (e.h) save.heads++; if (!e.w) save.far = Math.max(save.far, e.d); save.streak = Math.max(save.streak, st); const rw = { 3: 'spot', 5: 'ghost', 8: 'gold' }[st]; if (rw) { me.reward = rw; tip({ spot: 'Spotter ready: G marks everyone for 6 seconds', ghost: 'Ghost ready: G fades you out for 12 seconds', gold: 'Golden rounds ready: G doubles your gold until you drop' }[rw], 5); snd.fx('powerup', { v: .6 }); }
     const el = $('hit'); el.className = ''; void el.offsetWidth; el.className = 'on' + (e.h ? ' head' : ''); snd.fx('chime', { v: .55, notes: e.h ? [880, 1319, 1760] : [784, 1175], gap: .06 }); persist(); unlocks();
   }
-  if (vic === me) { calm(); save.deaths++; persist(); me.reward = null; me.golden = false; cam.ads = 0; cam.aimOn = false; killcam = { by, t: 0, p: [...camPos], yaw: cam.yaw, pitch: cam.pitch }; $('deadBy').textContent = by.name; $('deadD').textContent = `${e.w ? 'with a knife' : `${e.d} m away${e.h ? ', headshot' : ''}`} · wearing ${by.suit.name}`; snd.fx('thud', { v: 1 }); }
+  if (vic === me) { pad.rumble(1, 1, 420); calm(); save.deaths++; persist(); me.reward = null; me.golden = false; cam.ads = 0; cam.aimOn = false; killcam = { by, t: 0, p: [...camPos], yaw: cam.yaw, pitch: cam.pitch }; $('deadBy').textContent = by.name; $('deadD').textContent = `${e.w ? 'with a knife' : `${e.d} m away${e.h ? ', headshot' : ''}`} · wearing ${by.suit.name}`; snd.fx('thud', { v: 1 }); }
 }
 // the body falls where it stood, thrown by the shot, and turns to leaves a few seconds later
 let bodies = [], waves = [];
@@ -130,7 +131,7 @@ const DANGER = 4.8; let danger = 0, beatT = 0, beatA = 9;
 const calm = () => { danger = 0; beatA = 9; $('beat').style.opacity = 0; };
 function heartbeat(dt) {
   if (danger <= 0 && beatA > 2) return; if (!me || !me.alive || !match || match.over) { calm(); return; } danger = Math.max(0, danger - dt); beatT -= dt; beatA += dt; const k = clamp(danger / DANGER * 1.5);
-  if (danger > 0 && beatT <= 0) { beatT = lerp(1.02, .68, danger / DANGER); beatA = 0; snd.pound(.35 + .65 * k); }
+  if (danger > 0 && beatT <= 0) { beatT = lerp(1.02, .68, danger / DANGER); beatA = 0; snd.pound(.35 + .65 * k); pad.rumble(.45 * k, .1, 110); }
   const hump = (t, up, down) => t < 0 ? 0 : t < up ? t / up : Math.exp(-(t - up) / down), still = matchMedia('(prefers-reduced-motion: reduce)').matches; $('beat').style.opacity = (danger <= 0 && beatA > 1 ? 0 : (.22 + (still ? .3 : .78 * Math.max(hump(beatA, .05, .12), .72 * hump(beatA - .21, .05, .16)))) * (danger > 0 ? .35 + .65 * k : Math.max(0, 1 - beatA) * .4)).toFixed(3);
 }
 // bots ping now and then too, and look toward whoever they catch
@@ -140,7 +141,7 @@ function ping() { if (!me.alive || pingT > 0) return; if (match.prac) { pings = 
 const byId = (id) => acts.find((a) => a.id === id);
 function bestSpawn(who) { let b = null, bs = -1e9; const live = acts.filter((a) => a.alive && a !== who); for (let i = 0; i < 7; i++) { const s = world.spawns[Math.random() * world.spawns.length | 0], p = [s[0], world.height(s[0], s[1]) + 1.2, s[1]]; let q = Math.random() * 18; for (const a of live) { const d = Math.hypot(a.pos[0] - s[0], a.pos[2] - s[1]); q -= Math.max(0, 75 - d) * .7; if (d < 110 && q > bs - 30 && world.clear(p, [a.pos[0], a.pos[1] + 1, a.pos[2]])) q -= 26; } if (q > bs) { bs = q; b = s; } } return b; }
 function doSpawn(a) { if (match.prac) { if (a === me) { const D = world.deck; a.spawn(D.x, D.z); a.pos = [D.x - D.s * 1.4, D.y, D.z - D.c * 1.4]; a.yaw = D.yaw; onMySpawn(); cam.pitch = -.08; } else { a.brain.place(acts.filter((b) => b.alive && b !== a).map((b) => b.pos)); let id = pickBotSuit(); if (a.brain.at === 'max') { const g = world.groundColor(a.pos[0], a.pos[2]); for (let i = 0; i < 9; i++) { const s = SUITS[Math.random() * SUITS.length | 0]; if (s.rar !== 'secret' && v.dist(avgOf(s), g) > v.dist(avgOf(suitById(id)), g)) id = s.id; } } a.kit(id, a.gun.id, ''); } return; } const s = bestSpawn(a); a.spawn(s[0], s[1]); if (a.kind === 'bot' && Math.random() < .3) a.st = 1; broadcast({ t: 'sp', id: a.id, x: s[0], z: s[1] }); if (a === me) onMySpawn(); }
-function onMySpawn() { calm(); killcam = null; cam.yaw = me.yaw; cam.pitch = 0; cam.ads = 0; cam.aimOn = false; cam.raise = 1; me.golden = false; me.reward = null; if (me.next) { me.kit(...me.next); me.next = null; } const L = world; tip(match.tipped ? '' : match.prac ? `${me.gun.name}. Nobody shoots back. ${window.__touch ? 'Ping' : 'E'} marks every target.` : `${L.def.name}: you're in ${me.suit.name}. Get low, stay still, and match the ground.`, 6); match.tipped = true; }
+function onMySpawn() { calm(); killcam = null; cam.yaw = me.yaw; cam.pitch = 0; cam.ads = 0; cam.aimOn = false; cam.raise = 1; me.golden = false; me.reward = null; if (me.next) { me.kit(...me.next); me.next = null; } const L = world; tip(match.tipped ? '' : match.prac ? `${me.gun.name}. Nobody shoots back. ${pad.name('ping') || (window.__touch ? 'Ping' : 'E')} marks every target.` : `${L.def.name}: you're in ${me.suit.name}. Get low, stay still, and match the ground.`, 6); match.tipped = true; }
 function endMatch() { if (match.over) return; broadcast({ t: 'end' }); finish(); }
 function finish() {
   match.over = true; preview = null; $('menu').hidden = true; const r = ranked(), won = r[0] === me; if (won) { save.wins++; save.gold += 100; match.earned += 100; } persist(); unlock(); $('hud').hidden = true; $('scope').hidden = true; $('board').hidden = true; $('pause').hidden = true; $('end').hidden = false; mode = 'end';
@@ -217,7 +218,7 @@ function drawGuns() {
   } T.parentElement.scrollTop = top;
 }
 document.querySelector('.pick').onclick = (e) => { if (e.target.dataset.k) { kind = e.target.dataset.k; $('t-guns').scrollTop = 0; drawGuns(); } };
-function fillOpts() { $('oName').value = save.name; $('oQ').value = save.q; $('oSens').value = save.sens; $('oScope').value = save.scope; $('oFov').value = save.fov; $('oVol').value = save.vol; $('oHold').checked = save.hold; }
+function fillOpts() { $('oName').value = save.name; $('oQ').value = save.q; $('oSens').value = save.sens; $('oScope').value = save.scope; $('oFov').value = save.fov; $('oVol').value = save.vol; $('oHold').checked = save.hold; $('oPad').value = save.pad; $('oInv').checked = save.padInv; $('oRum').checked = save.rumble; }
 const myName = () => cleanName(save.name || 'Player');
 
 // ---------- small HUD helpers ----------
@@ -257,8 +258,8 @@ function useReward() { const r = me.reward; if (!r) return; me.reward = null; sn
 // ---------- me ----------
 function playerTick(dt) {
   const a = me, on = mode === 'play' && !typing(); a.safe = Math.max(0, a.safe - dt); a.cloak = Math.max(0, a.cloak - dt); if (!a.alive) return;
-  const k = (c) => on && keys.has(c) ? 1 : 0, f = k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown'), r = k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft'), L = Math.hypot(f, r) || 1; const scoping = cam.ads > .2; a.sprint = !!(k('ShiftLeft') && f > 0 && !scoping && a.st === 0);
-  if (k('ShiftLeft') && !scoping && f > 0 && a.st === 1) a.st = 0; const sp = (a.st === 2 ? .95 : a.st === 1 ? 2.1 : a.sprint ? 6.5 : 4.1) * (scoping && !a.gun.strafe ? .5 : 1) * (a.blade ? 1.14 : a.gun.run || 1), sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw); move(a, dt, [(-sy * f + cy * r) / L * sp, (-cy * f - sy * r) / L * sp], !!k('Space')); if (match.prac) match.prac.range.hold(a.pos); if (k('Space') && a.st > 0) { a.st = 0; keys.delete('Space'); }
+  const k = (c) => on && (keys.has(c) || (c === 'ShiftLeft' && pad.shift) || (c === 'Space' && pad.jump)) ? 1 : 0, f = k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') + (on ? pad.my : 0), r = k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + (on ? pad.mx : 0), L = Math.max(1, Math.hypot(f, r)); const scoping = cam.ads > .2; a.sprint = !!(k('ShiftLeft') && f > 0 && !scoping && a.st === 0);
+  if (k('ShiftLeft') && !scoping && f > 0 && a.st === 1) a.st = 0; const sp = (a.st === 2 ? .95 : a.st === 1 ? 2.1 : a.sprint ? 6.5 : 4.1) * (scoping && !a.gun.strafe ? .5 : 1) * (a.blade ? 1.14 : a.gun.run || 1), sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw); move(a, dt, [(-sy * f + cy * r) / L * sp, (-cy * f - sy * r) / L * sp], !!k('Space')); if (match.prac) match.prac.range.hold(a.pos); if (k('Space') && a.st > 0) { a.st = 0; keys.delete('Space'); pad.jump = false; }
   if (a.landed) { cam.land = Math.min(.25, a.landed * .03); if (a.landed > 2) snd.step(1.2, false); a.landed = 0; }
   a.yaw = cam.yaw; a.pitch = cam.pitch; slashHits(a); if (cam.aimOn && a.blade) { hold(false); cam.aimOn = true; } const want = cam.aimOn && a.reload <= 0 && !a.blade && a.slash <= 0 && on ? 1 : 0; cam.ads = clamp(cam.ads + (want ? dt : -dt) / a.sight.ads); a.aim = Math.max(cam.ads, clamp(a.aim - dt * 2)); a.scoped = cam.ads > .85; cam.zoom = clamp(cam.zoom, ...a.sight.zoom);
   // sway and breath
@@ -418,7 +419,7 @@ function hud(proj, vw, P, zoom) {
   else { const t = Math.ceil(match.t); $('clock').textContent = `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`; $('goalT').textContent = match.goal ? `First to ${match.goal}` : 'Endless hunt'; const r = ranked(), top = r.slice(0, 4); if (!top.includes(me)) top.push(me); $('lead').innerHTML = top.map((a) => `<li class="${a === me ? 'me' : ''}"><b>${a.kills}</b>${esc(a.name)}</li>`).join(''); }
   const hid = clamp(1 - me.expo * .72); $('hideB').style.width = hid * 100 + '%'; $('hideB').style.background = hid > .7 ? '#8fd14f' : hid > .4 ? '#f2c449' : '#ff7a2f'; $('hideW').textContent = hid > .8 ? 'Part of the scenery' : hid > .6 ? 'Hard to see' : hid > .35 ? 'Visible' : 'Sticking out'; $('hideD').textContent = me.mv > .15 ? 'Moving gives you away' : me.blend < .45 ? 'Your ghillie doesn\'t match this ground' : me.s < .5 ? 'Get lower' : world.cover(me.pos[0], me.pos[2]) < .3 ? 'Find grass or a bush' : '';
   const kn = me.blade; $('gunN').textContent = kn ? 'Click to slash' : me.reload > 0 ? 'Reloading' : me.gun.name; $('ammoN').textContent = kn ? 'Knife' : me.ammo; $('ammoM').textContent = kn ? '' : '/' + me.gun.mag; const R = $('rounds'), rn = kn ? 0 : Math.max(0, me.ammo); if (R.childElementCount !== rn) R.innerHTML = '<i></i>'.repeat(rn); $('slot1').className = kn ? '' : 'on'; $('slot2').className = kn ? 'on' : ''; $('pingB').style.width = (1 - pingT / (match.prac ? PRAC_CD : PING_CD)) * 100 + '%'; $('ping').className = pingT > 0 ? '' : 'on'; $('pingN').textContent = pingT > 0 ? `Ping ${Math.ceil(pingT)}s` : 'Ping ready'; $('goldH').textContent = save.gold.toLocaleString();
-  $('streak').innerHTML = match.prac ? (window.__touch ? '' : '<kbd>T</kbd> Next rifle') : (me.reward ? `<kbd>G</kbd> ${{ spot: 'Spotter', ghost: 'Ghost', gold: 'Golden rounds' }[me.reward]}<br>` : '') + (me.cloak > 0 ? `Ghost ${Math.ceil(me.cloak)}s<br>` : '') + (me.golden ? 'Double gold<br>' : '') + (me.streak > 1 ? `${me.streak} in a row` : '');
+  $('streak').innerHTML = match.prac ? (pad.on ? `<kbd>${pad.name('next')}</kbd> Next rifle` : window.__touch ? '' : '<kbd>T</kbd> Next rifle') : (me.reward ? `<kbd>${pad.name('reward') || 'G'}</kbd> ${{ spot: 'Spotter', ghost: 'Ghost', gold: 'Golden rounds' }[me.reward]}<br>` : '') + (me.cloak > 0 ? `Ghost ${Math.ceil(me.cloak)}s<br>` : '') + (me.golden ? 'Double gold<br>' : '') + (me.streak > 1 ? `${me.streak} in a row` : '');
   if (sc) { $('zoomN').textContent = `${zoom.toFixed(1)}×`; $('rangeN').textContent = cam.hold ? 'Holding breath' : cam.breath < .1 || cam.wind ? 'Out of breath' : cam.range && !cam.sky ? `${Math.round(cam.range)} m` : ''; }
 }
 const ln = (a, w, c = '#0a0a0a') => `<path fill="none" stroke="${c}" stroke-width="${w}" d="${a}"/>`, tri = '<path fill="#0a0a0a" d="M0-87l-3.2-5.6h6.4zM0 87l-3.2 5.6h6.4zM-87 0l-5.6-3.2v6.4zM87 0l5.6-3.2v6.4z"/>', rim = (w) => `<circle r="86.5" fill="none" stroke="#0a0a0a" stroke-width="${w}"/>`;
@@ -449,7 +450,15 @@ function frame(t) {
 }
 // petals, embers, spores and dust hanging in the air around you
 function drift(dt) { const k = { petalvale: [[1, .74, .86], 34, 0, .035], cinderfall: [[1, .45, .12], 22, 3, .02], moonglow: [[.4, 1, .88], 16, 3, .022], copperwood: [[.85, .45, .14], 9, 0, .04], bloomfield: [[1, .97, .8], 10, 0, .014], whitepass: [[.95, .97, 1], 60, 0, .016] }[mapId]; if (!k || bits.length > 380 || Math.random() > dt * k[1]) return; const a = Math.random() * 6.283, d = 2 + Math.random() * 16, p = [camPos[0] + Math.cos(a) * d, camPos[1] + (k[2] ? Math.random() * 2 - .8 : 1 + Math.random() * 5), camPos[2] + Math.sin(a) * d]; bits.push({ p, v: [.5, k[2] ? .25 : -.3, .25], t: 4 + Math.random() * 3, k: k[2], s: k[3], c: k[0], g: k[2] ? -.05 : .5, spin: Math.random() * 9 }); }
-function step(dt) { const run = !(mode === 'pause' && NET.role === 'solo'); let left = run ? dt : 0; while (left > 1e-4) { const h = Math.min(left, 1 / 30); sim(h); left -= h; if (!world) return; } snd.ambience(dt, !!world.def.snow); drift(dt); if (run) heartbeat(dt); render(dt); }
+// ---------- controller ----------
+const pad = makePad({
+  cam, save, me: () => me, playing: () => mode === 'play', inMatch: () => !!match && !match.over, ready: () => !busy && $('load').classList.contains('out'), typing, holdAim: () => save.hold,
+  fire: (on) => { if (on) snd.wake(); cam.fire = on; }, aim: (on) => { cam.aimOn = on; }, pause: () => pauseOn(), resume: () => { if (busy) return; $('tabs').children[0].textContent = 'Play'; resume(); }, reload: () => reload(), swap: () => hold(!me.blade), slash: () => slash(me), ping: () => ping(), reward: () => useReward(), zoom: (k) => zoomBy(k), next: () => { if (match.prac) nextRifle(); }, map: () => { bigMap = !bigMap; }, third: () => { third = !third; },
+  scores: (on) => { if (on && match && !match.prac) { table($('boardL'), ranked()); $('board').hidden = false; } else $('board').hidden = true; }, tick: () => snd.fx('click', { v: .25 }),
+  found: () => { snd.wake(); if (mode === 'play') tip('Controller ready', 2); }, lost: () => { if (mode === 'play') { pauseOn(); $('pNote').textContent = 'Your controller disconnected.'; } },
+  labels: () => { const n = (k, d) => (pad && pad.name(k)) || d, K = (id, t) => { const e = document.querySelector(id + ' kbd'); if (e) e.textContent = t; }; K('#ping', n('ping', 'E')); K('#slot1', n('swap', '1')); K('#slot2', n('swap', '2')); },
+});
+function step(dt) { pad.poll(dt); const run = !(mode === 'pause' && NET.role === 'solo'); let left = run ? dt : 0; while (left > 1e-4) { const h = Math.min(left, 1 / 30); sim(h); left -= h; if (!world) return; } snd.ambience(dt, !!world.def.snow); drift(dt); if (run) heartbeat(dt); render(dt); }
 
 // ---------- buttons ----------
 $('tabs').onclick = (e) => { const t = e.target.dataset && e.target.dataset.t; if (!t) return; snd.wake(); snd.fx('click', { v: .5 }); if (NET.role !== 'solo' && t === 'play') tab('lobby'); else tab(t); };
@@ -461,7 +470,8 @@ for (const [id, k] of [['pKind', 'kind'], ['pDist', 'dist'], ['pN', 'n'], ['pSig
 const inGame = (t) => { bigMap = false; $('hud').hidden = $('scope').hidden = true; if (me) { const a = new Act(-1, '', save.suit, me.gun.id, me.sight.id, 'show'); a.pos = [...me.pos]; a.alive = true; preview = { a, yaw: cam.yaw, t: 0, z: 0, spin: 0 }; } $('pause').hidden = true; tab(t); $('tabs').children[0].textContent = 'Back'; }; $('pLoad').onclick = () => inGame(match.prac ? 'prac' : 'suits'); $('pOpts').onclick = () => inGame('opts');
 const tabs0 = $('tabs').onclick; $('tabs').onclick = (e) => { if (match && !match.over && e.target.dataset.t === 'play') { $('tabs').children[0].textContent = 'Play'; $('menu').hidden = true; $('pause').hidden = false; $('hud').hidden = false; preview = null; return; } $('tabs').children[0].textContent = match && !match.over ? 'Back' : 'Play'; tabs0(e); };
 $('oName').oninput = () => { save.name = $('oName').value.slice(0, 14); persist(); }; $('oName').onkeydown = (e) => e.stopPropagation(); $('oQ').onchange = () => { save.q = $('oQ').value; persist(); quality(); };
-for (const [id, k] of [['oSens', 'sens'], ['oScope', 'scope'], ['oFov', 'fov'], ['oVol', 'vol']]) $(id).oninput = () => { save[k] = +$(id).value; persist(); if (k === 'vol') snd.setVol(save.vol); }; $('oHold').onchange = () => { save.hold = $('oHold').checked; persist(); };
+for (const [id, k] of [['oSens', 'sens'], ['oScope', 'scope'], ['oFov', 'fov'], ['oVol', 'vol'], ['oPad', 'pad']]) $(id).oninput = () => { save[k] = +$(id).value; persist(); if (k === 'vol') snd.setVol(save.vol); }; $('oHold').onchange = () => { save.hold = $('oHold').checked; persist(); }; $('oInv').onchange = () => { save.padInv = $('oInv').checked; persist(); }; $('oRum').onchange = () => { save.rumble = $('oRum').checked; persist(); pad.rumble(.6, .6, 200); };
+for (const ch of [...'ABCDEFGHJKMNPQRSTUVWXYZ23456789', '⌫']) { const b = document.createElement('button'); b.textContent = ch; if (ch === '⌫') b.setAttribute('aria-label', 'Delete'); b.onclick = () => { const i = $('codeIn'); i.value = ch === '⌫' ? i.value.slice(0, -1) : (i.value + ch).slice(0, 5); }; $('padKeys').append(b); }
 document.addEventListener('visibilitychange', () => { snd.quietAll(document.hidden); if (document.hidden && NET.role === 'solo') pauseOn(); });
 // the host must keep the hunt going for everyone else when its tab is hidden
 setInterval(() => { if (document.hidden && NET.role !== 'solo' && match && world) { for (let i = 0; i < 8; i++) sim(1 / 30); } }, 266);
@@ -471,4 +481,4 @@ setInterval(() => { if (document.hidden && NET.role !== 'solo' && match && world
   try { snd.setVol(save.vol); const art = await loadArt(); gfx = new Gfx(cv, art); await loadMap(save.map); stage(); tab('play'); last = performance.now(); requestAnimationFrame(frame); setTimeout(loaded, 60); } catch (e) { console.error(e); $('loadT').textContent = /WebGL|GPU|color_buffer/i.test(e.message) ? 'Your browser or graphics card can\'t draw this game (it needs WebGL 2). Try Chrome, Edge or Firefox on a computer.' : 'Something went wrong while loading. Reload the page to try again.'; }
 })();
 cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); $('load').classList.remove('out'); $('loadT').textContent = 'The graphics card dropped the picture. Reload the page to carry on.'; });
-window.__sw = { get acts() { return acts; }, get me() { return me; }, get match() { return match; }, get world() { return world; }, get mode() { return mode; }, save, cam, NET, step, sim, startMatch, get S() { return S; }, kill, fromGuest, get bullets() { return bullets; }, get pos() { return camPos; }, set third(x) { third = x; } };
+window.__sw = { padstep: (dt) => pad.poll(dt), padmark: (e) => pad.mark(e), get acts() { return acts; }, get me() { return me; }, get match() { return match; }, get world() { return world; }, get mode() { return mode; }, save, cam, NET, step, sim, startMatch, get S() { return S; }, kill, fromGuest, get bullets() { return bullets; }, get pos() { return camPos; }, set third(x) { third = x; } };
