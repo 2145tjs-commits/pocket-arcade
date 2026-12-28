@@ -11,7 +11,7 @@
   const norm = (v) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
   // One question (refreshed weekly). Answering it opens the code box; the code itself is never given away.
   const PUZZLES = [
-    { q: "Fortnite Infinite dropped on December 5 with a brand-new battle royale island: a coastal map sealed off by a giant wall on one side. What is the new map called?", a: [{"h":"5828f03d3971d94e83234da1dd0add9ea8fbca9ad5ba6151f7040b206b6654fe"},{"h":"f0dc3075f012ecffa9225a29f5dda815bb4aac0c0f97edfb894152c1e7e0ec1d"},{"h":"c80ce67ff29aa1d8b4b75886b374b66a0fcb40e5ae71899183a76334058c9d34"},{"h":"bd83774ba794d32a75b9d66ca35c164e78ea830f6578454c2346ed90ce05ab3c"},{"h":"a2f1e6e6910ccc9cec396cea605c00959872709799083d68e68c5044a5c0333e"}] },
+    { q: "This year's Fortnite Winterfest update added a real-life music superstar as a boss who performs on a stage on the battle royale island. Beat him and he can drop rare loot. Who is he?", a: [{"h":"11506ba330dc0277bcba8c570fd181ded0a591c20ab18acadc4fcbbbd9a59499"},{"h":"6108053af73f800f584f2ede925e48cd948840d98e7addd8b4d9e62241032ec7"},{"h":"72231043bc1807e6f740b235eb7511ecb33255a6a375435631196de8a9750d4b"},{"h":"151d998363dff5ce1bf55a50097143563ea09063ccd32559360b6334f42a864e"},{"h":"dd3377648618e0ededeb0c9ff83d83d8d99674b5774a460b90cd29c22e60ac27"},{"h":"f90b0edd97d71f75838e76721447bc53078c561fbc876ca9862276e69f351d18"}] },
   ];
   let box, term, mode = 'down', rain = null, busy = false, solvedCount = 0;
   // Phones have no G/O/Esc keys: an Enter button on the down page (touch screens only) and tappable hints in the terminal.
