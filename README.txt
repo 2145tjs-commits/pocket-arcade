@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v14.4 - No Diving 1.2: developer mode, the same as the Backrooms. G opens the code pad, and the code lets you fly and pass through walls.
+
 v14.3 - Scope Wars 1.9.1: press the right stick to lie down, and controllers always hold to aim.
 
 v14.2 - Scope Wars 1.9: play with a controller. Works in matches and every menu, with vibration, button names on screen and its own look speed in Settings.
