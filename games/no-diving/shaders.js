@@ -153,11 +153,20 @@ export const BODY_VS = `#version 300 es
 precision highp float; layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aL; uniform mat4 uB, uM, uVP; out vec3 vP, vN, vW, vO; out vec2 vL;
 void main() { vec4 l = uB * vec4(aP, 1.0); vP = l.xyz; vO = aP; vN = mat3(uB) * aN; vL = aL; vec4 w = uM * l; vW = w.xyz; gl_Position = uVP * w; }`;
 export const BODY_FS = HEAD + '#define STEPS 2\n' + ROOM + `
-in vec3 vP, vN, vW, vO; in vec2 vL; layout(location=0) out vec4 o; uniform float uKind, uClip, uWetTo; uniform vec4 uTorch, uTorchDir;
+in vec3 vP, vN, vW, vO; in vec2 vL; layout(location=0) out vec4 o; uniform float uKind, uClip, uWetTo, uJaw; uniform vec4 uTorch, uTorchDir;
 void main() { if (uClip > -90.0 && vW.y < uClip) discard; vec3 P = vP, N = normalize(vN), V = normalize(uCam - P); vec2 t = vL * (uKind < 0.5 ? vec2(9.0, 7.0) : vec2(5.0)); float a = texture(tN, t * 0.35).r, b = texture(tN, t * 3.0).b;
   vec3 c = uKind < 0.5 ? mix(vec3(0.030, 0.036, 0.045), vec3(0.055, 0.062, 0.07), a) * (0.75 + 0.5 * b) : uKind < 1.5 ? 0.0 * a + mix(vec3(0.020, 0.017, 0.014), vec3(0.06, 0.05, 0.038), smoothstep(0.45, 0.7, a))   : mix(vec3(0.045, 0.047, 0.040), vec3(0.075, 0.075, 0.062), a) * (0.8 + 0.4 * b); float r = uKind < 0.5 || uKind > 1.5 ? 0.9 : 0.45; N = normalize(N + (texture(tN, t * 0.5).rgb - 0.5) * (uKind < 0.5 ? 0.55 : 0.25));
+  float dk = 1.0; if (uKind > 2.5) { // the Grinner: bark-like hide, yellowed teeth, and a flat stump of a head
+    vec2 bt = uKind > 4.5 ? vec2(atan(vO.x, vO.z) * 1.6, vO.y * 2.2) : vec2(vL.x * 2.0, vL.y * 0.7); float n1 = texture(tN, bt * vec2(1.0, 0.35)).r, n2 = texture(tN, bt * 4.0).b, n3 = texture(tN, bt * vec2(6.0, 1.2)).g;
+    c = mix(vec3(0.036, 0.03, 0.026), vec3(0.095, 0.078, 0.066), n1) * (0.55 + 0.7 * n2) * (0.75 + 0.5 * smoothstep(0.3, 0.7, n3)); r = 0.8; N = normalize(N + (texture(tN, bt * 2.5).rgb - 0.5) * 0.9);
+    if (uKind < 4.5 && uKind > 3.5) { c = vec3(0.30, 0.26, 0.18) * (0.7 + 0.4 * n2); r = 0.35; }
+    if (uKind > 4.5) { float rr = length(vO.xz), th = atan(vO.x, vO.z);
+      if (vO.y > 0.238 && rr > 0.18) { c *= 0.7; N = normalize(N + (texture(tN, vO.xz * 9.0 + vO.y * 3.0).rgb - 0.5) * 1.2); }
+      if (vO.y > 0.271 && rr < 0.205) { float h1 = texture(tN, vO.xz * 1.4 + 0.31).r, h2 = texture(tN, vO.xz * 3.3 + 0.7).g, h3 = texture(tN, vO.xz * 7.0).r; float hole = max(max(smoothstep(0.6, 0.64, h1), smoothstep(0.64, 0.67, h2)), smoothstep(0.7, 0.72, h3));
+        c = mix(vec3(0.10, 0.075, 0.06) * (0.6 + 0.6 * n2), vec3(0.0), hole); dk = 1.0 - hole * 0.96; c *= 1.0 - 0.6 * smoothstep(0.5, 0.6, max(h1, h2)); }
+      if (rr > 0.19 && vO.y < 0.24 && abs(th) < 1.3) { float q = th / 1.25, cy = 0.085 + 0.05 * q * q, w = 1.0 - (th / 1.32) * (th / 1.32), hf = 0.026 * w + 0.004; if (vO.y < cy + hf && vO.y > cy - hf - uJaw * w) { c = vec3(0.014, 0.004, 0.003); r = 0.3; dk = 0.25; } } } }
   if (P.y < uWetTo) { c *= 0.5; r = 0.25; } vec3 f, s = air(P + N * 0.25, f), up, f2; up = air(P + N * 0.9, f2); vec3 E = (s + up) * 0.5 * uS + (f + f2) * 0.5 * uF; E *= 0.75 + 0.35 * N.y; float sh = sunAt(P + SUN * 0.05); E += SUNE / PI * sh * max(0.0, dot(N, SUN)); if (uTorch.w > 0.0) { vec3 d = uTorch.xyz - P; float q = dot(d, d); d /= sqrt(q); E += uTorch.w * smoothstep(0.62, 0.95, dot(-d, uTorchDir.xyz)) * max(0.0, dot(N, d)) / (q + 0.3); }
-  float F = 0.04 + 0.5 * (1.0 - r) * pow(1.0 - max(0.0, dot(N, V)), 5.0); vec3 k = c * E + E * F * 0.6; if (uWater > -90.0 && P.y < uWater) { float d = (uWater - P.y) / max(0.12, V.y); k = k * exp(-vec3(0.34, 0.085, 0.082) * d * 1.5) + E * vec3(0.040, 0.068, 0.058) * (1.0 - exp(-d * 0.28)); } o = vec4(k, length(uCam - P)); }`;
+  float F = 0.04 + 0.5 * (1.0 - r) * pow(1.0 - max(0.0, dot(N, V)), 5.0); vec3 k = c * E + E * F * 0.6; if (uWater > -90.0 && P.y < uWater) { float d = (uWater - P.y) / max(0.12, V.y); k = k * exp(-vec3(0.34, 0.085, 0.082) * d * 1.5) + E * vec3(0.040, 0.068, 0.058) * (1.0 - exp(-d * 0.28)); } o = vec4(k * dk, length(uCam - P)); }`;
 export const TAA_FS = HEAD + `
 in vec2 uv; out vec4 o; uniform sampler2D tCur, tHist; uniform mat4 uInv, uPrev; uniform vec3 uEye; uniform vec2 uPx, uJit; uniform float uCut;
 vec3 T(vec3 c) { return c / (1.0 + lum(c)); } vec3 I(vec3 c) { return c / max(1e-4, 1.0 - lum(c)); }

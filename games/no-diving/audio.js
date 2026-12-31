@@ -39,5 +39,14 @@ export function createAudio() {
     if (k === 4) { let q = t; for (let i = 0; i < 6; i++) { burst(v, q, 0.09, 'lowpass', 380, 1, 1.0); q += rnd(0.44, 0.5); } return 'steps'; }
     if (k === 5) { for (const f of [61, 61.7, 122]) { const o = C.createOscillator(), e = C.createGain(); o.frequency.setValueAtTime(f, t); o.frequency.linearRampToValueAtTime(f * 0.9, t + 7); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(0.6, t + 3); e.gain.linearRampToValueAtTime(0, t + 7.5); o.connect(e); e.connect(v); o.start(t); o.stop(t + 8); } return 'pipes'; }
     burst(v, t, 2.6, 'bandpass', 900, 0.5, 0.7, 240); burst(v, t + 0.1, 1.2, 'lowpass', 220, 1, 1.6); return 'plunge'; };
+  // the Grinner: wet hands on tile, the clicking it does instead of looking, a rasp, the noise it makes when it hears you
+  A.crawler = (k, pan, dist, far, g = 1) => { if (!C) return; const t = C.currentTime + 0.01, v = voice(pan, dist, far);
+    if (k === 'slap') { burst(v, t, 0.06, 'bandpass', rnd(1100, 1700), 1, 0.2 * g); burst(v, t, 0.09, 'lowpass', 300, 0.8, 0.22 * g); if (g > 1.2) burst(v, t + 0.01, 0.22, 'bandpass', 2600, 1.2, 0.12, 900); return; }
+    if (k === 'click') { const n = 2 + Math.floor(rnd(0, 3)); for (let i = 0; i < n; i++) { const q = t + i * rnd(0.05, 0.09); ping(v, q, rnd(1500, 2300), 0.018, 0.22 * g, 700); burst(v, q, 0.012, 'highpass', 3000, 1, 0.12 * g); } return; }
+    if (k === 'rasp') { burst(v, t, 1.1, 'bandpass', 520, 0.6, 0.16 * g, 380); burst(v, t + 1.2, 0.8, 'bandpass', 900, 0.8, 0.08 * g, 1300); return; }
+    if (k === 'shriek') { for (const f of [380, 395, 610, 940]) ping(v, t, f, 1.3, 0.12 * g, f * 0.55, 'sawtooth'); burst(v, t, 1.1, 'bandpass', 1700, 1.5, 0.35 * g, 600); return; }
+    if (k === 'splash') { burst(v, t, 0.9, 'bandpass', 600, 0.6, 0.6 * g, 240); burst(v, t + 0.1, 1.4, 'bandpass', 2000, 0.8, 0.3 * g, 800); for (let i = 0; i < 8; i++) ping(v, t + rnd(0.1, 1.2), rnd(300, 900), 0.06, 0.1 * g, rnd(700, 1500)); } };
+  A.scream = () => { if (!C) return; const t = C.currentTime, v = voice(0, 0.2); for (const f of [290, 305, 610, 640, 1150]) { const o = C.createOscillator(), e = C.createGain(), lfo = C.createOscillator(), lg = C.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * 0.7, t); o.frequency.exponentialRampToValueAtTime(f * 1.25, t + 0.15); o.frequency.exponentialRampToValueAtTime(f * 0.8, t + 1.5); lfo.frequency.value = 23 + Math.random() * 9; lg.gain.value = f * 0.05; lfo.connect(lg); lg.connect(o.frequency); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(0.16, t + 0.03); e.gain.setValueAtTime(0.16, t + 1.2); e.gain.exponentialRampToValueAtTime(0.0005, t + 1.6); o.connect(e); e.connect(v); o.start(t); lfo.start(t); o.stop(t + 1.7); lfo.stop(t + 1.7); }
+    burst(v, t, 1.4, 'bandpass', 2400, 0.6, 0.7, 900); burst(v, t, 0.25, 'lowpass', 120, 0.7, 1.4); };
   A.on = () => !!C; return A;
 }

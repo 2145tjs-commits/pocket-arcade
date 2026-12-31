@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v14.5 - No Diving 1.3: the Grinner, a blind thing with a stump of a head and a grin full of teeth, crawls up out of the pools and hunts you by sound. Walk, crouch and stay out of the water to keep it off you. In dev mode, P drops it in front of you.
+
 v14.4 - No Diving 1.2: developer mode, the same as the Backrooms. G opens the code pad, and the code lets you fly and pass through walls.
 
 v14.3 - Scope Wars 1.9.1: press the right stick to lie down, and controllers always hold to aim.
