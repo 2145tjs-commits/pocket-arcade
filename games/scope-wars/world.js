@@ -144,10 +144,10 @@ export class World {
     return n ? { t: best, n, kind } : null;
   }
   clear(a, b) { const d = v.sub(b, a), l = v.len(d); return !this.ray(a, v.mul(d, 1 / l), l - .25); }
-  // leaves and branches between two points: 1 = nothing in the way, towards 0 = thick foliage
+  // leaves and branches between two points: 1 = nothing in the way, 0 = through the thick of a crown or bush (only its ragged edge lets a little through)
   leaves(a, b) {
     const dx = b[0] - a[0], dz = b[2] - a[2], q = dx * dx + dz * dz || 1, L = Math.sqrt(q); let k = 1;
-    for (const c of this.crowns) { const t = ((c.x - a[0]) * dx + (c.z - a[2]) * dz) / q; if (t < 1.2 / L || t > 1 - 1.2 / L) continue; const x = a[0] + dx * t - c.x, z = a[2] + dz * t - c.z; if (x * x + z * z > c.r * c.r) continue; const y = a[1] + (b[1] - a[1]) * t; if (y > c.y0 && y < c.y1) k *= c.k; } return k;
+    for (const c of this.crowns) { const t = ((c.x - a[0]) * dx + (c.z - a[2]) * dz) / q; if (t < 1.2 / L || t > 1 - 1.2 / L) continue; const x = a[0] + dx * t - c.x, z = a[2] + dz * t - c.z; if (x * x + z * z > c.r * c.r) continue; const y = a[1] + (b[1] - a[1]) * t; if (y > c.y0 && y < c.y1) { if (x * x + z * z < c.r * c.r * .64) return 0; k *= c.k; } } return k;
   }
   // how much soft cover (tall grass, bushes) hides a point, 0..1
   cover(x, z) { let c = this.splatAt(x, z)[3] * .55; for (const p of this.patches) { const d = Math.hypot(p.x - x, p.z - z); if (d < p.r) c = Math.max(c, p.c * smooth(p.r, p.r * .55, d)); } return c; }

@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v14.6 - Scope Wars 1.9.2: bots can no longer see through the thick of trees and bushes, and once you break line of sight behind a wall, roof, rock or tree they stop tracking you: they aim at the last place they saw you and only fire when they can see you again.
+
 v14.5 - No Diving 1.3: the Grinner, a blind thing with a stump of a head and a grin full of teeth, crawls up out of the pools and hunts you by sound. Walk, crouch and stay out of the water to keep it off you. In dev mode, P drops it in front of you.
 
 v14.4 - No Diving 1.2: developer mode, the same as the Backrooms. G opens the code pad, and the code lets you fly and pass through walls.
