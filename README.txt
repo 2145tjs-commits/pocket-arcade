@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v15.0 - Scope Wars 2.2: the knife takes two hits in every mode. The first only cuts (and warns whoever was cut); a second hit within 8 seconds finishes them, and a cut heals after that.
+
 v14.9 - Scope Wars 2.1.1: in 4v4, a ping only finds the other team. Your own teammates are no longer marked or counted, a teammate pinging no longer warns you, and their ping rings show in your colour.
 
 v14.8 - Scope Wars 2.1: 4v4 mode. Blue against Red, four a side, with bots filling the empty places. No friendly fire, your teammates are always marked by name, and the first team to the goal wins. Works online: players are split evenly and joiners go to the smaller side.
