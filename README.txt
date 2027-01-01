@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v14.8 - Scope Wars 2.1: 4v4 mode. Blue against Red, four a side, with bots filling the empty places. No friendly fire, your teammates are always marked by name, and the first team to the goal wins. Works online: players are split evenly and joiners go to the smaller side.
+
 v14.7 - Scope Wars 2.0: six new game modes, online too. Headhunter (only headshots and knife kills score), Long Shot (kills score their distance, nothing under 50 m), One in the Chamber (one round, no reloads, a kill gives you another), The Mark (kill the Mark to become it, only the Mark scores, everyone can see the Mark), Rifle Ladder (every kill hands you the next rifle, a knife kill knocks your victim down a rung) and Last Ghillie Standing (three lives each, last one hidden wins). Bots play to each mode.
 
 v14.6 - Scope Wars 1.9.2: bots can no longer see through the thick of trees and bushes, and once you break line of sight behind a wall, roof, rock or tree they stop tracking you: they aim at the last place they saw you and only fire when they can see you again.

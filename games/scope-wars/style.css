@@ -89,3 +89,5 @@ table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:
 .pad #padHelp{display:flex;gap:18px;margin:0;font-size:13px;color:var(--dim)}#padHelp kbd{font:800 12px system-ui;color:var(--ink);background:rgba(255,255,255,.14);border-radius:4px;padding:2px 7px}
 .pad .padsel{outline:3px solid var(--gold)!important;outline-offset:2px}.pad{cursor:none}.pad #ping kbd,.pad #streak kbd{white-space:nowrap}
 #oModeD{margin:2px 0 12px;font-size:13px;line-height:1.4;opacity:.78;max-width:540px}#lead .mk b{color:#ff7a5c}
+#marksL div.mate{color:#7dbcff;font-size:11.5px}#marksL div.mate:after{border-color:#7dbcff}
+#goalT b{font:inherit;font-weight:800}
