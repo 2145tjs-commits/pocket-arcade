@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v15.2 - Scope Wars 2.3.1: a looted rifle is only borrowed: it is gone when you go down and never joins your rifles. Looting no longer pays gold, so it cannot be farmed to buy rifles faster.
+
 v15.1 - Scope Wars 2.3: loot the dead. Bodies now lie for 40 seconds; stand over one and press E (the ping key) to take their rifle and scope with a full magazine, plus 15 gold. Same rifle as yours: a full magazine. One in the Chamber: one round. Rifle Ladder: ammo only. A looted rifle lasts until you go down. Bots short on ammo loot too.
 
 v15.0 - Scope Wars 2.2: the knife takes two hits in every mode. The first only cuts (and warns whoever was cut); a second hit within 8 seconds finishes them, and a cut heals after that.

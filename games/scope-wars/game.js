@@ -155,12 +155,12 @@ function onCut(b, a) { if (!b || !a) return; b.cutT = now; if (b === me) { tip(`
 const BODY_LIFE = 40, LOOT_R = 2.2;
 function lootNear(a) { let best = null, bd = LOOT_R; for (const b of bodies) { if (b.looted || !b.key || b.t < .8 || b.t > b.life - 1) continue; const c = b.center, d = Math.hypot(c[0] - a.pos[0], c[2] - a.pos[2]); if (d < bd && Math.abs(c[1] - a.pos[1]) < 2) { bd = d; best = b; } } return best; }
 function lootWhat(a, b) { if (match.mode === 'ladder') return { ammo: true }; if (match.mode === 'chamber') return { round: true }; if (b.gunId === a.gun.id) return { ammo: true }; return { g: b.gunId, x: b.sightId }; }
-function lootLabel(b) { const w = lootWhat(me, b); return w.round ? 'Take a round' : w.ammo ? 'Take their ammo' : `Take their ${rifleById(w.g).name}`; }
+function lootLabel(b) { const w = lootWhat(me, b); return w.round ? 'Take a round' : w.ammo ? 'Take their ammo' : `Borrow their ${rifleById(w.g).name}`; }
 function applyLoot(a, b) {
   if (!a || !b || b.looted || !a.alive) return false; const w = lootWhat(a, b); b.looted = true; b.t = Math.max(b.t, b.life - 1.6);
   if (w.round) a.ammo = Math.min(a.ammo + 1, a.gun.mag); else if (w.ammo) { a.ammo = a.gun.mag; a.reload = 0; }
   else { if (!a.lootBase) a.lootBase = [a.gun.id, a.sight.id]; a.kit(a.suit.id, w.g, w.x); a.reload = a.cool = 0; if (a === me) { me.blade = false; cam.bolt = 0; cam.zoom = me.sight.zoom[0]; } }
-  if (a === me) { save.gold += 15; match.earned += 15; persist(); popup(`${w.round ? '+1 round' : w.ammo ? 'Full magazine' : me.gun.name} · +15 gold`, 'g'); snd.bolt(); } return true;
+  if (a === me) { popup(w.round ? '+1 round' : w.ammo ? 'Full magazine' : `${me.gun.name} · yours until you go down`, 'g'); snd.bolt(); } return true; // a loot never adds to your rifles or your gold: those are bought
 }
 function loot() { const b = lootNear(me); if (!b || !applyLoot(me, b)) return false; const m = { t: 'lt', id: me.id, b: b.key }; if (NET.role === 'guest') NET.host.send(m); else broadcast(m); return true; }
 const bodyByKey = (k) => bodies.find((b) => b.key === k);
