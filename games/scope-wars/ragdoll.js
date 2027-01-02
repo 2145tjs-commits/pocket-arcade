@@ -45,4 +45,4 @@ export class Ragdoll {
   }
   get center() { return this.p[1]; }
 }
-export const LIFE = 7.5; export const fade = (t) => clamp((LIFE - t) / .9);
+export const LIFE = 7.5; export const fade = (t, L = LIFE) => clamp((L - t) / .9);

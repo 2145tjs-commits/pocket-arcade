@@ -25,6 +25,8 @@ because Chrome keeps every extension's storage apart.
 
 What's new
 
+v15.1 - Scope Wars 2.3: loot the dead. Bodies now lie for 40 seconds; stand over one and press E (the ping key) to take their rifle and scope with a full magazine, plus 15 gold. Same rifle as yours: a full magazine. One in the Chamber: one round. Rifle Ladder: ammo only. A looted rifle lasts until you go down. Bots short on ammo loot too.
+
 v15.0 - Scope Wars 2.2: the knife takes two hits in every mode. The first only cuts (and warns whoever was cut); a second hit within 8 seconds finishes them, and a cut heals after that.
 
 v14.9 - Scope Wars 2.1.1: in 4v4, a ping only finds the other team. Your own teammates are no longer marked or counted, a teammate pinging no longer warns you, and their ping rings show in your colour.
